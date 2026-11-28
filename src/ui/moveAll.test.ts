@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newCharacter, type Character } from "../aurora/character";
 import type { CharacterRecord } from "../aurora/storage";
-import { moveAll, moveAllMessage, notYetMoved } from "./moveAll";
+import { moveAll, moveAllMessage, notYetMoved, updatedRecord } from "./moveAll";
 
 const rec = (id: string, name: string, extra: Partial<Character> = {}): CharacterRecord => ({
   id,
@@ -53,5 +53,14 @@ describe("moving every character to 5e.tools", () => {
     expect(r.failed).toEqual([{ name: "Ora", why: "no twin for its class" }]);
     expect(moveAllMessage(r, true)).toContain("Ora (no twin for its class)");
     expect(moveAllMessage(r, true)).toContain("Recently deleted");
+  });
+
+  // Chris 2026-11-28: updating everything at once must not reshuffle a library sorted by most recent.
+  it("keeps each character's place in the order of most recent", () => {
+    const older = { ...rec("a", "Ora"), updated: 1000 };
+    const newer = { ...rec("b", "Chad"), updated: 2000 };
+    const made = [updatedRecord("x", newer.data, newer, undefined), updatedRecord("y", older.data, older, undefined)];
+    expect(made.sort((p, q) => q.updated - p.updated).map((r) => r.name)).toEqual(["Chad", "Ora"]);
+    expect(made.map((r) => r.updated)).toEqual([2000, 1000]);
   });
 });

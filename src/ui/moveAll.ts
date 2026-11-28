@@ -5,6 +5,7 @@
  * The caller's `save` decides what becomes of the original: replaced (it goes to Recently deleted) or kept beside the
  * new one. A character that already has a kept copy is left alone, and one that fails does not stop the rest.
  */
+import type { CardFacts } from "../aurora/cardFacts";
 import type { Character } from "../aurora/character";
 import type { CharacterRecord } from "../aurora/storage";
 
@@ -48,6 +49,15 @@ export async function moveAll(candidates: CharacterRecord[], library: CharacterR
     }
   }
   return out;
+}
+
+/**
+ * The library record of an updated character. It keeps the time its original was last edited: an update is no edit
+ * by the player, and a library sorted by "most recent" must not be reshuffled by updating everything at once.
+ */
+export function updatedRecord(id: string, copy: Character, from: CharacterRecord, card: CardFacts | undefined): CharacterRecord {
+  const summary = card ? [card.species, card.classes].filter(Boolean).join(" ") : from.summary;
+  return { id, name: copy.name, summary, updated: from.updated, data: copy, ...(card ? { card } : {}) };
 }
 
 const count = (n: number) => `${n} ${n === 1 ? "character" : "characters"}`;

@@ -262,6 +262,8 @@ export function App() {
       ),
     [character, content.reg],
   );
+  /** Built on Aurora's content, which this app no longer loads (D7): it needs moving to 5e.tools. */
+  const onAurora = content.ready && standsOnUnreadAurora(character, content.reg, holdsAurora(content.sources));
   // Content the character's rules point at but nothing loaded has (the engine's warnings), when that changes (A2.11).
   const warned = useRef("");
   useEffect(() => {
@@ -623,12 +625,12 @@ export function App() {
               </button>
             </div>
           )}
-          {content.ready && !moveOpen && standsOnUnreadAurora(character, content.reg, holdsAurora(content.sources)) && (
+          {/* Not on Home: its own notice counts every such character, and each card says so (Chris 2026-11-28). */}
+          {onAurora && !moveOpen && tab !== "start" && (
             <section className="older-build" role="status" aria-label="Built on Aurora content">
               <p>
-                <b>{character.name || "This character"} was built on Aurora content,</b> which this version of Soul Forge no longer reads,
-                so its class, species or background shows as missing. Nothing is lost: the character and Aurora's files are untouched.
-                Moving it rebuilds it on 5e.tools' content and shows you first what would change. Until then its sheet can still be read.
+                <b>{character.name || "This character"} was built on Aurora content,</b> which this version of Soul Forge no longer reads.
+                Nothing is lost. Moving it rebuilds it on 5e.tools' content and shows you first what would change.
               </p>
               <div className="row">
                 <button className="primary" onClick={() => setMoveOpen(true)}>
@@ -718,7 +720,9 @@ export function App() {
               <LevelUp r={r} ch={character} set={set} onDetail={setDetail} onClose={() => setLevelUpOpen(false)} />
             </Suspense>
           )}
-          {checkDue(character, APP_VERSION) && resume === "ready" && (
+          {/* Not for a character on Aurora's content: what no longer lines up there is the content itself, which the
+              notice above says. Not on Home, where no character is being worked on. */}
+          {checkDue(character, APP_VERSION) && resume === "ready" && !onAurora && tab !== "start" && (
             <OlderBuildNotice key={id} r={r} set={set} onShow={() => setTab("build")} />
           )}
           {detailsOpen && (

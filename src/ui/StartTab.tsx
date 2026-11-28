@@ -20,7 +20,7 @@ import type { ARegistry } from "../aurora/registry";
 import { cardFacts, keptCardFacts, missingContent } from "../aurora/cardFacts";
 import { standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { auroraOnDisk, fiveToolsRegistry, readingRegistry } from "./readingContent";
-import { moveAll, moveAllMessage, notYetMoved } from "./moveAll";
+import { moveAll, moveAllMessage, notYetMoved, updatedRecord } from "./moveAll";
 import { ClassIcon, hasClassIcon } from "./classIcons";
 import { hueOf } from "./PickCards";
 import { dropCardsIfWaiting, launchReady } from "./LaunchIntro";
@@ -174,9 +174,7 @@ export function StartTab({
         },
         save: async (copy, from) => {
           const nid = uid();
-          const card = cardFacts(copy, five) ?? undefined;
-          const summary = card ? [card.species, card.classes].filter(Boolean).join(" ") : from.summary;
-          await saveCharacterRecord({ id: nid, name: copy.name, summary, updated: Date.now(), data: copy, card });
+          await saveCharacterRecord(updatedRecord(nid, copy, from, cardFacts(copy, five) ?? undefined));
           if (!replace) return;
           restoreLayouts({ [nid]: allLayouts()[from.id] });
           await trashCharacter(from.id);
@@ -328,9 +326,8 @@ export function StartTab({
               <b>
                 {outdated.length} {outdated.length === 1 ? "character needs" : "characters need"} updating.
               </b>{" "}
-              {outdated.length === 1 ? "It was" : "They were"} built on Aurora content, which this version of Soul Forge no longer reads.
-              Updating rebuilds {outdated.length === 1 ? "it" : "each"} on 5e.tools' content under the same name; the import notes say what
-              changed. Until then the cards show the numbers read from Aurora's files, and an opened character has a read-only sheet.
+              Built on Aurora content, which Soul Forge no longer reads. Updating rebuilds {outdated.length === 1 ? "it" : "each"} on
+              5e.tools under the same name.
             </p>
             {moving ? (
               <p role="status">{moving}</p>

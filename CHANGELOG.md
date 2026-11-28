@@ -2,6 +2,24 @@
 
 What changed in each release. Newest first.
 
+## v0.29.0 (2026-11-28)
+
+- Aurora-free check: fifth clean run in a row, D5's count reached
+- Names every object inherits are only text to content: a grant of "__proto__" broke the engine
+- The guided first character, as D&D Beyond does it: pick from a short list that says what each option is
+- One notice per message on Home, and updating all keeps the order of most recent
+- Notes at the usage stop: what runs, what is unread, what is next
+- No card goes dark: characters built on Aurora content keep their numbers and update all at once
+- Aurora-free check: fourth clean run in a row
+- Every borrowed mechanic checked one by one, and the wordings 5e.tools content left unread
+- The move asks and never decides: which language goes, and what takes an empty place
+- The move to 5e.tools: nine saved characters keep their sheets, each named in a test
+- CI: third-party actions pinned to commits, npm audit, Dependabot monthly, the desktop self-test required
+- Imports from this computer are read whatever their size
+- Portraits, step two: a save keeps the picture in its own store and the record without it
+- A library that cannot be read at the start is said so, not passed off as saved
+- Resume notes: v0.28.0 released
+
 ## v0.28.0 (2026-11-28)
 
 - No-Aurora full check: clean on 5982476

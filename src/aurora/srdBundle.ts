@@ -143,7 +143,8 @@ export const OWN_OPTIONS: Record<string, string> = {
     "Each skill proficiency your species gives you can be replaced by another skill, and each tool proficiency by another tool.",
 };
 function ownOption(el: AElement): Partial<AElement> {
-  const text = OWN_OPTIONS[el.id];
+  // Its own entry only: an id that is "__proto__" or "constructor" finds nothing (contentFixes.ts `own`).
+  const text = Object.hasOwn(OWN_OPTIONS, el.id) ? OWN_OPTIONS[el.id] : undefined;
   return text
     ? { source: ADDITIONS_SOURCE, description: `<p>${text}</p><p><em>An optional rule of Soul Forge's own, not part of the SRD.</em></p>` }
     : {};

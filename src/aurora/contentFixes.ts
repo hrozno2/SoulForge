@@ -143,16 +143,23 @@ export const LINT_ACCEPTED = [
   "ID_WOTC_PHB_CLASS_FEATURE_ELDRITCH_INVOCATION_ELDRITCH_SPEAR", // the 2024 Eldritch Spear rules out a 2014 one
 ];
 
-const fixReq = (req: string | undefined) => (req ? req.replace(/ID_[A-Z0-9_]+/g, (id) => ID_TYPOS[id] ?? id) : req);
+/**
+ * A table's own entry. The tables are plain objects and the keys come from content: an id that is "__proto__",
+ * "constructor" or "toString" (a damaged or hostile file) must find nothing, not what every object inherits. Found by
+ * the nightly run of 2026-11-28: a grant of "__proto__" came out with an object for its id and broke the engine.
+ */
+const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
+
+const fixReq = (req: string | undefined) => (req ? req.replace(/ID_[A-Z0-9_]+/g, (id) => own(ID_TYPOS, id) ?? id) : req);
 
 /** Applies the corrections to one element, in place. */
 export function applyContentFixes(el: AElement): void {
   el.requirements = fixReq(el.requirements);
   // Mistyped IDs in grants too (a damage vulnerability spelled "VULNERAILITY").
-  if (el.rules.some((r) => r.kind === "grant" && ID_TYPOS[r.id]))
-    el.rules = el.rules.map((r) => (r.kind === "grant" && ID_TYPOS[r.id] ? { ...r, id: ID_TYPOS[r.id] } : r));
-  if (REQUIREMENTS_SET[el.id]) el.requirements = REQUIREMENTS_SET[el.id];
-  for (const [from, to] of TEXT_FIXES[el.id] ?? []) {
+  if (el.rules.some((r) => r.kind === "grant" && own(ID_TYPOS, r.id)))
+    el.rules = el.rules.map((r) => (r.kind === "grant" && own(ID_TYPOS, r.id) ? { ...r, id: own(ID_TYPOS, r.id) ?? r.id } : r));
+  if (own(REQUIREMENTS_SET, el.id)) el.requirements = own(REQUIREMENTS_SET, el.id);
+  for (const [from, to] of own(TEXT_FIXES, el.id) ?? []) {
     el.description = el.description.split(from).join(to);
     // The sheet's own copies of the text (one per level) get the same fix.
     if (el.sheet?.descriptions)
@@ -161,25 +168,25 @@ export function applyContentFixes(el: AElement): void {
         descriptions: el.sheet.descriptions.map((d) => (d.text ? { ...d, text: d.text.split(from).join(to) } : d)),
       };
   }
-  for (const [name, from, to] of STAT_FIXES[el.id] ?? [])
+  for (const [name, from, to] of own(STAT_FIXES, el.id) ?? [])
     el.rules = el.rules.map((r) => (r.kind === "stat" && r.name === name && r.value === from ? { ...r, value: to } : r));
-  for (const sel of SELECTS_ADD[el.id] ?? [])
+  for (const sel of own(SELECTS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "select" && r.type === sel.type)) el.rules = [...el.rules, { kind: "select", ...sel } as ARule];
   if (el.multiclass)
-    for (const [from, to] of MULTICLASS_SUPPORTS_FIX[el.id] ?? [])
+    for (const [from, to] of own(MULTICLASS_SUPPORTS_FIX, el.id) ?? [])
       el.multiclass = {
         ...el.multiclass,
         rules: el.multiclass.rules.map((r) => (r.kind === "select" && r.supports === from ? { ...r, supports: to } : r)),
       };
-  for (const [from, to] of GRANTS_REPLACE[el.id] ?? [])
+  for (const [from, to] of own(GRANTS_REPLACE, el.id) ?? [])
     el.rules = el.rules.map((r) => (r.kind === "grant" && r.id === from ? { ...r, id: to } : r));
-  for (const st of STATS_ADD[el.id] ?? [])
+  for (const st of own(STATS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "stat" && r.name === st.name)) el.rules = [...el.rules, { kind: "stat", ...st }];
-  for (const [id, level] of GRANT_LEVEL_FIX[el.id] ?? [])
+  for (const [id, level] of own(GRANT_LEVEL_FIX, el.id) ?? [])
     el.rules = el.rules.map((r) => (r.kind === "grant" && r.id === id ? { ...r, level } : r));
-  for (const g of GRANTS_ADD[el.id] ?? [])
+  for (const g of own(GRANTS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "grant" && r.id === g.id)) el.rules = [...el.rules, { kind: "grant", ...g }];
-  const add = SPELL_LIST_ADD[el.id];
+  const add = own(SPELL_LIST_ADD, el.id);
   if (add) el.supports = [...el.supports, ...add.filter((c) => !el.supports.includes(c))];
   el.rules = el.rules.map((r) => ("requirements" in r && r.requirements ? { ...r, requirements: fixReq(r.requirements) } : r));
   // A weapon is covered by training with its kind: martial weapons training covers every martial weapon. Aurora's

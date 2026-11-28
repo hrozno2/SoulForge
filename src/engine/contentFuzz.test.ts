@@ -35,7 +35,24 @@ const LIVE = BUNDLE.map((e, i) => (e.rules?.length && /Class|Archetype|Race|Back
 );
 
 const pick = <T>(xs: readonly T[], rng: () => number): T => xs[Math.floor(rng() * xs.length)];
-const BAD_TEXT = ["", "((", ")", "!", "||", "&&", "[level:abc]", "ID_DOES_NOT_EXIST", "ID_A||(ID_B&&", "x".repeat(4000), "{{", "__proto__"];
+const BAD_TEXT = [
+  "",
+  "((",
+  ")",
+  "!",
+  "||",
+  "&&",
+  "[level:abc]",
+  "ID_DOES_NOT_EXIST",
+  "ID_A||(ID_B&&",
+  "x".repeat(4000),
+  "{{",
+  "__proto__",
+  "constructor",
+  "toString",
+  "hasOwnProperty",
+  "valueOf",
+];
 const BAD_NUMBER = [-1, 0, 1e6, 1e9, NaN, Infinity, 2.5, "3", "many", null] as unknown as number[];
 
 type Damage = { name: string; structural?: boolean; apply: (e: AElement, all: AElement[], rng: () => number) => void };
@@ -171,6 +188,44 @@ function round(damages: Damage[], rng: () => number): { what: string[]; run: () 
     },
   };
 }
+
+// The nightly run of 2026-11-28 (Node 22, round 5 of "both at once"): a grant of "__proto__" came out of the registry
+// with an object for its id, because a fix table was read as a plain object, and the engine broke on it. Names every
+// object inherits are ordinary text to content: as a grant's id, a statistic's name, a choice's list, an element's own
+// id and name, they must find nothing and break nothing.
+describe("names every object inherits are only text", () => {
+  const WORDS = ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf", "prototype"];
+  it.each(WORDS)(
+    "%s as a grant, a statistic, a choice and an element of its own",
+    (word) => {
+      const all = BUNDLE.slice();
+      for (const i of LIVE.slice(0, 400)) {
+        const e = (all[i] = JSON.parse(JSON.stringify(all[i])) as AElement);
+        e.rules.push({ kind: "grant", type: "Class Feature", id: word });
+        e.rules.push({ kind: "stat", name: word, value: "1" });
+        e.rules.push({ kind: "select", type: "Class Feature", name: word, supports: word, number: 1 });
+        e.supports = [...e.supports, word];
+      }
+      all.push({ ...all[LIVE[0]], id: word, name: word, rules: [{ kind: "grant", type: "Class Feature", id: word }] });
+      const reg = new ARegistry();
+      reg.addElements(all);
+      reg.build();
+      for (const e of reg.all())
+        for (const r of e.rules) if (r.kind === "grant") expect(typeof r.id, `${e.name}: a grant's id`).toBe("string");
+      const rng = seeded(11);
+      for (const level of [1, 5, 20]) {
+        const made = randomCharacter(reg, level, FILTERS, rng);
+        const { character } = openCharacter(JSON.parse(JSON.stringify(made)), "built on damaged content", (id) => reg.get(id)?.name);
+        const r = resolve(character, reg);
+        const sh = buildSheet(r);
+        checkCharacter(r, sh, []);
+        exportFoundry(r);
+        exportRoll20(r);
+      }
+    },
+    600000,
+  );
+});
 
 describe("the engine never breaks on damaged content", () => {
   const N = Number(process.env.CONTENT_FUZZ) || 40;

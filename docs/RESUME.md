@@ -1,5 +1,35 @@
 # Where we left off
 
+## 2026-11-28, evening: stopped at the usage edge (weekly Fable 71%, rule is 70%; reset 2026-12-01 01:00)
+
+Done since the afternoon pause:
+- Second Aurora-free check today clean (seed 565668674, 750d717): four in a row, logged (7d08443).
+- fc5d4ee, on main, NOT pushed: no card goes dark. `src/aurora/cardFacts.ts` (card facts kept with every saved
+  record), `src/ui/readingContent.ts` (Aurora's files read for looking only), `src/ui/moveAll.ts` + Home's "Update
+  all" (replace: the old one goes to Recently deleted; or keep both), "Needs updating" on cards, `SheetGlance.tsx`
+  (read-only sheet from the "Built on Aurora content" notice), MoveDialog: "Update this character" / "Keep both", no
+  "(5e.tools)" in names (also the test tool's mass move). Tests: cardFacts, moveAll, StartTab, moveCases ("every saved
+  character updated at once", real content), e2e release.spec.
+
+Running by themselves when this was written (results unread):
+1. Third Aurora-free check of the day, spare worktree, on 2935691: log `noaurora-5.log` in the session scratchpad;
+   summary under `~/.soulforge-test/runs/full-no-aurora-<date>/summary.md`. Add its row to docs/NO-AURORA-RUNS.md
+   (clean would be 5 in a row: D5's count reached).
+2. After it: full gates on fc5d4ee (log `gates-fc5d4ee.log`), then `scripts/test-app.sh`.
+3. Nightly workflow, first run by hand: https://github.com/hrozno2/SoulForge/actions/runs/46181924989 (over 22 min
+   when last looked; the limit is 90). Size it from this run.
+
+Next, in order:
+- Gates green on fc5d4ee: push main, check CI. The gates on 2935691 ended `fail=1` in e2e with 50 passed and
+  topbar.spec.ts:7 named; a browser test run in another worktree overlapped it (shared preview ports 4173/4174), so
+  it is most likely that collision. If topbar fails again on fc5d4ee it is real: look at it.
+- Not verified by eye: the Home banner and the read-only sheet's look (only by e2e). Not verified at all: the update
+  in the real release app with Chris's own library; the real-content test covers the 15 fixture characters.
+- A character whose Aurora files were removed from the computer and that was never saved by this version has no kept
+  numbers: its card stays "Needs content that is not loaded". Nothing can work them out.
+- Worktree `../charforge-work` (branch dark-cards, merged): `git worktree remove ../charforge-work`, delete the branch.
+- Then the list below (the guide build is the large one).
+
 ## 2026-11-28, after the release: Chris's list for the day
 
 Chris: fix the save path, then "keep going with the plan until the app is fully ready"; his numbered answers:

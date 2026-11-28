@@ -1,5 +1,27 @@
 # Where we left off
 
+## 2026-11-28, night: v0.29.0 released
+
+Published as Latest (23 assets), CI green on 37e0056. The Linux ARM job failed once on an asset upload ("Not Found" on
+update-a-release-asset, a race in the upload); `gh run rerun <id> --failed` built it and ran publish, homebrew and arch.
+If it happens again, rerun the failed job the same way.
+
+In it: no card goes dark (kept card facts, Aurora files read for looking, "Needs updating", Update all with replace or
+keep both, read-only sheet, no "(5e.tools)" names, order of most recent kept), one notice per message on Home, the new
+guide (pick from the latest Player's Handbook, all options, pills), the `__proto__` fix (nightly finding, issue 11).
+
+Also today: Aurora-free checks five clean in a row (D5's count reached). Nightly workflow: 29 minutes, sizes stay.
+Gates green on the release state; the `fail=1` on 2935691 was the port collision (never run e2e in a second worktree
+while gates or a release run: they share ports 4173 and 4174).
+
+Open:
+- Chris tries "Update all" on his own library in the released app (only tested on the 15 fixture characters and in e2e).
+- The single "Update this character" puts the character on top of the list (an edit); Update all keeps the order.
+- Three Dependabot PRs wait for Chris: happy-dom 21, npm minor-and-patch (19, CI fails), cargo minor-and-patch (6, CI fails).
+- Rules check gaps: weapon damage not checked; ability scores recomputed. The migrate tier's own gate drifts with the
+  runs folder (unavailable 37 > 31).
+- Usage: weekly Fable was 73% before the guide build; reset 2026-12-01 01:00.
+
 ## 2026-11-28, evening: stopped at the usage edge (weekly Fable 71%, rule is 70%; reset 2026-12-01 01:00)
 
 Done since the afternoon pause:
@@ -27,7 +49,6 @@ Next, in order:
   in the real release app with Chris's own library; the real-content test covers the 15 fixture characters.
 - A character whose Aurora files were removed from the computer and that was never saved by this version has no kept
   numbers: its card stays "Needs content that is not loaded". Nothing can work them out.
-- Worktree `../charforge-work` (branch dark-cards, merged): `git worktree remove ../charforge-work`, delete the branch.
 - 2026-11-28 night: the new guide is built (src/aurora/guide.ts, src/ui/GuideCoach.tsx, guideMarks.ts is now the
   guide's scope; the drafts in docs/drafts are gone). Pick a class, species and background from the latest Player's
   Handbook (the free rules where it is not loaded), "Show all options" for every official book, pills to undo.

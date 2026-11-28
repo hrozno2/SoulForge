@@ -11119,3 +11119,42 @@ button.spell-count.prep.on {
   padding-left: 20px;
   columns: 2;
 }
+
+/* Home: characters built on content the app no longer loads, and the read-only sheet for one (Chris 2026-11-28). */
+.older-build.needs-updating {
+  max-width: none;
+  margin: 10px 0 14px;
+}
+.sheet-glance h3 {
+  margin: 14px 0 4px;
+}
+.sheet-glance .glance-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.sheet-glance .glance-main small {
+  color: var(--muted);
+}
+.sheet-glance .glance-abilities {
+  border-collapse: collapse;
+}
+.sheet-glance .glance-abilities th,
+.sheet-glance .glance-abilities td {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.sheet-glance .glance-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+}
+.sheet-glance .glance-list .trained {
+  font-weight: 700;
+}
+.sheet-glance details p {
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+}

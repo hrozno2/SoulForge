@@ -1,3 +1,4 @@
+import type { CardFacts } from "./cardFacts";
 import type { Character } from "./character";
 import type { FileCache, SourceConfig } from "./sources";
 
@@ -181,6 +182,8 @@ export interface CharacterRecord {
   summary: string;
   updated: number;
   data: Character;
+  /** What the card showed when the character was last saved with its content loaded (src/aurora/cardFacts.ts). */
+  card?: CardFacts;
 }
 
 /**
@@ -243,6 +246,11 @@ const characterStores = (db: IDBDatabase): string[] =>
  */
 async function putCharacter(tx: IDBTransaction, rec: CharacterRecord): Promise<void> {
   const chars = tx.objectStore("characters");
+  // A save made while the character's content is not loaded has no card facts: the ones kept before stay.
+  if (!rec.card) {
+    const before = (await wrap(chars.get(rec.id))) as CharacterRecord | undefined;
+    if (before?.card) rec = { ...rec, card: before.card };
+  }
   if (!tx.objectStoreNames.contains("portraits") || !rec.data) {
     chars.put(rec);
     return;

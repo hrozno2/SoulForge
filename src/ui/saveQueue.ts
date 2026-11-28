@@ -6,6 +6,7 @@
  * Before this, the wait was a timer the next change cleared: opening another character within 0.8 s of an edit
  * dropped that edit, and a failed write was swallowed under a "Saved" mark.
  */
+import type { CardFacts } from "../aurora/cardFacts";
 import type { Character } from "../aurora/character";
 import type { CharacterRecord } from "../aurora/storage";
 
@@ -15,6 +16,8 @@ export type SaveState = "saved" | "pending" | "saving" | "failed";
 export interface SaveLabel {
   name: string;
   summary: string;
+  /** The card's numbers, where the loaded content gives them (src/aurora/cardFacts.ts). */
+  card?: CardFacts;
 }
 
 interface Waiting {
@@ -84,7 +87,14 @@ export class SaveQueue {
     this.set("saving");
     this.chain = this.chain.then(async () => {
       try {
-        await this.write({ id: w.id, name: w.label.name, summary: w.label.summary, updated: this.now(), data: w.character });
+        await this.write({
+          id: w.id,
+          name: w.label.name,
+          summary: w.label.summary,
+          updated: this.now(),
+          data: w.character,
+          ...(w.label.card ? { card: w.label.card } : {}),
+        });
         this.stored = { id: w.id, character: w.character };
         if (!this.waiting) this.set("saved");
       } catch (e) {

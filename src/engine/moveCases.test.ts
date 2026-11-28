@@ -101,3 +101,51 @@ describe.skipIf(!CACHE)("the characters the move changed", () => {
     600_000,
   );
 });
+
+// Chris 2026-11-28: every character updated at once (src/ui/moveAll.ts), as Home does it. Each keeps its own name,
+// points at the character it came from, carries its import notes, and its card can be drawn on 5e.tools alone with
+// the scores it had: no card goes dark after the update.
+describe.skipIf(!CACHE)("every saved character updated at once", () => {
+  it("each keeps its name and has a card on 5e.tools alone", async () => {
+    const { readdirSync } = await import("node:fs");
+    const { moveAll } = await import("../ui/moveAll");
+    const { moveNote } = await import("./migrateReport");
+    const { cardFacts, missingContent } = await import("../aurora/cardFacts");
+    const both = loadTestContent(CACHE!);
+    const five = loadContentSet(CACHE!, "5etools");
+    const ref = existsSync(join(CACHE!, "rules-ref.json"))
+      ? (JSON.parse(readFileSync(join(CACHE!, "rules-ref.json"), "utf8")) as RefClass[])
+      : [];
+    const recs = readdirSync("fixtures/move")
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => {
+        const data = normalizeCharacter(JSON.parse(readFileSync(join("fixtures/move", f), "utf8")));
+        return { id: f, name: data.name, summary: "", updated: 1, data };
+      });
+    const saved: { from: string; name: string; scores: number[]; before: number[] }[] = [];
+    const res = await moveAll(recs, recs, {
+      move: (ch) => {
+        expect(missingContent(ch, both)).toEqual([]);
+        const r = moveAndCompare(ch, both, five, ref);
+        return { ...r.migration.ch, importReport: moveNote({ ...r, name: ch.name }) };
+      },
+      save: async (copy, from) => {
+        const card = cardFacts(copy, five);
+        expect(card, `${from.id}: a card on 5e.tools alone`).not.toBeNull();
+        expect(copy.importReport, from.id).toBeTruthy();
+        expect(copy.movedFrom).toBe(from.id);
+        saved.push({
+          from: from.id,
+          name: copy.name,
+          scores: card!.abilities.map((a) => a.score),
+          before: cardFacts(from.data, both)!.abilities.map((a) => a.score),
+        });
+      },
+    });
+    expect(res.failed).toEqual([]);
+    expect(saved.map((s) => s.name)).toEqual(recs.map((r) => r.data.name));
+    // The Medic feat (+1 Wisdom) has no 5e.tools version: its place is left open for the player to fill (a decision).
+    const OPEN: Record<string, number[]> = { "cleric-sorcerer-medic.json": [12, 12, 14, 8, 16, 14] };
+    for (const s of saved) expect(s.scores, s.from).toEqual(OPEN[s.from] ?? s.before);
+  }, 600_000);
+});

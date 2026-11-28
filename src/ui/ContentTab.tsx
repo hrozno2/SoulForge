@@ -332,7 +332,8 @@ export function ContentTab({
           <p className="muted">
             This version of Soul Forge no longer reads Aurora's content: the lists come from the free rules, 5e.tools data and your
             homebrew. These files are still here and nothing has been deleted. A character built on them opens with a{" "}
-            <b>Move to 5e.tools</b> button, which reads them once more to make a 5e.tools copy; keep them until your characters are moved.
+            <b>Move to 5e.tools</b> button, which reads them once more to rebuild it on 5e.tools, and Home updates all such characters at
+            once; keep them until your characters are updated.
           </p>
           <ul>
             {unread.map((s) => (

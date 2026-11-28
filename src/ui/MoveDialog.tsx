@@ -39,8 +39,11 @@ export function MoveDialog({
   ch: Character;
   /** The content as loaded: with Aurora's (the test app), or without it (the release app: the dialog reads it). */
   reg: ARegistry;
-  /** Saves the moved copy as a new character and opens it. */
-  onCopy: (moved: Character) => Promise<void>;
+  /**
+   * Saves the moved character and opens it. `replace`: it takes the original's place, which goes to Recently deleted
+   * (Chris 2026-11-28: no duplicates to delete by hand); else it is a copy beside the original.
+   */
+  onCopy: (moved: Character, replace: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const [state, setState] = useState<State>({ kind: "working", step: "Reading 5e.tools content on its own..." });
@@ -74,6 +77,10 @@ export function MoveDialog({
           setState({ kind: "working", step: "Working out the move..." });
           await new Promise((ok) => setTimeout(ok, 0));
         }
+        // Not readable on the files here: the move would rebuild it from nothing.
+        const { missingContent } = await import("../aurora/cardFacts");
+        const lacking = missingContent(ch, both);
+        if (lacking.length) throw new Error(`the Aurora files on this computer do not hold ${lacking.join(" or ")}.`);
         const res = moveAndCompare(ch, both, five, rulesRef() ?? []);
         if (live) setState({ kind: "ready", res: { ...res, name: ch.name } });
       } catch (e) {
@@ -85,16 +92,13 @@ export function MoveDialog({
     };
   }, [ch, reg]);
 
-  const make = async () => {
+  const make = async (replace: boolean) => {
     if (state.kind !== "ready") return;
     setSaving(true);
     try {
       const { moveNote } = await import("../engine/migrateReport");
-      await onCopy({
-        ...state.res.migration.ch,
-        name: `${ch.name || "Character"} (5e.tools)`,
-        importReport: moveNote(state.res),
-      });
+      // Under its own name (Chris 2026-11-28): "(5e.tools)" on every name told the player nothing they needed.
+      await onCopy({ ...state.res.migration.ch, name: ch.name, importReport: moveNote(state.res) }, replace);
     } catch (e) {
       setState({ kind: "failed", why: (e as Error).message });
       setSaving(false);
@@ -111,8 +115,8 @@ export function MoveDialog({
         </button>
         <h2>Move {ch.name || "this character"} to 5e.tools</h2>
         <p className="muted">
-          This makes a copy that uses 5e.tools' content. The character as it is now stays in your library, unchanged, so you can compare the
-          two or go back.
+          This rebuilds the character on 5e.tools' content, under the same name. Updating puts the version from before in Recently deleted
+          on Home, where it can be restored for 30 days; "Keep both" leaves it in your library beside the new one.
         </p>
         {state.kind === "working" && <p role="status">{state.step}</p>}
         {state.kind === "failed" && (
@@ -149,8 +153,15 @@ export function MoveDialog({
         )}
         <div className="levelup-foot">
           <button onClick={onClose}>Cancel</button>
-          <button className="primary" onClick={make} disabled={!res || saving}>
-            {saving ? "Making the copy..." : "Make the 5e.tools copy"}
+          <button
+            onClick={() => make(false)}
+            disabled={!res || saving}
+            title="The updated character is added; the one from before stays as it is"
+          >
+            Keep both
+          </button>
+          <button className="primary" onClick={() => make(true)} disabled={!res || saving}>
+            {saving ? "Updating..." : "Update this character"}
           </button>
         </div>
       </div>

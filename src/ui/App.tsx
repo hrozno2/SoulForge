@@ -30,7 +30,7 @@ import { DetailPanel } from "./DetailPanel";
 import { UpdateBanner } from "./UpdateBanner";
 import { DicePanel, setRollContext } from "./Dice";
 import { LearnBody, UiProvider } from "./Learn";
-import { FloatingProvider, type FloatWindow } from "./Floating";
+import { allLayouts, FloatingProvider, restoreLayouts, type FloatWindow } from "./Floating";
 import { BookIndex } from "../aurora/books";
 import type { ARegistry } from "../aurora/registry";
 import { ThemePicker } from "./Theme";
@@ -43,6 +43,9 @@ import { useUpdater } from "../updater";
 import { importForeignCharacter, type ForeignImport } from "../aurora/foreign";
 import { ImportNotes, ImportReport, importReportText } from "./ImportReport";
 import { MoveDialog } from "./MoveDialog";
+import { SheetGlance } from "./SheetGlance";
+import { cardFacts } from "../aurora/cardFacts";
+import { trashCharacter } from "../aurora/storage";
 import { moveOffered, standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { holdsAurora } from "../aurora/sourceFamily";
 import { APP_VERSION, OlderBuildNotice, ruleProblems } from "./RulesCheck";
@@ -294,7 +297,9 @@ export function App() {
     if (empty) return;
     const classes = character.classes.map((c) => `${content.reg.get(c.classId)?.name ?? "?"} ${c.level}`).join(" / ");
     const race = character.race ? content.reg.get(character.race)?.name : "";
-    queue.schedule(id, character, { name: character.name, summary: [race, classes].filter(Boolean).join(" ") });
+    // The card's numbers go with the save, so the card still shows them when this content is no longer loaded.
+    const card = cardFacts(character, content.reg, r) ?? undefined;
+    queue.schedule(id, character, { name: character.name, summary: [race, classes].filter(Boolean).join(" "), card });
   }, [character, id, content.reg, content.ready, queue, heldElsewhere, resume]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = useCallback((fn: (c: Character) => Character) => setCharacter((c) => fn(c)), []);
@@ -333,6 +338,7 @@ export function App() {
   const [notesHint, setNotesHint] = useState<"" | "report" | "added">("");
   const [reportOpen, setReportOpen] = useState<false | "import" | "repair">(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [glanceOpen, setGlanceOpen] = useState(false);
   useEffect(() => {
     if (!notesHint) return;
     const t = window.setTimeout(() => setNotesHint(""), 9000);
@@ -622,12 +628,13 @@ export function App() {
               <p>
                 <b>{character.name || "This character"} was built on Aurora content,</b> which this version of Soul Forge no longer reads,
                 so its class, species or background shows as missing. Nothing is lost: the character and Aurora's files are untouched.
-                Moving it makes a copy on 5e.tools' content and shows you first what would change.
+                Moving it rebuilds it on 5e.tools' content and shows you first what would change. Until then its sheet can still be read.
               </p>
               <div className="row">
                 <button className="primary" onClick={() => setMoveOpen(true)}>
                   Move to 5e.tools
                 </button>
+                <button onClick={() => setGlanceOpen(true)}>See its sheet</button>
               </div>
             </section>
           )}
@@ -636,14 +643,24 @@ export function App() {
               ch={character}
               reg={content.reg}
               onClose={() => setMoveOpen(false)}
-              onCopy={async (moved) => {
-                // A new character beside the original, which is not touched; its import notes say what moved.
-                open(uid(), { ...moved, movedFrom: id, checkedWith: APP_VERSION });
+              onCopy={async (moved, replace) => {
+                // A new character whose import notes say what moved. The original is not touched: it stays beside it,
+                // or (replace) goes to Recently deleted, and the new one takes over its card layout.
+                const from = id;
+                const nid = uid();
+                open(nid, { ...moved, movedFrom: from, checkedWith: APP_VERSION });
+                if (replace) {
+                  restoreLayouts({ [nid]: allLayouts()[from] });
+                  await queue.flush();
+                  await trashCharacter(from);
+                  window.dispatchEvent(new Event("cf-saved"));
+                }
                 setMoveOpen(false);
                 setReportOpen("import");
               }}
             />
           )}
+          {glanceOpen && <SheetGlance ch={character} onClose={() => setGlanceOpen(false)} />}
           {reportOpen === "import" && character.importReport && (
             <ImportNotes
               text={character.importReport}
@@ -880,6 +897,10 @@ export function App() {
                     <StartTab
                       currentId={id}
                       onOpen={open}
+                      onReplaced={(nid, ch) => {
+                        open(nid, ch, true);
+                        setTab("start");
+                      }}
                       onNew={() => open(uid(), { ...newCharacter(), checkedWith: APP_VERSION })}
                       onRandom={random}
                       contentReady={content.ready}

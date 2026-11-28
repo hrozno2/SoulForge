@@ -169,7 +169,8 @@ export async function moveCharactersToFiveTools(both: ARegistry, onProgress: (s:
       // Checked with this version: the copy was made now, so "saved by an older Soul Forge" would be untrue.
       const ch: Character = {
         ...res.migration.ch,
-        name: `${rec.name} (5e.tools)`,
+        // Under its own name (Chris 2026-11-28); `movedFrom` says which character it came from.
+        name: rec.data.name,
         movedFrom: rec.id,
         importReport: moveNote(res),
         checkedWith: APP_VERSION,
@@ -216,5 +217,5 @@ export async function moveCharactersToFiveTools(both: ARegistry, onProgress: (s:
   );
   const changed = results.filter((r) => r.changed.length).length,
     rules = results.filter((r) => r.rules.length).length;
-  return `Moved ${results.length} characters to 5e.tools as new copies ("... (5e.tools)"); the originals are untouched. ${changed} sheets changed, ${rules} with a rules finding.${ok ? " The report is saved." : ""} Each copy's import notes say what moved.`;
+  return `Moved ${results.length} characters to 5e.tools as new copies under the same names; the originals are untouched. ${changed} sheets changed, ${rules} with a rules finding.${ok ? " The report is saved." : ""} Each copy's import notes say what moved.`;
 }

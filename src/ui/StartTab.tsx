@@ -17,8 +17,10 @@ import { t } from "../i18n";
 import { PartyView } from "./PartyView";
 import { askConfirm } from "./Confirm";
 import type { ARegistry } from "../aurora/registry";
-import { resolve } from "../aurora/engine";
-import { buildSheet } from "../aurora/sheet";
+import { cardFacts, keptCardFacts, missingContent } from "../aurora/cardFacts";
+import { standsOnUnreadAurora } from "../aurora/auroraLeft";
+import { auroraOnDisk, fiveToolsRegistry, readingRegistry } from "./readingContent";
+import { moveAll, moveAllMessage, notYetMoved } from "./moveAll";
 import { ClassIcon, hasClassIcon } from "./classIcons";
 import { hueOf } from "./PickCards";
 import { dropCardsIfWaiting, launchReady } from "./LaunchIntro";
@@ -32,9 +34,13 @@ function ago(ms: number): string {
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }
 
+/** What the last Home had to say when it was replaced by a new one (the open character changed under it). */
+let messageForNextHome = "";
+
 export function StartTab({
   currentId,
   onOpen,
+  onReplaced,
   onNew,
   onRandom,
   contentReady,
@@ -47,6 +53,8 @@ export function StartTab({
   currentId: string;
   /** `stored`: the character is the library's own (not a new copy), so opening it is no edit. */
   onOpen: (id: string, ch: Character, stored?: boolean, file?: string) => void;
+  /** The character open in the app was replaced by its updated version: the app goes on with that one, on Home. */
+  onReplaced?: (id: string, ch: Character) => void;
   onNew: () => void;
   onRandom: (level: number) => void;
   contentReady: boolean;
@@ -66,7 +74,11 @@ export function StartTab({
   useEffect(() => {
     if (listed && contentReady) requestAnimationFrame(() => requestAnimationFrame(launchReady));
   }, [listed, contentReady]);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(() => {
+    const kept = messageForNextHome;
+    messageForNextHome = "";
+    return kept;
+  });
   const [askLevel, setAskLevel] = useState(false);
   const [level, setLevel] = useState(1);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -100,6 +112,93 @@ export function StartTab({
       window.removeEventListener("cf-saved", refresh);
     };
   }, []);
+
+  // Characters built on Aurora's content, which this app no longer loads (D7), need updating. While Aurora's files are
+  // still on this computer they are read once, in the background, so these cards keep their numbers.
+  const [onDisk, setOnDisk] = useState(false);
+  const [readReg, setReadReg] = useState<ARegistry>();
+  const [moving, setMoving] = useState("");
+  const anyMissing = !!reg && contentReady && list.some((r) => missingContent(r.data, reg).length > 0);
+  useEffect(() => {
+    if (anyMissing) void auroraOnDisk().then(setOnDisk);
+  }, [anyMissing]);
+  const outdated = useMemo(() => (reg && onDisk ? list.filter((r) => standsOnUnreadAurora(r.data, reg, true)) : []), [list, reg, onDisk]);
+  useEffect(() => {
+    if (!outdated.length || readReg) return;
+    let live = true;
+    // After the cards are drawn: reading every file takes a moment.
+    const t = setTimeout(() => void readingRegistry().then((r) => live && r && setReadReg(r)), 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [outdated.length, readReg]);
+
+  /** Updates every outdated character to 5e.tools. `replace`: the old ones go to Recently deleted; else both stay. */
+  const updateAll = async (replace: boolean) => {
+    if (moving || !reg) return;
+    const n = outdated.length;
+    if (
+      !(await askConfirm({
+        title: `Update ${n} ${n === 1 ? "character" : "characters"} to 5e.tools?`,
+        message: replace
+          ? `Each is rebuilt on 5e.tools' content under its own name. The versions from before go to "Recently deleted" at the bottom of this page, where you can restore them for ${TRASH_DAYS} days.`
+          : "Each is rebuilt on 5e.tools' content under its own name, as a new character. The versions from before stay in the library, unchanged.",
+        confirmLabel: replace ? "Update all" : "Update, keep both",
+      }))
+    )
+      return;
+    setMoving("Reading the content the characters were built on...");
+    try {
+      const both = await readingRegistry();
+      if (!both) throw new Error("the content the characters were built on is not on this computer any more");
+      // What the updated characters are built on: 5e.tools' content without Aurora's. With no 5e.tools files added,
+      // that is what the app has loaded (the free rules it comes with): these characters are only listed where the
+      // loaded content holds nothing of Aurora's.
+      const five = await fiveToolsRegistry().catch(() => reg);
+      const { moveAndCompare, moveNote } = await import("../engine/migrateReport");
+      const { ensureRulesRef, rulesRef } = await import("../aurora/rulesRefStore");
+      await ensureRulesRef().catch(() => undefined);
+      const { saveCharacterRecord } = await import("../aurora/storage");
+      const { allLayouts, restoreLayouts } = await import("./Floating");
+      const { APP_VERSION } = await import("./RulesCheck");
+      let reopen: { id: string; ch: Character } | undefined;
+      const res = await moveAll(outdated, list, {
+        onStep: setMoving,
+        move: (ch) => {
+          // Not readable on the files here: updating would rebuild it from nothing, so it is left as it is.
+          const lacking = missingContent(ch, both);
+          if (lacking.length) throw new Error(`the Aurora files on this computer do not hold ${lacking.join(" or ")}`);
+          const r = moveAndCompare(ch, both, five, rulesRef() ?? []);
+          return { ...r.migration.ch, importReport: moveNote({ ...r, name: ch.name }), checkedWith: APP_VERSION };
+        },
+        save: async (copy, from) => {
+          const nid = uid();
+          const card = cardFacts(copy, five) ?? undefined;
+          const summary = card ? [card.species, card.classes].filter(Boolean).join(" ") : from.summary;
+          await saveCharacterRecord({ id: nid, name: copy.name, summary, updated: Date.now(), data: copy, card });
+          if (!replace) return;
+          restoreLayouts({ [nid]: allLayouts()[from.id] });
+          await trashCharacter(from.id);
+          if (from.id === currentId) reopen = { id: nid, ch: copy };
+        },
+      });
+      // Replacing: an old one that already had an updated copy has nothing left to give, and goes too.
+      if (replace) for (const r of outdated) if (!notYetMoved([r], list).length) await trashCharacter(r.id);
+      await refresh();
+      // The character open in the app was replaced: the app goes on with its new version.
+      // Home is drawn anew for the new character, so what happened is handed to that Home.
+      if (reopen && onReplaced) {
+        messageForNextHome = moveAllMessage(res, replace);
+        onReplaced(reopen.id, reopen.ch);
+      }
+      setMsg(moveAllMessage(res, replace));
+    } catch (e) {
+      setMsg(`The characters could not be updated: ${((e as Error)?.message || String(e)).replace(/\.$/, "")}.`);
+    } finally {
+      setMoving("");
+    }
+  };
 
   const importJson = async (f: File | undefined) => {
     if (!f) return;
@@ -223,6 +322,30 @@ export function StartTab({
           </div>
         )}
         {msg && <p className="notice">{msg}</p>}
+        {outdated.length > 0 && (
+          <section className="older-build needs-updating" role="status" aria-label="Characters that need updating">
+            <p>
+              <b>
+                {outdated.length} {outdated.length === 1 ? "character needs" : "characters need"} updating.
+              </b>{" "}
+              {outdated.length === 1 ? "It was" : "They were"} built on Aurora content, which this version of Soul Forge no longer reads.
+              Updating rebuilds {outdated.length === 1 ? "it" : "each"} on 5e.tools' content under the same name; the import notes say what
+              changed. Until then the cards show the numbers read from Aurora's files, and an opened character has a read-only sheet.
+            </p>
+            {moving ? (
+              <p role="status">{moving}</p>
+            ) : (
+              <div className="row">
+                <button className="primary" onClick={() => void updateAll(true)} title="The versions from before go to Recently deleted">
+                  Update all
+                </button>
+                <button onClick={() => void updateAll(false)} title="The versions from before stay in the library beside the new ones">
+                  Update all, keep the old ones too
+                </button>
+              </div>
+            )}
+          </section>
+        )}
         {list.length > 0 && (
           <div className="row char-cards-view">
             <button
@@ -252,6 +375,8 @@ export function StartTab({
                 key={c.id}
                 rec={c}
                 reg={reg}
+                readReg={readReg}
+                outdated={outdated.includes(c)}
                 current={c.id === currentId}
                 onOpen={() => onOpen(c.id, c.data, true)}
                 onDuplicate={() => onOpen(uid(), { ...c.data, name: `${c.data.name || "Character"} (copy)` })}
@@ -335,18 +460,13 @@ export function StartTab({
 const SIGNED = (n: number) => (n >= 0 ? `+${n}` : String(n));
 
 /** A saved character as a card: class emblem, portrait, name, what it is, and its main numbers. Click to open. */
-/** Which of a character's species, background and classes the loaded content lacks, in words. */
-export function missingContent(ch: Character, reg: ARegistry): string[] {
-  const out: string[] = [];
-  if (ch.race && !reg.get(ch.race)) out.push("its species");
-  if (ch.background && !reg.get(ch.background)) out.push("its background");
-  if (ch.classes.some((c) => !reg.get(c.classId))) out.push(ch.classes.length > 1 ? "a class" : "its class");
-  return out;
-}
+export { missingContent };
 
 function CharCard({
   rec,
   reg,
+  readReg,
+  outdated,
   current,
   onOpen,
   onDuplicate,
@@ -355,6 +475,10 @@ function CharCard({
 }: {
   rec: CharacterRecord;
   reg?: ARegistry;
+  /** Everything on this computer, Aurora's content included: read for the numbers of a character built on it. */
+  readReg?: ARegistry;
+  /** Built on Aurora's content, which the app no longer loads: it needs updating to 5e.tools. */
+  outdated?: boolean;
   current: boolean;
   onOpen: () => void;
   onDuplicate: () => void;
@@ -362,34 +486,16 @@ function CharCard({
   onDelete: () => void;
 }) {
   const ch = rec.data;
-  // The numbers need the rules content; without it the card shows the saved summary only.
+  // The numbers need the rules content. A character whose content is not loaded is read on the content it was
+  // built on where that is still on this computer (Aurora's), else shown as it was last saved with its content
+  // (Chris 2026-11-28: no card goes dark); with neither, the card shows the saved summary only.
   const info = useMemo(() => {
     if (!reg) return null;
-    // The character's species, background or a class is not in the loaded content (a book removed, or content from
-    // another source): its numbers cannot be worked out, so none are shown ("?" and "HP 0 / -1" before).
-    if (missingContent(ch, reg).length) return null;
-    try {
-      const r = resolve(ch, reg);
-      const sh = buildSheet(r);
-      const name = (id?: string) => (id ? reg.get(id)?.name : undefined);
-      return {
-        classes: ch.classes.map((k) => `${name(k.classId) ?? "?"} ${k.level}`).join(" / "),
-        firstClass: name(ch.classes[0]?.classId) ?? "",
-        species: name(ch.race) ?? "",
-        background: name(ch.background) ?? "",
-        level: r.totalLevel,
-        hp: sh.hp,
-        ac: sh.ac.value,
-        speed: sh.speed,
-        // Current hit points as the Play tab keeps them (unset: full).
-        hpNow: Math.max(0, Math.min(sh.hp, ch.play.hp ?? sh.hp)),
-        // All six scores, in the sheet's order.
-        all: sh.abilities,
-      };
-    } catch {
-      return null;
-    }
-  }, [ch, reg]);
+    const facts = cardFacts(ch, reg) ?? (readReg ? cardFacts(ch, readReg) : null) ?? keptCardFacts(rec.card);
+    // Current hit points as the Play tab keeps them (unset: full).
+    return facts && { ...facts, hpNow: Math.max(0, Math.min(facts.hp, ch.play.hp ?? facts.hp)) };
+  }, [ch, reg, readReg, rec.card]);
+  const missing = reg ? missingContent(ch, reg) : [];
   const cls = info?.firstClass ?? "";
   const hue = cls ? hueOf(cls) : 40;
   return (
@@ -413,14 +519,21 @@ function CharCard({
               : rec.summary || "empty"}
           </span>
           {info?.background && <span className="char-card-bg">{info.background}</span>}
-          {reg && !info && missingContent(ch, reg).length > 0 && (
+          {outdated ? (
             <span
               className="char-card-missing"
-              title={`Not in the loaded content: ${missingContent(ch, reg).join(", ")}. Add the content it was made with on the Content tab.`}
+              title="Built on Aurora content, which this version of Soul Forge no longer reads. Open it to update it to 5e.tools, or use Update all above."
             >
-              Needs content that is not loaded
+              Needs updating
             </span>
-          )}
+          ) : missing.length > 0 ? (
+            <span
+              className="char-card-missing"
+              title={`Not in the loaded content: ${missing.join(", ")}. Add the content it was made with on the Content tab.`}
+            >
+              {info ? "Shown as last saved: its content is not loaded" : "Needs content that is not loaded"}
+            </span>
+          ) : null}
           {info && info.level > 0 && (
             <span className="char-card-stats">
               {/* First row: hit points as a bar, armor class on a shield, walking speed (C1.0b). */}
@@ -448,7 +561,7 @@ function CharCard({
               </span>
               {/* Second row: all six ability scores in the sheet's order (Chris 2026-10-29: they fit, no "+"). */}
               <span className="cc-row cc-abilities">
-                {info.all.map((a) => (
+                {info.abilities.map((a) => (
                   <span key={a.id} className="cc-ab">
                     <small>{a.id.slice(0, 3).toUpperCase()}</small>
                     <b>{a.score}</b>

@@ -1,4 +1,5 @@
 /** Backing up and restoring every character, by hand or automatically once a day. */
+import { keptCardFacts } from "./cardFacts";
 import { normalizeCharacter, type Character } from "./character";
 import { backupStore, listCharacters, saveCharacterRecord, type CharacterRecord } from "./storage";
 
@@ -7,7 +8,7 @@ export interface BackupFile {
   kind: "backup";
   version: 1;
   created: number;
-  characters: { id: string; name: string; summary: string; updated: number; data: Character }[];
+  characters: { id: string; name: string; summary: string; updated: number; data: Character; card?: unknown }[];
 }
 
 /** Settings worth carrying along. Anything that holds a key or password is left out. */
@@ -20,7 +21,7 @@ export async function makeBackup(): Promise<BackupFile> {
     kind: "backup",
     version: 1,
     created: Date.now(),
-    characters: list.map((c) => ({ id: c.id, name: c.name, summary: c.summary, updated: c.updated, data: c.data })),
+    characters: list.map((c) => ({ id: c.id, name: c.name, summary: c.summary, updated: c.updated, data: c.data, card: c.card })),
   };
 }
 
@@ -54,6 +55,7 @@ export async function restoreBackup(file: BackupFile, mode: "merge" | "replace" 
       summary: c.summary,
       updated: mode === "replace" ? Date.now() : c.updated,
       data: normalizeCharacter(c.data),
+      card: keptCardFacts(c.card) ?? undefined,
     };
     await saveCharacterRecord(rec);
     if (existing) out.updated++;

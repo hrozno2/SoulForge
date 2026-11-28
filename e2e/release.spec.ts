@@ -103,6 +103,80 @@ test("Aurora files from an earlier version are kept but not read, and their char
   expect(seen.csp).toEqual([]);
 });
 
+// Chris 2026-11-28: a library of characters built on Aurora's content looked dark after the release stopped reading
+// it. Each card says the character needs updating and keeps the numbers it was last saved with; Home updates them all
+// at once; an opened one has a sheet to read. A character the update cannot read is left as it is, never emptied.
+test("characters built on Aurora content are marked, keep their numbers, and can be updated all at once", async ({ page }) => {
+  const seen = watchProblems(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+  await seedAuroraLink(page);
+  const ch = {
+    ...newCharacter(),
+    name: "Old Guard",
+    classes: [{ classId: "ID_WOTC_PHB_CLASS_FIGHTER", level: 3 }],
+    race: "ID_WOTC_PHB_RACE_HUMAN",
+  };
+  const card = {
+    classes: "Fighter 3",
+    firstClass: "Fighter",
+    species: "Human",
+    background: "",
+    level: 3,
+    hp: 28,
+    ac: 16,
+    speed: 30,
+    abilities: ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].map((id) => ({ id, score: 12, mod: 1 })),
+  };
+  await page.evaluate(
+    async (rec) => {
+      const db = await new Promise<IDBDatabase>((ok, no) => {
+        const req = indexedDB.open("charforge");
+        req.onsuccess = () => ok(req.result);
+        req.onerror = () => no(req.error);
+      });
+      const tx = db.transaction("characters", "readwrite");
+      tx.objectStore("characters").put(rec);
+      await new Promise<void>((ok, no) => {
+        tx.oncomplete = () => ok();
+        tx.onerror = () => no(tx.error);
+      });
+      db.close();
+    },
+    { id: "old-guard", name: "Old Guard", summary: "Human Fighter 3", updated: Date.now(), data: ch, card },
+  );
+  await page.reload();
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+
+  const banner = page.getByRole("status", { name: "Characters that need updating" });
+  await expect(banner).toContainText("1 character needs updating");
+  const home = page.locator(".char-card", { hasText: "Old Guard" });
+  await expect(home).toContainText("Needs updating");
+  await expect(home).toContainText("Level 3 · Human · Fighter 3");
+  await expect(home.locator(".cc-hp")).toContainText("28");
+  await expect(home.locator(".cc-ac")).toContainText("16");
+
+  // Opened, it has a sheet to read (here the fixture's files do not hold its class, which the view says).
+  await home.getByRole("button", { name: "Open Old Guard" }).click();
+  const notice = page.getByRole("status", { name: "Built on Aurora content" });
+  await notice.getByRole("button", { name: "See its sheet" }).click();
+  const sheet = page.getByRole("dialog", { name: "Sheet, read only" });
+  await expect(sheet).toContainText("Old Guard");
+  await expect(sheet).toContainText("do not hold its");
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  // Update all: the fixture's files do not hold its class, so it cannot be rebuilt. It says so and is left as it is:
+  // not replaced by an empty character, not moved to Recently deleted.
+  await tab(page, "Home");
+  await banner.getByRole("button", { name: "Update all", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Update all", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("Could not be updated: Old Guard (the Aurora files on this computer do not hold its");
+  await expect(page.locator(".char-card", { hasText: "Old Guard" })).toHaveCount(1);
+  await expect(home).toContainText("Needs updating");
+  await expect(page.getByRole("button", { name: /Recently deleted/ })).toHaveCount(0);
+  expect(seen.errors).toEqual([]);
+});
+
 test("the tutorial has no Aurora step", async ({ browser }) => {
   const context = await browser.newContext({ storageState: stored({ reduceMotion: true }, { tutorial: true }) });
   const page = await context.newPage();

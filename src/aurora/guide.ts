@@ -1,38 +1,109 @@
 /**
- * The guided first character (Chris 2026-11-23): plain questions for someone new to D&D, turned into recommendations
- * and never into picks. A small table written by hand, on the free SRD rules of the 2024 edition, so it works on a
- * fresh install. The player does the real things on the real board; the guide says what to look for and why.
+ * The guided first character (Chris 2026-11-28, replacing the quiz of 2026-11-23): as D&D Beyond does it. The player
+ * picks a class, a species and a background from a short list, each with a line that says what it is; no questions,
+ * no recommendations. The list is the latest Player's Handbook only, with a button for every official option and one
+ * back to fewer. Never anything but official Wizards of the Coast books: no playtest material, no third-party content,
+ * no homebrew, whatever is loaded.
  */
+import { bookKind, type BookIndex } from "./books";
 import type { AbilityId } from "./character";
+import type { ARegistry } from "./registry";
+import type { AElement } from "./types";
 
-export type PlayStyle = "fight" | "magic" | "cunning" | "support";
-export type Upkeep = 1 | 2 | 3;
+export type GuideKind = "Class" | "Race" | "Background";
 
-export const STYLE_QUESTION = "What sounds like the most fun?";
-export const STYLES: { id: PlayStyle; label: string }[] = [
-  { id: "fight", label: "Hitting things, and taking hits" },
-  { id: "magic", label: "Casting spells" },
-  { id: "cunning", label: "Sneaking, tricking and talking" },
-  { id: "support", label: "Healing and protecting friends" },
-];
-export const UPKEEP_QUESTION = "How much do you want to keep track of?";
-export const UPKEEPS: { id: Upkeep; label: string }[] = [
-  { id: 1, label: "As little as possible" },
-  { id: 2, label: "Some is fine" },
-  { id: 3, label: "Give me everything" },
-];
+/** One line for each option of the latest Player's Handbook, written for someone who has never played. */
+export const GUIDE_LINES: Record<GuideKind, Record<string, string>> = {
+  Class: {
+    Barbarian: "Rages, hits hard and shrugs off blows.",
+    Bard: "Talks, inspires friends and casts a bit of everything.",
+    Cleric: "Heals, protects and calls on a god's power.",
+    Druid: "Nature's magic, and later the shapes of beasts.",
+    Fighter: "Good with every weapon and armor, tough, and simple to run.",
+    Monk: "Fast, unarmed and hard to pin down.",
+    Paladin: "A knight in heavy armor who heals and smites.",
+    Ranger: "A hunter and tracker with a bow and a little magic.",
+    Rogue: "Sneaks, picks locks and strikes where it hurts.",
+    Sorcerer: "A few spells, cast often and bent to your will.",
+    Warlock: "A pact with a patron: few spells, always at full strength.",
+    Wizard: "The most spells of anyone, kept in a spellbook.",
+  },
+  Race: {
+    Aasimar: "Touched by the heavens: heals with a touch and can reveal a radiant form.",
+    Dragonborn: "Dragon's blood: a breath of fire, frost or lightning.",
+    Dwarf: "Sturdy and hard to kill, at home under the mountains.",
+    Elf: "Graceful and keen-eyed, with a little magic of their own.",
+    Gnome: "Small, clever and hard to fool with magic.",
+    Goliath: "Huge and strong, with a gift from their giant ancestors.",
+    Halfling: "Small, brave and remarkably lucky.",
+    Human: "Adaptable: an extra skill and an extra feat to start with.",
+    Orc: "Tireless and fierce, and hard to bring down.",
+    Tiefling: "Marked by the lower planes, with spells from that heritage.",
+  },
+  Background: {
+    Acolyte: "You served in a temple. A little divine magic.",
+    Artisan: "You learned a craft and how to deal with customers.",
+    Charlatan: "You lived by cons, disguises and forged papers.",
+    Criminal: "You broke the law for a living: stealthy and quick-fingered.",
+    Entertainer: "You performed for crowds: music, acrobatics, a stage name.",
+    Farmer: "You worked the land: tough, and good with animals.",
+    Guard: "You stood watch: alert and trained to hold the line.",
+    Guide: "You led others through the wilds. A little nature magic.",
+    Hermit: "You lived apart and studied. Healing and old lore.",
+    Merchant: "You traded far and wide: persuasive and good with animals.",
+    Noble: "You grew up with rank and schooling, and know how to lead.",
+    Sage: "You spent years with books. A little arcane magic.",
+    Sailor: "You crewed a ship: sure-footed and hard to knock down.",
+    Scribe: "You copied and kept records: careful and observant.",
+    Soldier: "You trained for war: strong, and good in a fight.",
+    Wayfarer: "You grew up on the streets: quick, lucky and light-fingered.",
+  },
+};
 
-interface ClassGuide {
-  name: string;
-  styles: PlayStyle[];
-  /** How much there is to track at the table: 1 little, 3 a lot. */
-  upkeep: Upkeep;
-  line: string;
-  /** Species and backgrounds of the free rules that suit it, the first the plainest fit. */
-  species: string[];
-  backgrounds: string[];
-  /** The standard array, highest score first. */
-  scores: AbilityId[];
+const LATEST_HANDBOOK = /player.s handbook \(2024\)/i;
+/** The free part of that book, which every install has. */
+const FREE_2024 = /^SRD 5\.2/i;
+
+/**
+ * What a guided step offers. Few (the default): the latest Player's Handbook where its content is loaded, else the free
+ * 2024 rules. All: every official book's, one entry per name (the newest). Playtest, third-party and homebrew
+ * content is never offered, and what the content hides (a sidekick class, an NPC species) stays hidden.
+ */
+export function guideOptions(reg: ARegistry, books: BookIndex, kind: GuideKind, all: boolean): AElement[] {
+  const shown = reg.ofType(kind).filter((e) => !e.compendiumHidden);
+  const official = shown.filter((e) => {
+    const k = bookKind(books.info(e.source), e.source);
+    return k === "official" || k === "setting" || FREE_2024.test(e.source);
+  });
+  const byName = (list: AElement[]) => [...list].sort((a, b) => a.name.localeCompare(b.name));
+  const handbook = official.filter((e) => LATEST_HANDBOOK.test(e.source));
+  const few = handbook.length ? handbook : official.filter((e) => FREE_2024.test(e.source));
+  if (!all) return byName(few.length ? few : official);
+  // One entry per name: the latest handbook's, else the newest book's.
+  const best = new Map<string, AElement>();
+  const rank = (e: AElement) => (LATEST_HANDBOOK.test(e.source) ? 3 : FREE_2024.test(e.source) ? 2 : 1);
+  const year = (e: AElement) => books.info(e.source).release ?? 0;
+  for (const e of official) {
+    const k = e.name.toLowerCase().replace(/\s*\((?:20\d\d|legacy)\)\s*$/, "");
+    const have = best.get(k);
+    if (!have || rank(e) > rank(have) || (rank(e) === rank(have) && year(e) > year(have))) best.set(k, e);
+  }
+  return byName([...best.values()]);
+}
+
+/** Lines for options of other official books whose name alone says little to a new player. */
+const OTHER_LINES: Record<GuideKind, Record<string, string>> = {
+  Class: { Artificer: "Invents magical devices and puts magic into gear." },
+  Race: {},
+  Background: {},
+};
+
+/**
+ * The line shown under an option: the guide's own, for the handbook's options and a few others. The other books'
+ * options have none (their texts open on rules, not on what the option is): they are shown with their book's name.
+ */
+export function guideLine(kind: GuideKind, el: AElement): string {
+  return GUIDE_LINES[kind][el.name] ?? OTHER_LINES[kind][el.name] ?? "";
 }
 
 const S = "strength";
@@ -41,132 +112,28 @@ const C = "constitution";
 const I = "intelligence";
 const W = "wisdom";
 const H = "charisma";
-
-export const CLASS_GUIDE: ClassGuide[] = [
-  {
-    name: "Fighter",
-    styles: ["fight"],
-    upkeep: 1,
-    line: "Good with every weapon and armor, tough, and simple to run.",
-    species: ["Human", "Orc", "Dwarf"],
-    backgrounds: ["Soldier"],
-    scores: [S, C, D, W, H, I],
-  },
-  {
-    name: "Barbarian",
-    styles: ["fight"],
-    upkeep: 1,
-    line: "Rages, hits hard and shrugs off blows.",
-    species: ["Orc", "Goliath", "Dwarf"],
-    backgrounds: ["Soldier"],
-    scores: [S, C, D, W, H, I],
-  },
-  {
-    name: "Monk",
-    styles: ["fight", "cunning"],
-    upkeep: 2,
-    line: "Fast, unarmed and hard to pin down.",
-    species: ["Elf", "Human", "Halfling"],
-    backgrounds: ["Acolyte", "Soldier"],
-    scores: [D, W, C, S, I, H],
-  },
-  {
-    name: "Paladin",
-    styles: ["fight", "support"],
-    upkeep: 2,
-    line: "A knight in heavy armor who heals and smites.",
-    species: ["Human", "Dragonborn", "Dwarf"],
-    backgrounds: ["Soldier", "Acolyte"],
-    scores: [S, H, C, W, D, I],
-  },
-  {
-    name: "Ranger",
-    styles: ["fight", "cunning"],
-    upkeep: 2,
-    line: "A hunter and tracker with a bow and a little magic.",
-    species: ["Elf", "Human", "Halfling"],
-    backgrounds: ["Soldier", "Criminal"],
-    scores: [D, W, C, S, I, H],
-  },
-  {
-    name: "Rogue",
-    styles: ["cunning"],
-    upkeep: 1,
-    line: "Sneaks, picks locks and strikes where it hurts.",
-    species: ["Halfling", "Elf", "Human"],
-    backgrounds: ["Criminal"],
-    scores: [D, C, H, W, I, S],
-  },
-  {
-    name: "Bard",
-    styles: ["cunning", "support", "magic"],
-    upkeep: 3,
-    line: "Talks, inspires friends and casts a bit of everything.",
-    species: ["Human", "Tiefling", "Elf"],
-    backgrounds: ["Criminal", "Sage"],
-    scores: [H, D, C, W, I, S],
-  },
-  {
-    name: "Cleric",
-    styles: ["support", "magic"],
-    upkeep: 2,
-    line: "Heals, protects and calls on a god's power.",
-    species: ["Dwarf", "Human", "Goliath"],
-    backgrounds: ["Acolyte"],
-    scores: [W, C, S, H, D, I],
-  },
-  {
-    name: "Druid",
-    styles: ["support", "magic"],
-    upkeep: 3,
-    line: "Nature's magic, and later the shapes of beasts.",
-    species: ["Elf", "Gnome", "Human"],
-    backgrounds: ["Acolyte", "Sage"],
-    scores: [W, C, D, I, H, S],
-  },
-  {
-    name: "Sorcerer",
-    styles: ["magic"],
-    upkeep: 2,
-    line: "A few spells, cast often and bent to your will.",
-    species: ["Tiefling", "Dragonborn", "Human"],
-    backgrounds: ["Sage", "Criminal"],
-    scores: [H, C, D, W, I, S],
-  },
-  {
-    name: "Warlock",
-    styles: ["magic", "cunning"],
-    upkeep: 2,
-    line: "A pact with a patron: few spells, always at full strength.",
-    species: ["Tiefling", "Human", "Elf"],
-    backgrounds: ["Sage", "Criminal"],
-    scores: [H, C, D, W, I, S],
-  },
-  {
-    name: "Wizard",
-    styles: ["magic"],
-    upkeep: 3,
-    line: "The most spells of anyone, kept in a spellbook.",
-    species: ["Gnome", "Elf", "Human"],
-    backgrounds: ["Sage"],
-    scores: [I, C, D, W, H, S],
-  },
-];
-
-/** Up to three classes for the answers: those of the style first, the nearest to the upkeep the player wants first. */
-export function recommendClasses(style: PlayStyle, upkeep: Upkeep): ClassGuide[] {
-  return CLASS_GUIDE.filter((c) => c.styles.includes(style))
-    .map((c, i) => ({ c, far: Math.abs(c.upkeep - upkeep), first: c.styles[0] === style ? 0 : 1, i }))
-    .sort((a, b) => a.far - b.far || a.first - b.first || a.i - b.i)
-    .slice(0, 3)
-    .map((x) => x.c);
-}
-
-export const guideFor = (className: string | undefined) => CLASS_GUIDE.find((c) => c.name === className);
+/** The standard array for each class, highest score first. */
+const SCORES: Record<string, AbilityId[]> = {
+  Barbarian: [S, C, D, W, H, I],
+  Bard: [H, D, C, W, I, S],
+  Cleric: [W, C, S, H, D, I],
+  Druid: [W, C, D, I, H, S],
+  Fighter: [S, C, D, W, H, I],
+  Monk: [D, W, C, S, I, H],
+  Paladin: [S, H, C, W, D, I],
+  Ranger: [D, W, C, S, I, H],
+  Rogue: [D, C, H, W, I, S],
+  Sorcerer: [H, C, D, W, I, S],
+  Warlock: [H, C, D, W, I, S],
+  Wizard: [I, C, D, W, H, S],
+};
+export const GUIDE_CLASSES = Object.keys(SCORES);
 
 const ARRAY = [15, 14, 13, 12, 10, 8];
 /** The standard array placed for a class: its best score where the class needs it most. */
 export function recommendedScores(className: string): Record<AbilityId, number> | undefined {
-  const g = guideFor(className);
-  return g ? (Object.fromEntries(g.scores.map((a, i) => [a, ARRAY[i]])) as Record<AbilityId, number>) : undefined;
+  const order = SCORES[className];
+  return order ? (Object.fromEntries(order.map((a, i) => [a, ARRAY[i]])) as Record<AbilityId, number>) : undefined;
 }
+/** The score a class wants highest, for the guide's sentence about it. */
+export const mainScore = (className: string | undefined): AbilityId | undefined => (className ? SCORES[className]?.[0] : undefined);

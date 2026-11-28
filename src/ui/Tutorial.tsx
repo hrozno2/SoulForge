@@ -144,8 +144,9 @@ export function Tutorial(p: TutorialProps) {
           </p>
           <div className="tutorial-guide">
             <p>
-              <b>New to D&D?</b> I can guide you through making your first character: a few plain questions, some recommendations, and you
-              do the choosing. It uses the free rules that come with Soul Forge.
+              <b>New to D&D?</b> I can guide you through making your first character: you pick a class, a species and a background from a
+              short list that says what each one is, then your scores. It uses the latest Player's Handbook, or the free rules that come
+              with Soul Forge.
             </p>
             <button className="primary" onClick={p.onGuide}>
               Guide me through my first character

@@ -28,7 +28,10 @@ Next, in order:
 - A character whose Aurora files were removed from the computer and that was never saved by this version has no kept
   numbers: its card stays "Needs content that is not loaded". Nothing can work them out.
 - Worktree `../charforge-work` (branch dark-cards, merged): `git worktree remove ../charforge-work`, delete the branch.
-- Then the list below (the guide build is the large one).
+- 2026-11-28 night: the new guide is built (src/aurora/guide.ts, src/ui/GuideCoach.tsx, guideMarks.ts is now the
+  guide's scope; the drafts in docs/drafts are gone). Pick a class, species and background from the latest Player's
+  Handbook (the free rules where it is not loaded), "Show all options" for every official book, pills to undo.
+- Then the list below.
 
 ## 2026-11-28, after the release: Chris's list for the day
 

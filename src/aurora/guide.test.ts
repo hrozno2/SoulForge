@@ -1,54 +1,91 @@
 /**
- * The guided first character's recommendations: every answer leads somewhere, and everything recommended exists in
- * the free rules a fresh install has.
+ * The guided first character (Chris 2026-11-28): the player picks a class, a species and a background from the latest
+ * Player's Handbook, each with a line that says what it is; "all options" adds the other official books and nothing
+ * else. With only the free rules loaded, the list is theirs.
  */
 import { describe, expect, it } from "vitest";
+import { BookIndex, bookKind } from "./books";
 import { ABILITY_IDS } from "./character";
-import { CLASS_GUIDE, recommendClasses, recommendedScores, STYLES, UPKEEPS } from "./guide";
+import { GUIDE_CLASSES, GUIDE_LINES, guideLine, guideOptions, mainScore, recommendedScores, type GuideKind } from "./guide";
 import { loadContentSet } from "../engine/testContent";
 
-describe("the guide's recommendations", () => {
+const KINDS: GuideKind[] = ["Class", "Race", "Background"];
+const CACHE = process.env.SOULFORGE_RULES;
+
+describe("the guide on the free rules", () => {
   const reg = loadContentSet("", "srd-5.2");
-  const names = (type: string) =>
-    new Set(
-      reg
-        .ofType(type)
-        .filter((e) => !e.compendiumHidden)
-        .map((e) => e.name),
-    );
+  const books = new BookIndex(reg);
 
-  it("names only classes, species and backgrounds of the free 2024 rules, and every class of them", () => {
-    const [classes, species, backgrounds] = [names("Class"), names("Race"), names("Background")];
-    for (const c of CLASS_GUIDE) {
-      expect(classes.has(c.name), c.name).toBe(true);
-      for (const s of c.species) expect(species.has(s), `${c.name}: ${s}`).toBe(true);
-      for (const b of c.backgrounds) expect(backgrounds.has(b), `${c.name}: ${b}`).toBe(true);
-      expect(c.species.length).toBeGreaterThan(0);
-      expect(c.backgrounds.length).toBeGreaterThan(0);
-    }
-    expect(CLASS_GUIDE.map((c) => c.name).sort()).toEqual([...classes].sort());
-  });
-
-  it("gives two or three classes for every pair of answers, the simplest first for someone who wants little to track", () => {
-    for (const s of STYLES)
-      for (const u of UPKEEPS) {
-        const got = recommendClasses(s.id, u.id);
-        expect(got.length, `${s.id} ${u.id}`).toBeGreaterThanOrEqual(2);
-        expect(got.length).toBeLessThanOrEqual(3);
-        for (const c of got) expect(c.styles).toContain(s.id);
+  it("offers the free 2024 rules' options, each with a line of its own", () => {
+    for (const kind of KINDS) {
+      const few = guideOptions(reg, books, kind, false);
+      expect(few.length, kind).toBeGreaterThan(0);
+      for (const e of few) {
+        expect(e.source, `${kind} ${e.name}`).toMatch(/^SRD 5\.2/);
+        expect(GUIDE_LINES[kind][e.name], `${kind} ${e.name} has a line`).toBeTruthy();
+        expect(guideLine(kind, e)).toBe(GUIDE_LINES[kind][e.name]);
       }
-    expect(recommendClasses("fight", 1).map((c) => c.name)).toEqual(["Fighter", "Barbarian", "Monk"]);
-    expect(recommendClasses("magic", 3)[0].name).toBe("Wizard");
-    expect(recommendClasses("magic", 1)[0].name).toBe("Sorcerer");
+      expect(few.map((e) => e.name)).toEqual(few.map((e) => e.name).sort((a, b) => a.localeCompare(b)));
+    }
+    expect(guideOptions(reg, books, "Class", false).map((e) => e.name)).toEqual(GUIDE_CLASSES);
   });
 
   it("places the standard array for each class, every score once", () => {
-    for (const c of CLASS_GUIDE) {
-      const s = recommendedScores(c.name)!;
+    for (const c of GUIDE_CLASSES) {
+      const s = recommendedScores(c)!;
       expect(Object.keys(s).sort()).toEqual([...ABILITY_IDS].sort());
       expect(Object.values(s).sort((a, b) => b - a)).toEqual([15, 14, 13, 12, 10, 8]);
+      expect(s[mainScore(c)!]).toBe(15);
     }
     expect(recommendedScores("Wizard")!.intelligence).toBe(15);
     expect(recommendedScores("Nobody")).toBeUndefined();
+    expect(mainScore(undefined)).toBeUndefined();
+  });
+
+  it("lines are short, and one sentence or two", () => {
+    for (const kind of KINDS)
+      for (const [name, line] of Object.entries(GUIDE_LINES[kind])) expect(line.length, name).toBeLessThanOrEqual(90);
+  });
+});
+
+describe.skipIf(!CACHE)("the guide on every book", () => {
+  const reg = CACHE ? loadContentSet(CACHE, "5etools") : undefined!;
+  const books = CACHE ? new BookIndex(reg) : undefined!;
+
+  it("offers the latest Player's Handbook only: 12 classes, 10 species, 16 backgrounds, each with a line", () => {
+    const sizes = { Class: 12, Race: 10, Background: 16 };
+    for (const kind of KINDS) {
+      const few = guideOptions(reg, books, kind, false);
+      expect(few.length, kind).toBe(sizes[kind]);
+      for (const e of few) {
+        expect(e.source).toBe("Player's Handbook (2024)");
+        expect(GUIDE_LINES[kind][e.name], `${kind} ${e.name} has a line`).toBeTruthy();
+      }
+      // Every line belongs to an option: none is left over from a renamed one.
+      expect(Object.keys(GUIDE_LINES[kind]).sort()).toEqual(few.map((e) => e.name).sort());
+    }
+  });
+
+  it("with all options: every official book, one entry per name, never playtest, third-party or homebrew", () => {
+    for (const kind of KINDS) {
+      const few = guideOptions(reg, books, kind, false);
+      const all = guideOptions(reg, books, kind, true);
+      expect(all.length, kind).toBeGreaterThanOrEqual(few.length);
+      for (const e of all) {
+        const k = bookKind(books.info(e.source), e.source);
+        expect(k === "official" || k === "setting", `${kind} ${e.name} (${e.source}: ${k})`).toBe(true);
+        expect(e.source).not.toMatch(/unearthed arcana/i);
+      }
+      // The handbook's own version stands for its name.
+      const byName = new Map(all.map((e) => [e.name, e]));
+      for (const e of few) expect(byName.get(e.name)?.source, e.name).toBe("Player's Handbook (2024)");
+      const keys = all.map((e) => e.name.toLowerCase().replace(/\s*\((?:20\d\d|legacy)\)\s*$/, ""));
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+    const artificer = guideOptions(reg, books, "Class", true).find((e) => e.name === "Artificer")!;
+    expect(guideLine("Class", artificer)).toMatch(/magic/);
+    // Another book's species has no line of the guide's: it is shown with its book's name, not with a rules sentence.
+    const tortle = guideOptions(reg, books, "Race", true).find((e) => e.name === "Tortle")!;
+    expect(guideLine("Race", tortle)).toBe("");
   });
 });

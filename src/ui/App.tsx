@@ -481,7 +481,7 @@ export function App() {
               </button>
               <button
                 className="menu-item"
-                title="A few plain questions, some recommendations, and you do the choosing, on a new character"
+                title="Pick a class, a species and a background from a short list that says what each one is, on a new character"
                 onClick={() => {
                   startGuide();
                 }}

@@ -1,4 +1,4 @@
-import { guideScoped, isGuideMarked, useGuideMarks, useGuideRunning } from "./guideMarks";
+import { guideScoped, useGuideScope } from "./guideMarks";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { flyInto } from "./flight";
 import type { AElement } from "../aurora/types";
@@ -346,9 +346,9 @@ export function Browse({
   const [shown, setShown] = useState(perPage);
   const [active, setActive] = useState<Record<string, string>>({});
   const chosenSet = useMemo(() => new Set(chosen), [chosen]);
-  // While the guided first character runs, classes, species and backgrounds show the free 2024 rules only.
-  const guideOn = useGuideRunning();
-  const allItems = useMemo(() => (guideOn ? guideScoped(givenItems, chosenSet) : givenItems), [guideOn, givenItems, chosenSet]);
+  // While the guided first character runs, classes, species and backgrounds hold what the guide offers.
+  const offered = useGuideScope();
+  const allItems = useMemo(() => guideScoped(givenItems, chosenSet, offered), [offered, givenItems, chosenSet]);
   const guideHides = givenItems.length - allItems.length;
   // Playtest content not supported yet shows with a "Coming soon" lock and can never be picked (comingSoon.ts).
   const disabledReason = useMemo(() => {
@@ -365,8 +365,6 @@ export function Browse({
       if (!to.comingSoon) swapProp(from, to);
     });
   const prefs = useSettings();
-  // The guided first character's recommendations, marked on their cards.
-  const marks = useGuideMarks();
   // The global content filters. Whatever is already picked stays visible.
   const items = useMemo(() => {
     if (showAll) return allItems;
@@ -552,7 +550,7 @@ export function Browse({
       <p className="muted count">
         {groups.length} shown{filtered.length !== groups.length ? `, ${filtered.length} versions` : ""}
         {hidden > 0 ? `, ${hidden} hidden by what this table uses` : ""}
-        {guideHides > 0 ? `, ${guideHides} more once the guide is closed (it shows the free 2024 rules)` : ""}
+        {guideHides > 0 ? `, ${guideHides} more once the guide is closed` : ""}
         {!showAll && (
           <>
             {" · "}
@@ -668,7 +666,7 @@ export function Browse({
             return (
               <div
                 key={g.key}
-                className={`mini-card ${picked ? "picked" : ""} ${why ? "dim" : ""} ${owner ? "owned" : ""} ${isGuideMarked(marks, e) ? "guide-marked" : ""}`}
+                className={`mini-card ${picked ? "picked" : ""} ${why ? "dim" : ""} ${owner ? "owned" : ""}`}
                 style={{ ["--hue" as string]: hueOf(e.name) }}
                 title={owner ?? why}
                 onMouseEnter={() => onHover?.(e)}
@@ -679,7 +677,6 @@ export function Browse({
                     <Emblem el={e} size={24} />
                   </span>
                   {itemBadge(e) && <span className="mini-badge">{itemBadge(e)}</span>}
-                  {isGuideMarked(marks, e) && <span className="guide-mark">Guide's pick</span>}
                   <b className="mini-name">{e.name}</b>
                   <small className="mini-blurb">{CLASS_TAGS[e.name]?.[0] ?? blurb(e.description, 54)}</small>
                   {why && !owner && (

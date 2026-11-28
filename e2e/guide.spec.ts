@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { stored } from "./helpers";
 
-// Chris, 2026-11-23: on first launch the tutorial asks whether the player is new to D&D and offers to guide them
-// through a first character: plain questions, recommendations, and the player does the choosing on the real board.
+// Chris, 2026-11-28 (replacing the quiz of 2026-11-23): on first launch the tutorial asks whether the player is new to
+// D&D and offers to guide them through a first character, as D&D Beyond does it: they pick a class, a species and a
+// background from a short list that says what each one is. No questions, no recommendations.
 test.use({
   viewport: { width: 1600, height: 900 },
   storageState: stored({ reduceMotion: true }, { tutorial: true }),
@@ -16,46 +17,41 @@ test("the tutorial guides a new player through a first character", async ({ page
   await offer.click();
   const coach = page.getByRole("region", { name: "Guide: your first character" });
   await expect(coach).toBeVisible();
-  await expect(coach).toContainText("Step 1 of 7");
-
-  // Two plain questions; nothing moves on until both are answered.
-  await coach.getByRole("button", { name: "Hitting things, and taking hits" }).click();
-  await expect(coach).toContainText("Step 1 of 7");
-  await coach.getByRole("button", { name: "As little as possible" }).click();
+  await expect(coach).toContainText("Step 1 of 6");
   await expect(coach).toContainText("Pick a class");
-  await expect(coach.locator(".guide-recs li b")).toHaveText(["Fighter", "Barbarian", "Monk"]);
-  // The recommended classes carry the guide's mark in the list itself; the rest do not.
-  await page.locator(".board-acc-head", { hasText: "Class" }).click();
-  const cards = page.locator(".board-acc.open .mini-card");
-  // (The list keeps its own order, so the names are compared as a set.)
-  await expect
-    .poll(async () =>
-      (await cards.filter({ hasText: "Guide's pick" }).locator(".mini-name").allInnerTexts()).map((t) => t.toLowerCase()).sort(),
-    )
-    .toEqual(["barbarian", "fighter", "monk"]);
 
-  // The player does the picking, on the real board; the guide moves on when it is done.
-  const pickFrom = async (list: string, name: string, kind: string) => {
-    // The board opens the next list by itself after a pick: open it only when it is not open already.
-    const open = page.locator(".board-acc.open", { has: page.locator(".board-acc-head", { hasText: list }) });
-    if (!(await open.count())) await page.locator(".board-acc-head", { hasText: list }).click();
-    await page.locator(".board-acc.open .mini-card", { hasText: name }).first().locator(".mini-main").click();
-    const fresh = page.locator(`.float-window.card-window-${kind}`);
-    await expect(fresh).toBeVisible();
-    await fresh.getByRole("button", { name: /^Apply / }).click();
-    await expect(fresh).toHaveCount(0);
-  };
-  await pickFrom("Class", "Fighter", "class");
+  // The twelve classes of the free 2024 rules, each with a line that says what it is. Clicking one picks it.
+  const classes = coach.getByRole("list", { name: "Classes" }).getByRole("button");
+  await expect(classes).toHaveCount(12);
+  await expect(classes.filter({ hasText: "Fighter" })).toContainText("Good with every weapon and armor");
+  await classes.filter({ hasText: "Fighter" }).click();
+  await expect(page.locator("[data-tile=class] h3")).toHaveText("Fighter");
+
   await expect(coach).toContainText("Pick a species");
-  await expect(coach.locator(".guide-recs li b")).toHaveText(["Human", "Orc", "Dwarf"]);
-  await pickFrom("Species", "Human", "race");
+  await coach
+    .getByRole("list", { name: "Species" })
+    .getByRole("button", { name: /^Human/ })
+    .click();
   await expect(coach).toContainText("Pick a background");
-  await expect(coach.locator(".guide-recs li b")).toHaveText(["Soldier"]);
-  await pickFrom("Background", "Soldier", "background");
+  await coach
+    .getByRole("list", { name: "Backgrounds" })
+    .getByRole("button", { name: /^Soldier/ })
+    .click();
 
-  // Scores: one click places the recommended spread, a Fighter's best score on Strength.
+  // What is picked is shown, each with a way back.
   await expect(coach).toContainText("Set your ability scores");
-  await coach.getByRole("button", { name: "Use the recommended spread" }).click();
+  const picked = coach.getByLabel("Picked so far");
+  await expect(picked.getByRole("button")).toHaveText(["Fighter ×", "Human ×", "Soldier ×"]);
+  await picked.getByRole("button", { name: "Soldier ×" }).click();
+  await expect(coach).toContainText("Pick a background");
+  await coach
+    .getByRole("list", { name: "Backgrounds" })
+    .getByRole("button", { name: /^Soldier/ })
+    .click();
+
+  // Scores: one click places the usual spread, a Fighter's best score on Strength.
+  await expect(coach).toContainText("A Fighter wants strength highest");
+  await coach.getByRole("button", { name: "Use the usual spread for a Fighter" }).click();
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -77,7 +73,7 @@ test("the tutorial guides a new player through a first character", async ({ page
   await expect(page.locator("[data-tile=class] h3")).toHaveText("Fighter");
 });
 
-test("the guide starts from the menu too, and its marks go when it is closed", async ({ browser }) => {
+test("the guide starts from the menu too; all options and back to fewer; the board's lists follow it", async ({ browser }) => {
   const context = await browser.newContext({ storageState: stored({ reduceMotion: true }), viewport: { width: 1600, height: 900 } });
   const page = await context.newPage();
   await page.goto("/");
@@ -85,16 +81,20 @@ test("the guide starts from the menu too, and its marks go when it is closed", a
   await page.getByRole("button", { name: /^menu/i }).click();
   await page.getByRole("button", { name: "Guide me through a first character" }).click();
   const coach = page.getByRole("region", { name: "Guide: your first character" });
-  await coach.getByRole("button", { name: "Casting spells" }).click();
-  await coach.getByRole("button", { name: "As little as possible" }).click();
   await expect(coach).toContainText("Pick a class");
+  await expect(coach).toContainText("The free rules: a part of the latest Player's Handbook.");
+  // Every official option, and back to fewer.
+  await coach.getByRole("button", { name: "Show all options" }).click();
+  await expect(coach).toContainText("Every official book that is loaded.");
+  await coach.getByRole("button", { name: "Show fewer options" }).click();
+  await expect(coach).toContainText("The free rules: a part of the latest Player's Handbook.");
+  await expect(coach.getByRole("list", { name: "Classes" }).getByRole("button")).toHaveCount(12);
+  // While the guide runs the board's own list holds the same options, and says what waits behind it.
   await page.locator(".board-acc-head", { hasText: "Class" }).click();
-  await expect(page.locator(".board-acc.open .guide-mark").first()).toBeVisible();
-  // While the guide runs the list holds the free 2024 rules only, and says what waits behind it.
   const count = page.locator(".board-acc.open .count");
   await expect(count).toContainText(/\d+ more once the guide is closed/);
-  await coach.getByRole("button", { name: "Close the guide" }).click();
   await expect(page.locator(".guide-mark")).toHaveCount(0);
+  await coach.getByRole("button", { name: "Close the guide" }).click();
   await expect(count).not.toContainText("once the guide is closed");
   await context.close();
 });

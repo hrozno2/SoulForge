@@ -1,69 +1,46 @@
 /**
- * The guide's marks in the lists (plan 2026-11-23, 5b): while the guided first character recommends a few classes,
- * species or backgrounds, those cards carry a mark in the list itself, so the player finds what the guide named.
- * A mark is a pointer, never a pick; every other option stays as it is.
+ * The guide's scope in the lists (Chris 2026-11-28): while the guided first character runs, the board's own lists of
+ * classes, species and backgrounds hold what the guide offers (src/aurora/guide.ts: the latest Player's Handbook, or
+ * every official book after "Show all options"), so a new player reads the same short list in both places. What is
+ * already picked stays. Closing the guide shows everything again. (The recommendations and their "Guide's pick"
+ * marks of 2026-11-23 went with the quiz.)
  */
 import { useSyncExternalStore } from "react";
 
-export interface GuideMarks {
-  /** The element type the marks are for ("Class", "Race", "Background"). */
-  type: string;
-  names: string[];
-}
-
-let marks: GuideMarks | null = null;
+let scope: ReadonlySet<string> | null = null;
 const listeners = new Set<() => void>();
 
-/** What the guide recommends now, or null when it recommends nothing (or is closed). */
-export function setGuideMarks(next: GuideMarks | null): void {
-  const same = marks?.type === next?.type && (marks?.names ?? []).join("|") === (next?.names ?? []).join("|");
+/** The ids the guide offers now; null when the guide is closed. */
+export function setGuideScope(next: ReadonlySet<string> | null): void {
+  const same = scope === next || (!!scope && !!next && scope.size === next.size && [...next].every((id) => scope!.has(id)));
   if (same) return;
-  marks = next;
+  scope = next;
   for (const l of listeners) l();
 }
 
-export const guideMarks = () => marks;
+export const guideScope = () => scope;
 
-/** True when the guide recommends this option. */
-export const isGuideMarked = (m: GuideMarks | null, el: { type: string; name: string }) =>
-  !!m && m.type === el.type && m.names.includes(el.name);
-
-export function useGuideMarks(): GuideMarks | null {
+export function useGuideScope(): ReadonlySet<string> | null {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => marks,
+    () => scope,
   );
 }
 
-/**
- * While the guide runs, the lists of classes, species and backgrounds show the free 2024 rules only, so a new player
- * reads twelve classes, not every version of every book (plan 2026-11-23, 5b). What is already picked stays, and a
- * list with nothing from those rules (other content only) is left whole. Closing the guide shows everything again.
- */
 const GUIDE_TYPES = /^(Class|Race|Background)$/;
-const FREE_2024 = /^SRD 5\.2/;
-export function guideScoped<T extends { id: string; type: string; source: string }>(items: T[], picked: ReadonlySet<string>): T[] {
-  if (!items.length || !items.every((e) => GUIDE_TYPES.test(e.type))) return items;
-  const kept = items.filter((e) => FREE_2024.test(e.source) || picked.has(e.id));
-  return kept.some((e) => FREE_2024.test(e.source)) ? kept : items;
-}
-
-let running = false;
-/** The guide is open (GuideCoach mounts and unmounts it). */
-export function setGuideRunning(on: boolean): void {
-  if (running === on) return;
-  running = on;
-  for (const l of listeners) l();
-}
-export function useGuideRunning(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => running,
-  );
+/**
+ * A list as the guide shows it: its classes, species or backgrounds that the guide offers, and whatever is picked.
+ * Any other list, and one that holds nothing the guide offers, is left whole.
+ */
+export function guideScoped<T extends { id: string; type: string }>(
+  items: T[],
+  picked: ReadonlySet<string>,
+  offered: ReadonlySet<string> | null,
+): T[] {
+  if (!offered || !items.length || !items.every((e) => GUIDE_TYPES.test(e.type))) return items;
+  const kept = items.filter((e) => offered.has(e.id) || picked.has(e.id));
+  return kept.some((e) => offered.has(e.id)) ? kept : items;
 }

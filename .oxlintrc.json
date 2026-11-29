@@ -22,6 +22,7 @@
       }
     ],
     "typescript/await-thenable": "error",
+    "typescript/no-meaningless-void-operator": "off",
     "unicorn/prefer-string-starts-ends-with": "off",
     "react/set-state-in-effect": "warn",
     "react/refs": "warn",

@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { newCharacter } from "../src/aurora/character";
+import { resolve } from "../src/aurora/engine";
+import { loadRegistry } from "../src/aurora/fixture";
+import { keptContentOf } from "../src/aurora/keptContent";
+import { buildSheet } from "../src/aurora/sheet";
 import { reloadWithCurrent, stored, tab, watchProblems } from "./helpers";
 
 // Stage D7 (Chris 2026-11-23): the release app reads no Aurora content and offers no way to add it. Aurora's files
@@ -162,7 +166,7 @@ test("characters built on Aurora content are marked, keep their numbers, and can
   await notice.getByRole("button", { name: "See its sheet" }).click();
   const sheet = page.getByRole("dialog", { name: "Sheet, read only" });
   await expect(sheet).toContainText("Old Guard");
-  await expect(sheet).toContainText("do not hold its");
+  await expect(sheet).toContainText("does not hold its");
   await sheet.getByRole("button", { name: "Close" }).click();
 
   // Update all: the fixture's files do not hold its class, so it cannot be rebuilt. It says so and is left as it is:
@@ -174,6 +178,83 @@ test("characters built on Aurora content are marked, keep their numbers, and can
   await expect(page.locator(".char-card", { hasText: "Old Guard" })).toHaveCount(1);
   await expect(home).toContainText("Needs updating");
   await expect(page.getByRole("button", { name: /Recently deleted/ })).toHaveCount(0);
+  expect(seen.errors).toEqual([]);
+});
+
+// Chris 2026-11-29: no character is ever unrecoverable. The content a character stands on is kept beside it at every
+// save. Here a character built on content this app does not have at all (the fixture's Warden: no file of it on the
+// computer, no version of it in the free rules) is still shown with its numbers, has its sheet, says plainly that it
+// cannot be updated, and opens as it was built once its kept content is put back.
+test("a character whose content is gone is read from what was kept with it, and its content can be put back", async ({ page }) => {
+  const seen = watchProblems(page);
+  const fixture = loadRegistry("fixtures/content");
+  const ch = {
+    ...newCharacter(),
+    name: "Hollow Warden",
+    classes: [{ classId: "ID_SF_CLASS_WARDEN", level: 3 }],
+    race: "ID_SF_RACE_HOLLOWFOLK",
+    background: "ID_SF_BACKGROUND_WAYFARER",
+  };
+  const built = resolve(ch, fixture);
+  const sheet = buildSheet(built);
+  const kept = keptContentOf(built, "test");
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+  await page.evaluate(
+    async ({ rec, kept }) => {
+      const db = await new Promise<IDBDatabase>((ok, no) => {
+        const req = indexedDB.open("charforge");
+        req.onsuccess = () => ok(req.result);
+        req.onerror = () => no(req.error);
+      });
+      const tx = db.transaction(["characters", "meta"], "readwrite");
+      tx.objectStore("characters").put(rec);
+      tx.objectStore("meta").put(kept, `kept:${rec.id}`);
+      await new Promise<void>((ok, no) => {
+        tx.oncomplete = () => ok();
+        tx.onerror = () => no(tx.error);
+      });
+      db.close();
+    },
+    {
+      rec: { id: "warden", name: "Hollow Warden", summary: "Hollowfolk Warden 3", updated: Date.now(), data: ch },
+      kept: JSON.parse(JSON.stringify(kept)),
+    },
+  );
+  await page.reload();
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+
+  // The card has its numbers, worked out on the kept content.
+  const home = page.locator(".char-card", { hasText: "Hollow Warden" });
+  await expect(home).toContainText("Level 3 · Hollowfolk · Warden 3");
+  await expect(home.locator(".cc-hp")).toContainText(String(sheet.hp));
+  await expect(home.locator(".cc-ac")).toContainText(String(sheet.ac.value));
+  await expect(home).toContainText("Needs updating");
+
+  // Nothing loaded is a version of the Warden: updating says so and leaves the character as it is.
+  const banner = page.getByRole("status", { name: "Characters that need updating" });
+  await banner.getByRole("button", { name: "Update all", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Update all", exact: true }).click();
+  await expect(page.locator(".notice")).toContainText("Could not be updated: Hollow Warden (the loaded content has no version of its");
+  await expect(page.locator(".char-card", { hasText: "Hollow Warden" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /Recently deleted/ })).toHaveCount(0);
+
+  // Opened: it has its sheet to read, with its features.
+  await home.getByRole("button", { name: "Open Hollow Warden" }).click();
+  const notice = page.getByRole("status", { name: "Built on content that is not loaded" });
+  await expect(notice).toContainText("what it stands on was kept with it");
+  await notice.getByRole("button", { name: "See its sheet" }).click();
+  const glance = page.getByRole("dialog", { name: "Sheet, read only" });
+  await expect(glance).toContainText("Hollowfolk · Warden 3");
+  await expect(glance).toContainText(sheet.features[0].name);
+  await glance.getByRole("button", { name: "Close" }).click();
+
+  // Its content put back: the character is whole again, on the board, as it was built.
+  await notice.getByRole("button", { name: "Put its content back" }).click();
+  await expect(notice).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator("[data-tile=class] h3")).toHaveText("Warden");
+  await tab(page, "Content");
+  await expect(page.getByText("Kept with Hollow Warden").first()).toBeVisible();
   expect(seen.errors).toEqual([]);
 });
 

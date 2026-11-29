@@ -4,6 +4,8 @@
  * until the player removes them, so they are read here, once and only when a character needs them: for the numbers
  * on its card, for its read-only sheet, and for the move to 5e.tools. Nothing built here is ever edited on.
  */
+import type { Character } from "../aurora/character";
+import { lacking, registryWithKept, type KeptContent } from "../aurora/keptContent";
 import type { ARegistry } from "../aurora/registry";
 
 let both: Promise<ARegistry | undefined> | undefined;
@@ -48,6 +50,26 @@ export function fiveToolsRegistry(): Promise<ARegistry> {
   })();
   five.catch(() => (five = undefined));
   return five;
+}
+
+/**
+ * Content on which the given characters can be read although the loaded content lacks what they stand on (Chris
+ * 2026-11-29: no character is ever unrecoverable). Best first: the files still on this computer (Aurora's); then
+ * the content kept with each character at its last save (src/aurora/keptContent.ts), put under what is loaded.
+ * Undefined when neither helps any of them. For looking and for moving only: nothing is ever edited on it.
+ */
+export async function readingFor(chars: readonly { id: string; data: Character }[], loaded: ARegistry): Promise<ARegistry | undefined> {
+  const files = await readingRegistry().catch(() => undefined);
+  const base = files ?? loaded;
+  const still = chars.filter((c) => lacking(c.data, base).length > 0);
+  if (!still.length) return files;
+  const { keptStore } = await import("../aurora/storage");
+  const kept: KeptContent[] = [];
+  for (const c of still) {
+    const k = await keptStore.get(c.id).catch(() => undefined);
+    if (k) kept.push(k);
+  }
+  return kept.length ? registryWithKept(base, kept) : files;
 }
 
 /** After the sources change (Content tab), what was read is read again when next needed. */

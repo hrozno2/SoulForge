@@ -1,7 +1,8 @@
 /** Backing up and restoring every character, by hand or automatically once a day. */
 import { keptCardFacts } from "./cardFacts";
 import { normalizeCharacter, type Character } from "./character";
-import { backupStore, listCharacters, saveCharacterRecord, type CharacterRecord } from "./storage";
+import { isKeptContent } from "./keptContent";
+import { backupStore, keptStore, listCharacters, saveCharacterRecord, type CharacterRecord } from "./storage";
 
 export interface BackupFile {
   app: "Soul Forge";
@@ -9,6 +10,11 @@ export interface BackupFile {
   version: 1;
   created: number;
   characters: { id: string; name: string; summary: string; updated: number; data: Character; card?: unknown }[];
+  /**
+   * The content the characters stand on (src/aurora/keptContent.ts), each element once: `pool`, and for each
+   * character the places of its elements in it. A backup read on a computer without that content can still be read.
+   */
+  kept?: { pool: unknown[]; of: Record<string, { version: string; at: number[] }> };
 }
 
 /** Settings worth carrying along. Anything that holds a key or password is left out. */
@@ -16,7 +22,24 @@ const SETTING_KEYS = ["charforge.settings", "charforge.theme"];
 
 export async function makeBackup(): Promise<BackupFile> {
   const list = await listCharacters();
+  const pool: unknown[] = [];
+  const place = new Map<string, number>();
+  const of: Record<string, { version: string; at: number[] }> = {};
+  for (const c of list) {
+    const kept = await keptStore.get(c.id);
+    if (!kept) continue;
+    of[c.id] = {
+      version: kept.version,
+      at: kept.elements.map((el) => {
+        const text = JSON.stringify(el);
+        const key = `${el.id}|${text.length}|${text.slice(-64)}`;
+        if (!place.has(key)) place.set(key, pool.push(el) - 1);
+        return place.get(key)!;
+      }),
+    };
+  }
   return {
+    ...(pool.length ? { kept: { pool, of } } : {}),
     app: "Soul Forge",
     kind: "backup",
     version: 1,
@@ -58,6 +81,11 @@ export async function restoreBackup(file: BackupFile, mode: "merge" | "replace" 
       card: keptCardFacts(c.card) ?? undefined,
     };
     await saveCharacterRecord(rec);
+    const k = file.kept?.of?.[c.id];
+    if (k && Array.isArray(k.at) && Array.isArray(file.kept?.pool)) {
+      const kept = { version: String(k.version ?? ""), elements: k.at.map((i) => file.kept!.pool[i]).filter(Boolean) };
+      if (isKeptContent(kept) && kept.elements.length) await keptStore.put(c.id, kept);
+    }
     if (existing) out.updated++;
     else out.added++;
   }

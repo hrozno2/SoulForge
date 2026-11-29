@@ -19,8 +19,9 @@ export interface SourceConfig {
   name: string;
   /** "link" sources update from their url, "local" ones come from files on this computer. */
   kind: "link" | "local";
-  /** How the files are read. Aurora element XML is the default; "5etools" files are JSON converted on load. */
-  format?: "aurora" | "5etools";
+  /** How the files are read. Aurora element XML is the default; "5etools" files are JSON converted on load.
+   * "kept": the content kept with a character, put back as a source (src/aurora/keptContent.ts): elements as JSON. */
+  format?: "aurora" | "5etools" | "kept";
   /** For 5etools sources: the importer's format when they were imported (FIVETOOLS_IMPORT_FORMAT). */
   importFormat?: number;
   /** For 5etools sources fetched from an address, so they can be refreshed from it. */

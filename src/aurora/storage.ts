@@ -1,3 +1,4 @@
+import { isKeptContent, type KeptContent } from "./keptContent";
 import type { CardFacts } from "./cardFacts";
 import type { Character } from "./character";
 import type { FileCache, SourceConfig } from "./sources";
@@ -370,6 +371,8 @@ export async function purgeTrashed(id: string): Promise<void> {
     trash.filter((x) => x.rec.id !== id),
     TRASH_KEY,
   );
+  // Deleted for good: what was kept to read it goes with it.
+  meta.delete(KEPT + id);
   await done(tx);
 }
 
@@ -478,6 +481,39 @@ export const backupStore = {
     const tx = db.transaction("backups", "readwrite");
     tx.objectStore("backups").delete(date);
     await done(tx);
+  },
+};
+
+/**
+ * The content each character stands on, kept beside it (src/aurora/keptContent.ts), by character id. In the `meta`
+ * store and not in the record: the list of characters is read often, and this is a few hundred kilobytes each.
+ */
+const KEPT = "kept:";
+export const keptStore = {
+  async get(id: string): Promise<KeptContent | undefined> {
+    const v = await metaStore.get<unknown>(KEPT + id);
+    return isKeptContent(v) ? v : undefined;
+  },
+  put: (id: string, kept: KeptContent): Promise<void> => metaStore.put(KEPT + id, kept),
+  /** The ids of the characters that have theirs. */
+  async ids(): Promise<Set<string>> {
+    try {
+      const db = await openDb();
+      const keys = (await wrap(db.transaction("meta").objectStore("meta").getAllKeys())) as unknown[];
+      return new Set(keys.filter((k): k is string => typeof k === "string" && k.startsWith(KEPT)).map((k) => k.slice(KEPT.length)));
+    } catch {
+      return new Set();
+    }
+  },
+  async remove(id: string): Promise<void> {
+    try {
+      const db = await openDb();
+      const tx = db.transaction("meta", "readwrite");
+      tx.objectStore("meta").delete(KEPT + id);
+      await done(tx);
+    } catch {
+      /* nothing kept, or storage unavailable */
+    }
   },
 };
 

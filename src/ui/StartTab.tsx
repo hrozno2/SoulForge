@@ -19,7 +19,9 @@ import { askConfirm } from "./Confirm";
 import type { ARegistry } from "../aurora/registry";
 import { cardFacts, keptCardFacts, missingContent } from "../aurora/cardFacts";
 import { standsOnUnreadAurora } from "../aurora/auroraLeft";
-import { auroraOnDisk, fiveToolsRegistry, readingRegistry } from "./readingContent";
+import { auroraOnDisk, fiveToolsRegistry, readingFor } from "./readingContent";
+import { isKeptContent, keptContentOf, lacking } from "../aurora/keptContent";
+import { resolve } from "../aurora/engine";
 import { moveAll, moveAllMessage, notYetMoved, updatedRecord } from "./moveAll";
 import { ClassIcon, hasClassIcon } from "./classIcons";
 import { hueOf } from "./PickCards";
@@ -122,33 +124,52 @@ export function StartTab({
   useEffect(() => {
     if (anyMissing) void auroraOnDisk().then(setOnDisk);
   }, [anyMissing]);
-  const outdated = useMemo(() => (reg && onDisk ? list.filter((r) => standsOnUnreadAurora(r.data, reg, true)) : []), [list, reg, onDisk]);
+  // The characters whose content is not loaded, read where they can be: on the files still on this computer, or on
+  // the content kept with each of them (readingFor). Read once more whenever the set of such characters changes.
+  const dark = useMemo(() => (reg && contentReady ? list.filter((r) => lacking(r.data, reg).length > 0) : []), [list, reg, contentReady]);
+  const darkKey = dark.map((r) => r.id).join("|");
   useEffect(() => {
-    if (!outdated.length || readReg) return;
+    if (!dark.length || !reg) return;
     let live = true;
     // After the cards are drawn: reading every file takes a moment.
-    const t = setTimeout(() => void readingRegistry().then((r) => live && r && setReadReg(r)), 300);
+    const t = setTimeout(() => void readingFor(dark, reg).then((r) => live && setReadReg(r)), 300);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [outdated.length, readReg]);
+  }, [darkKey, reg]); // eslint-disable-line react-hooks/exhaustive-deps
+  // They need updating to the content that is loaded: those that can be read, and those on Aurora's files.
+  const outdated = useMemo(
+    () => dark.filter((r) => (readReg && !lacking(r.data, readReg).length) || (onDisk && standsOnUnreadAurora(r.data, reg!, true))),
+    [dark, reg, readReg, onDisk],
+  );
 
-  // A character saved before the card's facts were kept gets them now, once, so that its card is whole the next time
-  // the app starts, before the rules content is read. Only the facts are written: nothing else of the record changes.
+  // A character saved before the card's facts and its content were kept gets them now, once, in the background: so
+  // its card is whole at the next start before the rules content is read, and it can be read whatever content is
+  // removed later. Only these are written: nothing else of the record changes. A character whose content is not
+  // loaded gets them from where it can still be read (Aurora's files): after that those files are not needed for it.
   const backfilled = useRef(new Set<string>());
   useEffect(() => {
     if (!reg || !contentReady) return;
-    const todo = list.filter((r) => !r.card && !backfilled.current.has(r.id));
-    if (!todo.length) return;
-    for (const r of todo) backfilled.current.add(r.id);
     void (async () => {
-      const { setCardFacts } = await import("../aurora/storage");
-      for (const r of todo) {
-        const card = cardFacts(r.data, reg) ?? (readReg ? cardFacts(r.data, readReg) : null);
-        if (card) await setCardFacts(r.id, card).catch(() => undefined);
-        // Read from Aurora's files later, if they are: tried again when those are in.
-        else if (!readReg) backfilled.current.delete(r.id);
+      const { setCardFacts, keptStore } = await import("../aurora/storage");
+      const { APP_VERSION } = await import("./RulesCheck");
+      const have = await keptStore.ids();
+      for (const r of list) {
+        if (backfilled.current.has(r.id) || (r.card && have.has(r.id))) continue;
+        const on = !lacking(r.data, reg).length ? reg : readReg && !lacking(r.data, readReg).length ? readReg : undefined;
+        if (!on) continue; // tried again when it can be read
+        backfilled.current.add(r.id);
+        try {
+          const res = resolve(r.data, on);
+          const card = cardFacts(r.data, on, res);
+          if (card && !r.card) await setCardFacts(r.id, card);
+          if (!have.has(r.id)) await keptStore.put(r.id, keptContentOf(res, APP_VERSION));
+        } catch {
+          /* a character that does not resolve keeps nothing; opening it says why */
+        }
+        // One at a time, the page getting a turn between them.
+        await new Promise((ok) => setTimeout(ok, 0));
       }
     })();
   }, [list, reg, readReg, contentReady]);
@@ -169,7 +190,7 @@ export function StartTab({
       return;
     setMoving("Reading the content the characters were built on...");
     try {
-      const both = await readingRegistry();
+      const both = await readingFor(outdated, reg);
       if (!both) throw new Error("the content the characters were built on is not on this computer any more");
       // What the updated characters are built on: 5e.tools' content without Aurora's. With no 5e.tools files added,
       // that is what the app has loaded (the free rules it comes with): these characters are only listed where the
@@ -178,7 +199,7 @@ export function StartTab({
       const { moveAndCompare, moveNote } = await import("../engine/migrateReport");
       const { ensureRulesRef, rulesRef } = await import("../aurora/rulesRefStore");
       await ensureRulesRef().catch(() => undefined);
-      const { saveCharacterRecord } = await import("../aurora/storage");
+      const { saveCharacterRecord, keptStore } = await import("../aurora/storage");
       const { allLayouts, restoreLayouts } = await import("./Floating");
       const { APP_VERSION } = await import("./RulesCheck");
       let reopen: { id: string; ch: Character } | undefined;
@@ -186,14 +207,21 @@ export function StartTab({
         onStep: setMoving,
         move: (ch) => {
           // Not readable on the files here: updating would rebuild it from nothing, so it is left as it is.
-          const lacking = missingContent(ch, both);
-          if (lacking.length) throw new Error(`the Aurora files on this computer do not hold ${lacking.join(" or ")}`);
+          const gone = missingContent(ch, both);
+          if (gone.length) throw new Error(`the Aurora files on this computer do not hold ${gone.join(" or ")}`);
           const r = moveAndCompare(ch, both, five, rulesRef() ?? []);
+          // Nothing loaded is a version of its class, species or background: updating would leave it as unreadable as
+          // it is. Its kept content can be put back instead (the notice on the opened character).
+          const noVersion = missingContent(r.migration.ch, five);
+          if (noVersion.length)
+            throw new Error(`the loaded content has no version of ${noVersion.join(" or ")}; open it and use "Put its content back"`);
           return { ...r.migration.ch, importReport: moveNote({ ...r, name: ch.name }), checkedWith: APP_VERSION };
         },
         save: async (copy, from) => {
           const nid = uid();
-          await saveCharacterRecord(updatedRecord(nid, copy, from, cardFacts(copy, five) ?? undefined));
+          const res = resolve(copy, five);
+          await saveCharacterRecord(updatedRecord(nid, copy, from, cardFacts(copy, five, res) ?? undefined));
+          await keptStore.put(nid, keptContentOf(res, APP_VERSION));
           if (!replace) return;
           restoreLayouts({ [nid]: allLayouts()[from.id] });
           await trashCharacter(from.id);
@@ -234,8 +262,16 @@ export function StartTab({
         );
       // A damaged or hand-edited file opens with the damaged parts at their defaults, and says which (the audit's S6).
       // The repair report opens with the character and stays on Build ("Repair report") to read again.
+      // The content the file carries for its character is kept beside it here too.
+      const nid = uid();
+      const carried = (raw as { kept?: unknown }).kept;
+      delete (raw as { kept?: unknown }).kept;
+      if (isKeptContent(carried) && carried.elements.length) {
+        const { keptStore } = await import("../aurora/storage");
+        await keptStore.put(nid, carried);
+      }
       const { repaired } = sanitizeCharacter(raw);
-      onOpen(uid(), raw, false, f.name);
+      onOpen(nid, raw, false, f.name);
       setMsg(
         repaired.length
           ? `Opened. Parts of the file could not be read: ${repaired.join(", ")}. The repair report on Build says what, and where to put it right.`
@@ -345,8 +381,8 @@ export function StartTab({
               <b>
                 {outdated.length} {outdated.length === 1 ? "character needs" : "characters need"} updating.
               </b>{" "}
-              Built on Aurora content, which Soul Forge no longer reads. Updating rebuilds {outdated.length === 1 ? "it" : "each"} on
-              5e.tools under the same name.
+              Built on content that is no longer loaded (Aurora's, or a book that was removed). Updating rebuilds{" "}
+              {outdated.length === 1 ? "it" : "each"} on the content that is loaded now, under the same name.
             </p>
             {moving ? (
               <p role="status">{moving}</p>
@@ -398,7 +434,12 @@ export function StartTab({
                 current={c.id === currentId}
                 onOpen={() => onOpen(c.id, c.data, true)}
                 onDuplicate={() => onOpen(uid(), { ...c.data, name: `${c.data.name || "Character"} (copy)` })}
-                onExport={() => downloadText(`${c.name || "character"}.json`, JSON.stringify(c.data, null, 2))}
+                onExport={async () => {
+                  // The file carries the content the character stands on, so it can be read anywhere, whatever is loaded.
+                  const { keptStore } = await import("../aurora/storage");
+                  const kept = await keptStore.get(c.id).catch(() => undefined);
+                  downloadText(`${c.name || "character"}.json`, JSON.stringify(kept ? { ...c.data, kept } : c.data, null, 2));
+                }}
                 onDelete={async () => {
                   if (
                     await askConfirm({

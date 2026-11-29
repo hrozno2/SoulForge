@@ -45,7 +45,9 @@ import { ImportNotes, ImportReport, importReportText } from "./ImportReport";
 import { MoveDialog } from "./MoveDialog";
 import { SheetGlance } from "./SheetGlance";
 import { cardFacts } from "../aurora/cardFacts";
-import { trashCharacter } from "../aurora/storage";
+import { idbFileCache, keptStore, trashCharacter } from "../aurora/storage";
+import { keptAsSource, keptContentOf, lacking } from "../aurora/keptContent";
+import { updatedRecord } from "./moveAll";
 import { moveOffered, standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { holdsAurora } from "../aurora/sourceFamily";
 import { APP_VERSION, OlderBuildNotice, ruleProblems } from "./RulesCheck";
@@ -263,7 +265,27 @@ export function App() {
     [character, content.reg],
   );
   /** Built on Aurora's content, which this app no longer loads (D7): it needs moving to 5e.tools. */
-  const onAurora = content.ready && standsOnUnreadAurora(character, content.reg, holdsAurora(content.sources));
+  const cutOff = content.ready && lacking(character, content.reg).length > 0;
+  const onAuroraFiles = cutOff && standsOnUnreadAurora(character, content.reg, holdsAurora(content.sources));
+  // The content it stands on was kept with it at an earlier save (src/aurora/keptContent.ts): it can be read and moved.
+  const [hasKept, setHasKept] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setHasKept(false);
+    if (cutOff) void keptStore.get(id).then((k) => live && setHasKept(!!k));
+    return () => {
+      live = false;
+    };
+  }, [id, cutOff]);
+  const onAurora = onAuroraFiles || (cutOff && hasKept);
+  // Every character keeps the content it stands on, a moment after each change, while that content is loaded: so it
+  // can be read and moved whatever is removed later (Chris 2026-11-29: no character is ever unrecoverable).
+  useEffect(() => {
+    if (!content.ready || resume !== "ready" || heldElsewhere || cutOff) return;
+    if (!character.race && !character.classes.length && !character.background) return;
+    const t = setTimeout(() => void keptStore.put(id, keptContentOf(r, APP_VERSION)).catch(() => undefined), 1500);
+    return () => clearTimeout(t);
+  }, [r, id, content.ready, resume, heldElsewhere, cutOff]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content the character's rules point at but nothing loaded has (the engine's warnings), when that changes (A2.11).
   const warned = useRef("");
   useEffect(() => {
@@ -627,21 +649,44 @@ export function App() {
           )}
           {/* Not on Home: its own notice counts every such character, and each card says so (Chris 2026-11-28). */}
           {onAurora && !moveOpen && tab !== "start" && (
-            <section className="older-build" role="status" aria-label="Built on Aurora content">
+            <section
+              className="older-build"
+              role="status"
+              aria-label={onAuroraFiles ? "Built on Aurora content" : "Built on content that is not loaded"}
+            >
               <p>
-                <b>{character.name || "This character"} was built on Aurora content,</b> which this version of Soul Forge no longer reads.
-                Nothing is lost. Moving it rebuilds it on 5e.tools' content and shows you first what would change.
+                <b>
+                  {character.name || "This character"} was built on {onAuroraFiles ? "Aurora content," : "content that is not loaded now,"}
+                </b>{" "}
+                {onAuroraFiles ? "which this version of Soul Forge no longer reads. " : "but what it stands on was kept with it. "}
+                Nothing is lost. Moving it rebuilds it on {onAuroraFiles ? "5e.tools' content" : "the content that is loaded"} and shows you
+                first what would change.
               </p>
               <div className="row">
                 <button className="primary" onClick={() => setMoveOpen(true)}>
                   Move to 5e.tools
                 </button>
                 <button onClick={() => setGlanceOpen(true)}>See its sheet</button>
+                {hasKept && (
+                  <button
+                    title="Loads the content that was kept with this character as a source of its own (listed on the Content tab), so the character opens and edits as it was built"
+                    onClick={async () => {
+                      const kept = await keptStore.get(id);
+                      if (!kept) return;
+                      const back = keptAsSource(id, character.name, kept);
+                      await idbFileCache.put(back.file, back.text, back.source.url);
+                      await content.addLocal(back.source);
+                    }}
+                  >
+                    Put its content back
+                  </button>
+                )}
               </div>
             </section>
           )}
           {moveOpen && (
             <MoveDialog
+              id={id}
               ch={character}
               reg={content.reg}
               onClose={() => setMoveOpen(false)}
@@ -650,19 +695,31 @@ export function App() {
                 // or (replace) goes to Recently deleted, and the new one takes over its card layout.
                 const from = id;
                 const nid = uid();
-                open(nid, { ...moved, movedFrom: from, checkedWith: APP_VERSION });
+                const next = { ...moved, movedFrom: from, checkedWith: APP_VERSION };
+                // Saved here with the time its original was last edited (Chris 2026-11-29: an update is no edit, so the
+                // library keeps its order), then opened as what the library holds: only a real edit dates it anew.
+                const original = (await listCharacters().catch(() => [])).find((x) => x.id === from);
+                await queue.flush();
+                await saveCharacterRecord(
+                  updatedRecord(
+                    nid,
+                    next,
+                    original ?? { id: from, name: next.name, summary: "", updated: Date.now(), data: character },
+                    cardFacts(next, content.reg) ?? undefined,
+                  ),
+                );
+                open(nid, next, true);
                 if (replace) {
                   restoreLayouts({ [nid]: allLayouts()[from] });
-                  await queue.flush();
                   await trashCharacter(from);
-                  window.dispatchEvent(new Event("cf-saved"));
                 }
+                window.dispatchEvent(new Event("cf-saved"));
                 setMoveOpen(false);
                 setReportOpen("import");
               }}
             />
           )}
-          {glanceOpen && <SheetGlance ch={character} onClose={() => setGlanceOpen(false)} />}
+          {glanceOpen && <SheetGlance id={id} ch={character} reg={content.reg} onClose={() => setGlanceOpen(false)} />}
           {reportOpen === "import" && character.importReport && (
             <ImportNotes
               text={character.importReport}

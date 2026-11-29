@@ -31,11 +31,14 @@ function List({ title, items, note }: { title: string; items: string[]; note?: s
 }
 
 export function MoveDialog({
+  id,
   ch,
   reg,
   onCopy,
   onClose,
 }: {
+  /** The character's id in the library: the content kept with it is found by it. */
+  id: string;
   ch: Character;
   /** The content as loaded: with Aurora's (the test app), or without it (the release app: the dialog reads it). */
   reg: ARegistry;
@@ -52,36 +55,42 @@ export function MoveDialog({
     let live = true;
     void (async () => {
       try {
-        const { listSources } = await import("../aurora/storage");
-        const { buildRegistry } = await import("../aurora/content");
         const { moveAndCompare } = await import("../engine/migrateReport");
         const { ensureRulesRef, rulesRef } = await import("../aurora/rulesRefStore");
         await ensureRulesRef().catch(() => undefined);
-        const { withoutAurora } = await import("../aurora/sourceFamily");
-        // 5e.tools and the player's own homebrew; an Aurora link carries no format, so it is told by its family.
-        const sources = withoutAurora(await listSources());
-        if (!sources.some((s) => s.format === "5etools"))
-          throw new Error("No 5e.tools content is loaded. Add it on the Content tab first.");
-        const { reg: five } = await buildRegistry(sources);
+        const { fiveToolsRegistry, readingFor } = await import("./readingContent");
+        const { lacking: lacks } = await import("../aurora/keptContent");
+        const cutOff = lacks(ch, reg).length > 0;
+        // What the moved character is built on: 5e.tools' content and the player's own, without Aurora's. With no
+        // 5e.tools files added that is what the app has loaded (the free rules), where the character is cut off from
+        // its own content anyway.
+        const five = await fiveToolsRegistry().catch((e) => {
+          if (!cutOff) throw e;
+          return reg;
+        });
         if (!live) return;
+        // The original is read on the content it was built on: as loaded (the test app), else on the files still on
+        // this computer (Aurora's), else on the content kept with the character at its last save.
+        let both = reg;
+        if (cutOff) {
+          setState({ kind: "working", step: "Reading the content the character was built on..." });
+          const read = await readingFor([{ id, data: ch }], reg);
+          if (!live) return;
+          if (!read) throw new Error("the content this character was built on is not on this computer, and none was kept with it.");
+          both = read;
+        }
         setState({ kind: "working", step: "Working out the move..." });
         await new Promise((ok) => setTimeout(ok, 0));
-        // The original is read on the content it was built on. Where the app no longer loads Aurora's files (the
-        // release app, D7), they are read here, for the move only.
-        const { usesAurora } = await import("../aurora/auroraLeft");
-        let both = reg;
-        if (!usesAurora(ch, reg)) {
-          setState({ kind: "working", step: "Reading the content the character was built on..." });
-          both = (await buildRegistry(await listSources())).reg;
-          if (!live) return;
-          setState({ kind: "working", step: "Working out the move..." });
-          await new Promise((ok) => setTimeout(ok, 0));
-        }
         // Not readable on the files here: the move would rebuild it from nothing.
         const { missingContent } = await import("../aurora/cardFacts");
         const lacking = missingContent(ch, both);
-        if (lacking.length) throw new Error(`the Aurora files on this computer do not hold ${lacking.join(" or ")}.`);
+        if (lacking.length) throw new Error(`what can be read on this computer does not hold ${lacking.join(" or ")}.`);
         const res = moveAndCompare(ch, both, five, rulesRef() ?? []);
+        const noVersion = missingContent(res.migration.ch, five);
+        if (noVersion.length)
+          throw new Error(
+            `the loaded content has no version of ${noVersion.join(" or ")}. Close this and use "Put its content back" instead: the character then opens as it was built.`,
+          );
         if (live) setState({ kind: "ready", res: { ...res, name: ch.name } });
       } catch (e) {
         if (live) setState({ kind: "failed", why: (e as Error).message });
@@ -90,7 +99,7 @@ export function MoveDialog({
     return () => {
       live = false;
     };
-  }, [ch, reg]);
+  }, [id, ch, reg]);
 
   const make = async (replace: boolean) => {
     if (state.kind !== "ready") return;

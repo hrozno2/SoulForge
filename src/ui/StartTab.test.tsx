@@ -16,6 +16,7 @@ vi.mock("../aurora/storage", () => ({
     },
   ],
   setCardFacts: async () => undefined,
+  keptStore: { ids: async () => new Set<string>(), get: async () => undefined, put: async () => undefined },
   trashCharacter: async () => undefined,
   listTrash: async () => [],
   restoreTrashed: async () => undefined,

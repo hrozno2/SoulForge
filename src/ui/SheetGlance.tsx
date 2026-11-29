@@ -1,7 +1,7 @@
 /**
  * A character's sheet to read, not to edit (Chris 2026-11-28): for a character built on content this app no longer
- * loads (Aurora's). The content it was built on is read from the files on this computer for this view only
- * (src/ui/readingContent.ts), so its numbers, features, spells and gear do not go dark before it is updated.
+ * loads. The content it was built on is read for this view only (src/ui/readingContent.ts: the files still on this
+ * computer, else the content kept with the character), so its numbers, features, spells and gear do not go dark before it is updated.
  */
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,7 +10,7 @@ import { resolve } from "../aurora/engine";
 import { missingContent } from "../aurora/cardFacts";
 import { buildSheet, FEATURE_GROUPS, stripHtml, type SheetData } from "../aurora/sheet";
 import type { ARegistry } from "../aurora/registry";
-import { readingRegistry } from "./readingContent";
+import { readingFor } from "./readingContent";
 
 const SIGNED = (n: number) => (n >= 0 ? `+${n}` : String(n));
 
@@ -20,7 +20,7 @@ type State = { kind: "reading" } | { kind: "failed"; why: string } | { kind: "re
 export function glanceOf(ch: Character, reg: ARegistry | undefined): State {
   if (!reg) return { kind: "failed", why: "The content this character was built on is not on this computer any more." };
   const missing = missingContent(ch, reg);
-  if (missing.length) return { kind: "failed", why: `The files on this computer do not hold ${missing.join(" or ")}.` };
+  if (missing.length) return { kind: "failed", why: `What can be read on this computer does not hold ${missing.join(" or ")}.` };
   try {
     const r = resolve(ch, reg);
     const name = (id?: string) => (id ? reg.get(id)?.name : "") ?? "";
@@ -33,15 +33,15 @@ export function glanceOf(ch: Character, reg: ARegistry | undefined): State {
   }
 }
 
-export function SheetGlance({ ch, onClose }: { ch: Character; onClose: () => void }) {
+export function SheetGlance({ id, ch, reg: loaded, onClose }: { id: string; ch: Character; reg: ARegistry; onClose: () => void }) {
   const [state, setState] = useState<State>({ kind: "reading" });
   useEffect(() => {
     let live = true;
-    void readingRegistry().then((reg) => live && setState(glanceOf(ch, reg)));
+    void readingFor([{ id, data: ch }], loaded).then((reg) => live && setState(glanceOf(ch, reg)));
     return () => {
       live = false;
     };
-  }, [ch]);
+  }, [id, ch, loaded]);
   const s = state.kind === "ready" ? state.sheet : undefined;
   const reg = state.kind === "ready" ? state.reg : undefined;
   const gear = ch.inventory.map((i) => {
@@ -63,7 +63,7 @@ export function SheetGlance({ ch, onClose }: { ch: Character; onClose: () => voi
         )}
         {s && state.kind === "ready" && (
           <>
-            <p className="muted">{state.what}. Read only: as built on Aurora's content, which Soul Forge no longer edits on.</p>
+            <p className="muted">{state.what}. Read only: as it was built, on content that is not loaded now.</p>
             <p className="glance-main">
               <span>
                 <small>Level</small> <b>{s.level}</b>

@@ -1,3 +1,4 @@
+import { isKeptContent } from "./keptContent";
 import { browserXml, parseElementsXml, type XmlApi } from "./parse";
 import { logEvent } from "../logbook";
 import { ARegistry } from "./registry";
@@ -90,6 +91,22 @@ export async function buildRegistry(
   // The free SRD rules (Stage D2), first: a later element with the same id wins, so the user's own copy replaces them.
   errors.push(...(await addSrdBundle(reg)));
   for (const { source, urls } of plan) {
+    if (source.format === "kept") {
+      // The content kept with a character and put back (Chris 2026-11-29): elements as they were, nothing to convert.
+      const texts = await readFiles(urls);
+      for (const u of urls) {
+        try {
+          const kept: unknown = JSON.parse(texts.get(u) ?? "");
+          if (isKeptContent(kept)) reg.addElements(kept.elements);
+          else errors.push(`${u}: not kept content`);
+        } catch (e) {
+          errors.push(`${u}: ${(e as Error).message}`);
+        }
+        n++;
+      }
+      onProgress?.(n, total);
+      continue;
+    }
     if (source.format === "5etools") {
       // The converted elements are kept, and reused while the source, its files and the app build are the same:
       // converting is most of a launch's work (a few seconds), reading the kept result a fraction of it.

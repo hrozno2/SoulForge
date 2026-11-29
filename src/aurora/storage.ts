@@ -286,6 +286,20 @@ export async function saveCharacterRecord(rec: CharacterRecord): Promise<void> {
   await finished;
 }
 
+/**
+ * Sets what a saved character's card shows (src/aurora/cardFacts.ts) and nothing else: the record is read and written
+ * in one transaction, so a save made meanwhile is not overwritten with an older copy, and its "last edited" stays.
+ */
+export async function setCardFacts(id: string, card: CardFacts): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction("characters", "readwrite");
+  const finished = done(tx);
+  const chars = tx.objectStore("characters");
+  const rec = (await wrap(chars.get(id))) as CharacterRecord | undefined;
+  if (rec) chars.put({ ...rec, card });
+  await finished;
+}
+
 export async function deleteCharacterRecord(id: string): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(characterStores(db), "readwrite");

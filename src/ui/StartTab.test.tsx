@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Home's character cards wait for the rules content (C1.6): drawn with an empty registry they were gold placeholders. */
+/** Home's character cards: every saved character shows once the library is read, with what was kept at its last save. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ vi.mock("../aurora/storage", () => ({
       data: { ...newCharacter(), name: "Ora", classes: [{ classId: "ID_X_CLASS", level: 3 }] },
     },
   ],
+  setCardFacts: async () => undefined,
   trashCharacter: async () => undefined,
   listTrash: async () => [],
   restoreTrashed: async () => undefined,
@@ -23,7 +24,9 @@ vi.mock("../aurora/storage", () => ({
 }));
 
 describe("Home cards", () => {
-  it("are not drawn until the content is ready, then drawn", async () => {
+  // Chris 2026-11-29: after an update the list was empty while the rules content was read again. Every saved
+  // character shows as soon as the library is read; it opens once the content is in. (Before: C1.6 held the cards back.)
+  it("show every saved character before the content is ready, not yet to open; then open", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const { StartTab } = await import("./StartTab");
     const el = document.createElement("div");
@@ -41,15 +44,20 @@ describe("Home cards", () => {
     await act(async () => {
       root.render(<StartTab {...props} contentReady={false} />);
     });
+    // Before the library is read there is no "no characters" line: that would be untrue.
+    expect(el.textContent).not.toContain("No saved characters yet");
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(el.querySelectorAll(".char-card")).toHaveLength(0);
-    expect(el.textContent).toContain("Loading your characters");
+    expect(el.querySelectorAll(".char-card")).toHaveLength(1);
+    expect(el.querySelector(".char-card")!.textContent).toContain("Ora");
+    expect((el.querySelector(".char-card-body") as HTMLButtonElement).disabled).toBe(true);
+    expect(el.textContent).not.toContain("No saved characters yet");
     await act(async () => {
       root.render(<StartTab {...props} contentReady />);
     });
     expect(el.querySelectorAll(".char-card")).toHaveLength(1);
+    expect((el.querySelector(".char-card-body") as HTMLButtonElement).disabled).toBe(false);
     act(() => root.unmount());
   });
 

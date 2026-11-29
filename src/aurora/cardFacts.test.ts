@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { expect, it } from "vitest";
 import { keptCardFacts, type CardFacts } from "./cardFacts";
 import { newCharacter } from "./character";
-import { closeDb, listCharacters, restoreTrashed, saveCharacterRecord, trashCharacter } from "./storage";
+import { closeDb, listCharacters, restoreTrashed, saveCharacterRecord, setCardFacts, trashCharacter } from "./storage";
 import { makeBackup, restoreBackup } from "./backup";
 
 const card: CardFacts = {
@@ -38,6 +38,21 @@ it("they survive the trash and a backup", async () => {
   expect(backup.characters.find((c) => c.id === "b")?.card).toEqual(card);
   await restoreBackup({ ...backup, characters: backup.characters.map((c) => ({ ...c, card: { ...card, ac: 19 } })) }, "replace");
   expect((await listCharacters()).find((r) => r.id === "b")?.card?.ac).toBe(19);
+  await closeDb();
+});
+
+// Chris 2026-11-29: a character saved before the facts were kept gets them without being touched otherwise, so its
+// card is whole at the next start before the rules content is read.
+it("setting the facts changes nothing else of the record, and works on the copy that is stored now", async () => {
+  await saveCharacterRecord(rec("c", { updated: 500, data: { ...newCharacter(), name: "Edited since the list was read" } }));
+  await setCardFacts("c", card);
+  const got = (await listCharacters()).find((r) => r.id === "c")!;
+  expect(got.card).toEqual(card);
+  expect(got.updated).toBe(500);
+  expect(got.data.name).toBe("Edited since the list was read");
+  // A character that is gone is not brought back.
+  await setCardFacts("nobody", card);
+  expect((await listCharacters()).some((r) => r.id === "nobody")).toBe(false);
   await closeDb();
 });
 

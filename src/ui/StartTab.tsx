@@ -134,6 +134,25 @@ export function StartTab({
     };
   }, [outdated.length, readReg]);
 
+  // A character saved before the card's facts were kept gets them now, once, so that its card is whole the next time
+  // the app starts, before the rules content is read. Only the facts are written: nothing else of the record changes.
+  const backfilled = useRef(new Set<string>());
+  useEffect(() => {
+    if (!reg || !contentReady) return;
+    const todo = list.filter((r) => !r.card && !backfilled.current.has(r.id));
+    if (!todo.length) return;
+    for (const r of todo) backfilled.current.add(r.id);
+    void (async () => {
+      const { setCardFacts } = await import("../aurora/storage");
+      for (const r of todo) {
+        const card = cardFacts(r.data, reg) ?? (readReg ? cardFacts(r.data, readReg) : null);
+        if (card) await setCardFacts(r.id, card).catch(() => undefined);
+        // Read from Aurora's files later, if they are: tried again when those are in.
+        else if (!readReg) backfilled.current.delete(r.id);
+      }
+    })();
+  }, [list, reg, readReg, contentReady]);
+
   /** Updates every outdated character to 5e.tools. `replace`: the old ones go to Recently deleted; else both stay. */
   const updateAll = async (replace: boolean) => {
     if (moving || !reg) return;
@@ -363,15 +382,17 @@ export function StartTab({
         )}
         {/* Compact: one short line per character, for small screens (Chris 2026-10-29); also on its own below 560 px. */}
         <div className={`char-cards ${compact ? "compact" : ""}`}>
-          {/* Cards are drawn once the rules content is in, never before with an empty registry: they would show as
-              blank gold placeholders and change under the player's eyes (C1.6). What lands is final. */}
-          {!contentReady && list.length > 0 && <p className="muted">Loading your characters...</p>}
-          {contentReady &&
+          {/* Every saved character shows as soon as the library is read (Chris 2026-11-29: after an update the list was
+              empty while the rules content was read again). Until the content is in, a card shows what was kept with
+              its last save (src/aurora/cardFacts.ts) and cannot be opened yet; what it shows then does not change. */}
+          {!listed && !libraryError && <p className="muted">Loading your characters...</p>}
+          {listed &&
             list.map((c) => (
               <CharCard
                 key={c.id}
                 rec={c}
-                reg={reg}
+                reg={contentReady ? reg : undefined}
+                waiting={!contentReady}
                 readReg={readReg}
                 outdated={outdated.includes(c)}
                 current={c.id === currentId}
@@ -398,7 +419,7 @@ export function StartTab({
               nothing is saved over it. <button onClick={() => void refresh()}>Try again</button>
             </p>
           )}
-          {!list.length && !libraryError && <p className="muted">No saved characters yet. Your work saves automatically.</p>}
+          {listed && !list.length && !libraryError && <p className="muted">No saved characters yet. Your work saves automatically.</p>}
         </div>
         {trash.length > 0 && (
           <div className="trash">
@@ -464,6 +485,7 @@ function CharCard({
   reg,
   readReg,
   outdated,
+  waiting,
   current,
   onOpen,
   onDuplicate,
@@ -476,6 +498,8 @@ function CharCard({
   readReg?: ARegistry;
   /** Built on Aurora's content, which the app no longer loads: it needs updating to 5e.tools. */
   outdated?: boolean;
+  /** The rules content is still being read: the card shows what was kept with its last save and cannot be opened yet. */
+  waiting?: boolean;
   current: boolean;
   onOpen: () => void;
   onDuplicate: () => void;
@@ -487,10 +511,10 @@ function CharCard({
   // built on where that is still on this computer (Aurora's), else shown as it was last saved with its content
   // (Chris 2026-11-28: no card goes dark); with neither, the card shows the saved summary only.
   const info = useMemo(() => {
-    if (!reg) return null;
-    const facts = cardFacts(ch, reg) ?? (readReg ? cardFacts(ch, readReg) : null) ?? keptCardFacts(rec.card);
+    const facts = (reg ? (cardFacts(ch, reg) ?? (readReg ? cardFacts(ch, readReg) : null)) : null) ?? keptCardFacts(rec.card);
+    if (!facts) return null;
     // Current hit points as the Play tab keeps them (unset: full).
-    return facts && { ...facts, hpNow: Math.max(0, Math.min(facts.hp, ch.play.hp ?? facts.hp)) };
+    return { ...facts, hpNow: Math.max(0, Math.min(facts.hp, ch.play.hp ?? facts.hp)) };
   }, [ch, reg, readReg, rec.card]);
   const missing = reg ? missingContent(ch, reg) : [];
   const cls = info?.firstClass ?? "";
@@ -502,6 +526,9 @@ function CharCard({
         data-glyph=""
         style={{ ["--hue" as string]: hue }}
         onClick={onOpen}
+        disabled={waiting}
+        aria-busy={waiting || undefined}
+        title={waiting ? "The rules content is still being read" : undefined}
         aria-label={`Open ${rec.name || "this character"}`}
       >
         {cls && hasClassIcon(cls) && <ClassIcon name={cls} size={220} className="pick-watermark" />}
@@ -572,13 +599,31 @@ function CharCard({
         </span>
       </button>
       <div className="char-card-tools">
-        <button className="board-ico" title="Duplicate" aria-label={`Duplicate ${rec.name || "this character"}`} onClick={onDuplicate}>
+        <button
+          className="board-ico"
+          title="Duplicate"
+          aria-label={`Duplicate ${rec.name || "this character"}`}
+          onClick={onDuplicate}
+          disabled={waiting}
+        >
           ⧉
         </button>
-        <button className="board-ico" title="Export as a file" aria-label={`Export ${rec.name || "this character"}`} onClick={onExport}>
+        <button
+          className="board-ico"
+          title="Export as a file"
+          aria-label={`Export ${rec.name || "this character"}`}
+          onClick={onExport}
+          disabled={waiting}
+        >
           ⤓
         </button>
-        <button className="board-ico" title="Delete" aria-label={`Delete ${rec.name || "this character"}`} onClick={onDelete}>
+        <button
+          className="board-ico"
+          title="Delete"
+          aria-label={`Delete ${rec.name || "this character"}`}
+          onClick={onDelete}
+          disabled={waiting}
+        >
           ×
         </button>
       </div>

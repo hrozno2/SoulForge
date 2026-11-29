@@ -1,0 +1,126 @@
+/**
+ * A character built again from its plain words (Chris 2026-11-29: plain text "seems like something you cant repair a
+ * character file from": now it is). The `readable` part of a character file (readable.ts) names what the character
+ * is and every choice it made. This builds it on whatever content is loaded: the class, species and background of
+ * those names (the same book where it is loaded, else the newest that has the name), the levels, the base scores,
+ * and each choice filled with the options of the names that were picked. Gear and notes come across as they are
+ * written; an item nothing loaded knows is kept as a custom item with its text. What finds no place is listed.
+ *
+ * Used when the rest of the file cannot be read (damaged, cut down by hand, from a format this version does not
+ * know) and by anything outside Soul Forge that writes plain words of this shape.
+ */
+import { newCharacter, uid, type AbilityId, type Character, type InvItem } from "./character";
+import { resolve } from "./engine";
+import type { ReadableCharacter } from "./readable";
+import type { ARegistry } from "./registry";
+import type { AElement } from "./types";
+
+const key = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+const ABILITIES: AbilityId[] = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
+
+export interface Rebuilt {
+  character: Character;
+  /** What the plain words name that the loaded content has no place for. */
+  notPlaced: string[];
+}
+
+export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): Rebuilt {
+  const notPlaced: string[] = [];
+  const release = (e: AElement) => Number(reg.ofType("Source").find((s) => s.name === e.source)?.setters.release?.value ?? 0) || 0;
+  /** The element of this kind and name: from the named book where it is loaded, else the newest. */
+  const find = (type: string, name: unknown, book?: unknown): AElement | undefined => {
+    if (typeof name !== "string" || !name) return undefined;
+    const all = reg.ofType(type).filter((e) => key(e.name) === key(name) && !e.compendiumHidden);
+    return all.find((e) => typeof book === "string" && e.source === book) ?? [...all].sort((a, b) => release(b) - release(a))[0];
+  };
+  let ch: Character = { ...newCharacter(), name: plain.name, notes: typeof plain.notes === "string" ? plain.notes : "" };
+  const species = find("Race", plain.species, plain.speciesBook);
+  if (species) ch.race = species.id;
+  else if (plain.species) notPlaced.push(`species: ${plain.species}`);
+  const background = find("Background", plain.background, plain.backgroundBook);
+  if (background) ch.background = background.id;
+  else if (plain.background) notPlaced.push(`background: ${plain.background}`);
+  for (const c of plain.classes) {
+    const el = find("Class", c.name, c.book);
+    const level = Math.max(1, Math.min(20, Math.round(Number(c.level)) || 1));
+    if (el) ch.classes = [...ch.classes, { classId: el.id, level }];
+    else notPlaced.push(`class: ${c.name} ${level}`);
+  }
+  const base = plain.baseAbilities;
+  if (base && ABILITIES.every((a) => Number.isFinite(Number(base[a])))) {
+    ch.abilityBase = Object.fromEntries(ABILITIES.map((a) => [a, Math.round(Number(base[a]))])) as Record<AbilityId, number>;
+    ch.abilityMethod = plain.abilityMethod === "standard" || plain.abilityMethod === "pointbuy" ? plain.abilityMethod : "manual";
+  } else if (plain.abilities) {
+    // No base scores written: the final scores stand as the base, and the increases are the player's to take off.
+    ch.abilityBase = Object.fromEntries(ABILITIES.map((a) => [a, Math.round(Number(plain.abilities[a]?.score)) || 10])) as Record<
+      AbilityId,
+      number
+    >;
+    ch.abilityMethod = "manual";
+  }
+
+  // The choices, by name. A pick opens further choices (a subclass, a feat), so this goes round until nothing lands.
+  const wanted = (Array.isArray(plain.choices) ? plain.choices : [])
+    .filter((c) => c && Array.isArray(c.picked))
+    .map((c) => ({
+      from: key(String(c.from ?? "")),
+      choice: key(String(c.choice ?? "")),
+      kind: String(c.kind ?? ""),
+      left: c.picked.map(String),
+    }));
+  // A subclass named with its class counts as a pick wherever a subclass is asked.
+  for (const c of plain.classes) if (c.subclass) wanted.push({ from: key(c.name), choice: "", kind: "Archetype", left: [c.subclass] });
+  for (let round = 0; round < 12; round++) {
+    let landed = false;
+    const r = resolve(ch, reg);
+    for (const s of r.slots) {
+      // Best first: the same place and the same question; then the same kind of thing anywhere.
+      const here = (w: (typeof wanted)[number]) => w.from === key(s.owner.name) && w.choice === key(s.rule.name);
+      // What the choice holds already (a default the content sets, a pick of an earlier round) is in place.
+      const has = new Set(
+        s.chosen.map((id) => key(s.rule.type === "List" ? (s.listItems?.find((x) => x.id === id)?.text ?? id) : (reg.get(id)?.name ?? id))),
+      );
+      for (const w of wanted.filter(here)) w.left = w.left.filter((n) => !has.has(key(n)) || (has.delete(key(n)), false));
+      const room = s.rule.number - s.chosen.length;
+      if (room <= 0) continue;
+      const lists = [...wanted.filter(here), ...wanted.filter((w) => w.kind === s.rule.type && !here(w))];
+      const picks: string[] = [];
+      for (const w of lists)
+        for (const name of [...w.left]) {
+          if (picks.length >= room) break;
+          const id =
+            s.rule.type === "List"
+              ? s.listItems?.find((x) => key(x.text) === key(name))?.id
+              : s.options.find(
+                  (o) => key(o.name) === key(name) && !s.blocked.has(o.id) && !s.chosen.includes(o.id) && !picks.includes(o.id),
+                )?.id;
+          if (!id) continue;
+          picks.push(id);
+          w.left.splice(w.left.indexOf(name), 1);
+        }
+      if (picks.length) {
+        ch = { ...ch, selections: { ...ch.selections, [s.key]: [...s.chosen, ...picks] } };
+        landed = true;
+      }
+    }
+    if (!landed) break;
+  }
+  for (const w of wanted) for (const name of w.left) notPlaced.push(`${w.choice || w.kind}: ${name}`);
+
+  // Gear, as written.
+  const gear: InvItem[] = [];
+  for (const g of Array.isArray(plain.gear) ? plain.gear : []) {
+    if (!g || typeof g.name !== "string") continue;
+    const el = reg.all().find((e) => /^(item|armor|weapon|magic item|ammunition|tool)/i.test(e.type) && key(e.name) === key(g.name));
+    gear.push({
+      uid: uid(),
+      id: el?.id ?? "",
+      qty: Math.max(1, Math.round(Number(g.quantity)) || 1),
+      equipped: !!g.equipped,
+      attuned: !!g.attuned,
+      ...(el ? {} : { custom: { name: g.name, description: typeof g.text === "string" ? g.text : "" } }),
+    });
+  }
+  ch = { ...ch, inventory: gear };
+  return { character: ch, notPlaced: [...new Set(notPlaced)] };
+}

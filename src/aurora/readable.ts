@@ -15,7 +15,18 @@ export interface ReadableCharacter {
   level: number;
   species: string;
   background: string;
-  classes: { name: string; level: number; subclass?: string }[];
+  speciesBook: string;
+  backgroundBook: string;
+  classes: { name: string; book: string; level: number; subclass?: string }[];
+  /** How the base scores were made, and the base scores themselves (before any increase). */
+  abilityMethod: string;
+  baseAbilities: Record<string, number>;
+  /**
+   * Every choice the character made, by name: where it was made, what was asked, what was picked. With the names
+   * above this is enough to build the character again on any content that has things of these names
+   * (rebuildFromReadable): the plain words are not only for reading, a character can be repaired from them.
+   */
+  choices: { from: string; choice: string; kind: string; picked: string[] }[];
   hitPoints: number;
   armorClass: number;
   speed: number;
@@ -42,6 +53,13 @@ export interface ReadableCharacter {
   notes: string;
 }
 
+const isText = (v: unknown): v is string => typeof v === "string";
+/** Loosely: something that has the plain words' main parts. A hand-written or cut-down one is taken as far as it goes. */
+export function isReadable(v: unknown): v is ReadableCharacter {
+  const x = v as ReadableCharacter | undefined;
+  return !!x && typeof x === "object" && isText(x.name) && Array.isArray(x.classes) && x.classes.every((c) => c && isText(c.name));
+}
+
 const text = (html: string | undefined) => stripHtml(html ?? "").trim();
 
 export function readableCharacter(r: Resolved): ReadableCharacter {
@@ -57,11 +75,26 @@ export function readableCharacter(r: Resolved): ReadableCharacter {
     level: sh.level,
     species: name(ch.race),
     background: name(ch.background),
+    speciesBook: (ch.race && reg.get(ch.race)?.source) || "",
+    backgroundBook: (ch.background && reg.get(ch.background)?.source) || "",
     classes: ch.classes.map((c) => ({
       name: name(c.classId),
+      book: reg.get(c.classId)?.source ?? "",
       level: c.level,
       ...(subclassOf(c.classId) ? { subclass: subclassOf(c.classId) } : {}),
     })),
+    abilityMethod: ch.abilityMethod,
+    baseAbilities: { ...ch.abilityBase },
+    choices: r.slots
+      .filter((s) => s.chosen.length)
+      .map((s) => ({
+        from: s.owner.name,
+        choice: s.rule.name,
+        kind: s.rule.type,
+        picked: s.chosen.map((id) =>
+          s.rule.type === "List" ? (s.listItems?.find((x) => x.id === id)?.text ?? id) : (reg.get(id)?.name ?? id),
+        ),
+      })),
     hitPoints: sh.hp,
     armorClass: sh.ac.value,
     speed: sh.speed,

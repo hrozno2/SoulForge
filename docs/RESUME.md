@@ -1,5 +1,21 @@
 # Where we left off
 
+## 2026-11-29, evening: Chris: "widest most robust recovery", a system-neutral save file, fix what is open, cut a release
+
+Built, on main, released as v0.30.0 if the line below this section says so:
+- The character file (every export): the character, `kept` (its content, keptContent.ts) and `readable` (itself in
+  plain words, src/aurora/readable.ts). src/ui/characterFile.ts.
+- The last way back: public/element-names.json (names, kinds and books of Aurora's 13,000 elements, no text; made
+  with RULES_TIER=element-names) and the move's `namesOnly` mode (migrate.ts MoveOptions, migrateReport.ts
+  moveByNames). 460 of 500 picks on the 15 fixture characters. Recovery order: files on the computer, kept content,
+  names (src/ui/readingContent.ts readingFor / namesFor).
+- The move's own gate keeps its sample by name (<cache>/engine/migrate-sample.json); snapshot retaken.
+- "Put its content back" is allowed for every character (Chris: widest recovery).
+
+Dependabot, explained to Chris, left alone for the release: six PRs. 8 (cargo) and 9 (npm) fail the desktop self-test
+in 27 s each: most likely Tauri's JavaScript and Rust halves, which must be updated together, split over the two PRs.
+To take them: one branch with both, then CI. 5, 6, 7 (GitHub actions), 10 (happy-dom 21) pass.
+
 ## 2026-11-29: after v0.29.0, not released yet (Chris decides on 0.29.1)
 
 On main, pushed, gates green, Aurora-free check clean (6 in a row, seed 642558791):

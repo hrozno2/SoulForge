@@ -7,7 +7,7 @@
  * counts (RULES_SNAPSHOT=1 accepts).
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { expect, it } from "vitest";
 import { normalizeCharacter, type Character } from "../aurora/character";
 import type { ARegistry } from "../aurora/registry";
@@ -42,9 +42,17 @@ it.skipIf(!CACHE || process.env.RULES_TIER !== "migrate")(
     const step = Math.max(1, Math.floor(files.length / max));
     // MIGRATE_ONLY=<part of a file name>: just those characters, to a report of their own, without the gate.
     const only = process.env.MIGRATE_ONLY;
-    const picked = only
-      ? files.filter((f) => only.split(",").some((o) => f.includes(o))).slice(0, max)
-      : files.filter((_, i) => i % step === 0).slice(0, max);
+    // The sample is kept by name (<cache>/engine/migrate-sample.json): taken as every n-th file of the runs folder it
+    // moved with every run that folder gained, and the gate's counts with it (37 "unavailable" against an accepted 31
+    // on 2026-11-28, with no change in the move). RULES_SNAPSHOT takes a new sample with the new counts.
+    const sampleFile = join(CACHE!, "engine", "migrate-sample.json");
+    const kept =
+      existsSync(sampleFile) && !process.env.RULES_SNAPSHOT
+        ? (JSON.parse(readFileSync(sampleFile, "utf8")) as string[]).map((f) => join(CACHE!, "runs", f)).filter((f) => existsSync(f))
+        : undefined;
+    const sample = kept?.length ? kept : files.filter((_, i) => i % step === 0).slice(0, max);
+    if (!only && !kept?.length) writeFileSync(sampleFile, JSON.stringify(sample.map((f) => relative(join(CACHE!, "runs"), f))));
+    const picked = only ? files.filter((f) => only.split(",").some((o) => f.includes(o))).slice(0, max) : sample;
     const results: MoveResult[] = [];
     // MIGRATE_FRESH=<count>: characters made now, by the random builder on Aurora's content alone (what a library from
     // before 5e.tools holds), every one within the rules before the move. The saved runs hold many made by older builds

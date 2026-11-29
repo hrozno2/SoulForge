@@ -2,7 +2,7 @@
 
 ## 2026-11-29, evening: Chris: "widest most robust recovery", a system-neutral save file, fix what is open, cut a release
 
-Built, on main, released as v0.30.0 if the line below this section says so:
+Built, on main, and RELEASED as v0.30.0 (2026-11-29, Latest; every build passed first time; CI green on d321428):
 - The character file (every export): the character, `kept` (its content, keptContent.ts) and `readable` (itself in
   plain words, src/aurora/readable.ts). src/ui/characterFile.ts.
 - The last way back: public/element-names.json (names, kinds and books of Aurora's 13,000 elements, no text; made

@@ -283,10 +283,25 @@ export function StartTab({
         return;
       }
       const raw = parsed as Character;
-      if (raw.version !== 2)
-        throw new Error(
-          "This is not a Soul Forge character or library file. Foundry and Roll20 exports go through the Import button next to it.",
-        );
+      // Every character file Soul Forge ever wrote says `version` (2, or a later number). One that does not is no
+      // character as saved; if it holds a character in plain words (the `readable` part of a file, or that part on
+      // its own), the character is built again from those.
+      if (typeof raw.version !== "number" || raw.version < 2) {
+        const { isReadable } = await import("../aurora/readable");
+        const plain = isReadable((parsed as { readable?: unknown }).readable) ? (parsed as { readable: unknown }).readable : parsed;
+        if (!isReadable(plain) || !reg)
+          throw new Error(
+            "This is not a Soul Forge character or library file. Foundry and Roll20 exports go through the Import button next to it.",
+          );
+        const { rebuildFromReadable } = await import("../aurora/rebuildFromReadable");
+        const built = rebuildFromReadable(plain, reg);
+        const note = built.notPlaced.length
+          ? `Built again from the file's plain words. Not placed, because nothing loaded has it: ${built.notPlaced.join("; ")}.`
+          : "Built again from the file's plain words: everything it names is in place.";
+        onOpen(uid(), { ...built.character, importReport: note }, false, f.name);
+        setMsg(note);
+        return;
+      }
       // A damaged or hand-edited file opens with the damaged parts at their defaults, and says which (the audit's S6).
       // The repair report opens with the character and stays on Build ("Repair report") to read again.
       // The content the file carries for its character is kept beside it here too.

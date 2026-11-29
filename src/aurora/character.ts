@@ -440,7 +440,7 @@ const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFin
  * A character from anything read off a disk or a file (docs/AUDIT-2026-11-10.md, S6): every field the app reads has
  * the type it expects, so a damaged or hand-edited file opens with the damaged parts at their defaults instead of
  * crashing a screen later. `repaired` names what was put right. Fields this version does not know are kept (a newer
- * version's data must survive being opened here). A file from a newer format is refused.
+ * version's data must survive being opened here). A file from a newer format is opened as far as it is understood.
  */
 export function sanitizeCharacter(
   raw: unknown,
@@ -462,7 +462,14 @@ export function sanitizeCharacter(
   };
   const o: Obj = isObj(raw) ? raw : {};
   if (!isObj(raw)) fix("the file is not a character", "nothing in it could be read; this is an empty character");
-  if (isNum(o.version) && o.version > 2) throw new Error("This character was saved by a newer Soul Forge. Update Soul Forge to open it.");
+  // A file from a newer Soul Forge is opened as far as this version understands it, and says so (Chris 2026-11-29: a
+  // save file is readable by every version; until then such a file was refused). What this version does not know
+  // is kept untouched, as always; the file's own content (`kept`) and plain words go with it.
+  if (isNum(o.version) && o.version > 2)
+    fix(
+      "the file's format",
+      `saved by a newer Soul Forge (format ${o.version}); opened as far as this version understands it, and what it does not know is kept as it is`,
+    );
 
   const str = (v: unknown, d: string, what: string, label = what) =>
     typeof v === "string" ? v : (v !== undefined && fix(what, `${label} was ${show(v)}, not text; now ${d ? `"${d}"` : "empty"}`), d);

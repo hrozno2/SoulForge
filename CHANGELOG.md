@@ -2,6 +2,17 @@
 
 What changed in each release. Newest first.
 
+## v0.30.0 (2026-11-29)
+
+- The move's own gate keeps its sample by name; resume notes
+- The last way back: a character with nothing left is rebuilt from the names of what it had
+- The character file needs nothing else: the character, its content, and itself in plain words
+- Aurora-free check clean on the kept content and the ability score check; resume notes
+- The rules check adds up each ability score and modifier itself
+- No character is ever unrecoverable: the content it stands on is kept with it
+- Every saved character shows as soon as the library is read
+- Resume notes: v0.29.0 released, what is open
+
 ## v0.29.0 (2026-11-28)
 
 - Aurora-free check: fifth clean run in a row, D5's count reached

@@ -30,13 +30,15 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "npm run build && npx vite preview",
+      // Two previews of this one project run side by side (the release build and the test build). Vite 8.4 allows one
+      // per project unless told otherwise.
+      command: "npm run build && npx vite preview --bypass-lock",
       url: RELEASE_ORIGIN,
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },
     {
-      command: "npx vite build --outDir dist-test && npx vite preview --outDir dist-test --port 4174",
+      command: "npx vite build --outDir dist-test && npx vite preview --outDir dist-test --port 4174 --bypass-lock",
       env: { VITE_FLAVOR: "test" },
       url: FIXTURE_ORIGIN,
       reuseExistingServer: !process.env.CI,

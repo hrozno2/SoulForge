@@ -264,8 +264,8 @@ export function StartTab({
       // The repair report opens with the character and stays on Build ("Repair report") to read again.
       // The content the file carries for its character is kept beside it here too.
       const nid = uid();
-      const carried = (raw as { kept?: unknown }).kept;
-      delete (raw as { kept?: unknown }).kept;
+      const { takeCarried } = await import("./characterFile");
+      const carried = takeCarried(raw).kept;
       if (isKeptContent(carried) && carried.elements.length) {
         const { keptStore } = await import("../aurora/storage");
         await keptStore.put(nid, carried);
@@ -435,10 +435,9 @@ export function StartTab({
                 onOpen={() => onOpen(c.id, c.data, true)}
                 onDuplicate={() => onOpen(uid(), { ...c.data, name: `${c.data.name || "Character"} (copy)` })}
                 onExport={async () => {
-                  // The file carries the content the character stands on, so it can be read anywhere, whatever is loaded.
-                  const { keptStore } = await import("../aurora/storage");
-                  const kept = await keptStore.get(c.id).catch(() => undefined);
-                  downloadText(`${c.name || "character"}.json`, JSON.stringify(kept ? { ...c.data, kept } : c.data, null, 2));
+                  // One file that needs nothing else: the character, the content it stands on, and itself in plain words.
+                  const { characterFileText } = await import("./characterFile");
+                  downloadText(`${c.name || "character"}.json`, await characterFileText(c.id, c.data, contentReady ? reg : undefined));
                 }}
                 onDelete={async () => {
                   if (

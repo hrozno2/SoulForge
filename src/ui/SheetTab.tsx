@@ -1,5 +1,5 @@
 import { companionBonuses } from "../aurora/companion";
-import { ExportRulesNote } from "./RulesCheck";
+import { APP_VERSION, ExportRulesNote } from "./RulesCheck";
 import { useMemo, useState } from "react";
 import type { Resolved } from "../aurora/engine";
 import { buildSheet, headerInfo, type SheetData, FEATURE_GROUPS } from "../aurora/sheet";
@@ -248,7 +248,15 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
       <div className="row noprint">
         <ExportPanel r={r} sheet={sheet} />
         <button onClick={() => window.print()}>Quick print</button>
-        <button onClick={() => downloadText(`${ch.name || "character"}.json`, JSON.stringify(ch, null, 2))}>Export character</button>
+        <button
+          title="One file that needs nothing else: the character, the rules content it stands on, and itself in plain words"
+          onClick={async () => {
+            const { characterFile } = await import("./characterFile");
+            downloadText(`${ch.name || "character"}.json`, JSON.stringify(characterFile(ch, r.reg, undefined, APP_VERSION), null, 2));
+          }}
+        >
+          Export character
+        </button>
         <button
           title="A Foundry VTT dnd5e actor. Import it with Import Data on the actor sheet."
           onClick={() => downloadText(`${ch.name || "character"}-foundry.json`, JSON.stringify(exportFoundry(r), null, 2))}

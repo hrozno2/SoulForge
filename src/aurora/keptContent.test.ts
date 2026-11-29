@@ -113,6 +113,41 @@ describe("kept content on the free rules", () => {
     await closeDb();
   });
 
+  // Chris 2026-11-29: the save file is system neutral and universally readable. One file: the character, the content
+  // it stands on, and itself in plain words.
+  it("an exported file needs nothing else: this app opens it on no content, and anyone can read it", async () => {
+    const { characterFile, takeCarried } = await import("../ui/characterFile");
+    const ch = made[2];
+    const r = resolve(ch, reg);
+    const sheet = buildSheet(r);
+    const file = JSON.parse(JSON.stringify(characterFile(ch, reg, undefined, "test"))) as ReturnType<typeof characterFile>;
+    // In plain words: no ids, only names, numbers and texts.
+    const plain = file.readable!;
+    expect(plain.level).toBe(sheet.level);
+    expect(plain.classes.map((c) => c.name)).toEqual(ch.classes.map((c) => reg.get(c.classId)!.name));
+    expect(plain.species).toBe(reg.get(ch.race!)!.name);
+    expect(plain.hitPoints).toBe(sheet.hp);
+    expect(plain.armorClass).toBe(sheet.ac.value);
+    expect(Object.keys(plain.abilities)).toHaveLength(6);
+    expect(plain.abilities.strength.score).toBe(sheet.abilities.find((a) => a.id === "strength")!.score);
+    expect(plain.features.length).toBe(sheet.features.length);
+    expect(plain.features.every((f) => f.name && !/^ID_/.test(f.name))).toBe(true);
+    expect(plain.features.some((f) => f.text.length > 20)).toBe(true);
+    expect(JSON.stringify(plain)).not.toMatch(/"ID_[A-Z0-9_]+"/);
+    // Opened where nothing is loaded: the carried content is taken off the file and the character works out the same.
+    const carried = takeCarried(file);
+    expect("kept" in file || "readable" in file).toBe(false);
+    expect(isKeptContent(carried.kept)).toBe(true);
+    const alone = registryWithKept(undefined, [carried.kept as ReturnType<typeof keptContentOf>]);
+    const again = resolve(normalizeCharacter(file), alone);
+    expect(sheetFacts(again, alone)).toEqual(sheetFacts(r, reg));
+    // A character whose content is gone and that kept nothing is still written, as it is.
+    const lost = { ...ch, classes: [{ classId: "ID_GONE_CLASS", level: 3 }] };
+    expect(characterFile(lost, reg, undefined, "test")).toEqual(lost);
+    // With its content kept, it is whole again in the file.
+    expect(characterFile(ch, undefined, file.kept ?? (carried.kept as never), "test").readable?.hitPoints).toBe(sheet.hp);
+  });
+
   it("can be put back as a source of its own, which names the character", () => {
     const kept = keptContentOf(resolve(made[0], reg), "test");
     const back = keptAsSource("abc", "Ora", kept);

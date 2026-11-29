@@ -1,5 +1,19 @@
 # Where we left off
 
+## 2026-11-29, night: after v0.30.0, on main, not released
+
+- Dependabot taken (Chris: accept, test, apply): npm 19 + cargo 6 together (Tauri's two halves must match), happy-dom
+  21, actions/checkout 7, upload-artifact 7. Tested: desktop build + self-test, gates, full Aurora-free check (clean,
+  seed 681053951), 74 browser tests. Two things the new versions needed: oxlint's `no-meaningless-void-operator` off
+  (.oxlintrc.json), and `--bypass-lock` on both `vite preview` commands in playwright.config.ts (Vite 8.4 allows one
+  preview per project; the tests run two). LEFT OPEN on purpose: PR 7, tauri-action 0.6 -> 1.0 (release.yml only; it
+  can only be tested by a release; take it alone at the next one).
+- NEVER run vitest, vite or playwright in a second worktree while gates run: node_modules is shared by symlink and
+  Vite 8.4 keeps a lock there (a build waited 12 minutes on it, and the test server refused to start).
+- The save file's promise (docs/SAVE-FORMAT.md, src/aurora/saveFormat.test.ts, fixtures/saves): every version reads
+  it; newer-format files are opened, not refused; `readable` now names every choice and a character is built again
+  from it (src/aurora/rebuildFromReadable.ts); a file with only plain words opens that way.
+
 ## 2026-11-29, evening: Chris: "widest most robust recovery", a system-neutral save file, fix what is open, cut a release
 
 Built, on main, and RELEASED as v0.30.0 (2026-11-29, Latest; every build passed first time; CI green on d321428):

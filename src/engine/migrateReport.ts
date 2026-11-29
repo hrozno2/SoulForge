@@ -9,7 +9,7 @@ import type { ARegistry } from "../aurora/registry";
 import { checkCharacter, type RefClass } from "../aurora/rulesCheck";
 import { buildSheet, grantSource } from "../aurora/sheet";
 import { nameKey } from "./concepts";
-import { migrateToFiveTools, type Migration } from "./migrate";
+import { migrateToFiveTools, type Migration, type MoveOptions } from "./migrate";
 
 /** The numbers and names a player reads off the sheet. Names as either provider writes them (nameKey). */
 export function sheetFacts(r: ReturnType<typeof resolve>, reg: ARegistry) {
@@ -72,8 +72,32 @@ export interface MoveResult {
   unavailable: string[];
 }
 
+/**
+ * The move of a character whose old content is known by names only (nothing of it on the computer, nothing kept with
+ * the character). There is no old sheet to compare with: the result says what could be placed and what could not, and
+ * tells the player to check the rest by eye.
+ */
+function moveByNames(ch: Character, from: ARegistry, to: ARegistry, ref: RefClass[]): MoveResult {
+  const migration = migrateToFiveTools(ch, from, to, { namesOnly: true });
+  const r1 = resolve(migration.ch, to);
+  const rules = checkCharacter(r1, buildSheet(r1), ref).map((f) => `${f.rule}: ${f.detail}`);
+  return {
+    name: ch.name,
+    migration,
+    changed: [],
+    dropped: [],
+    rules,
+    newRules: rules.length,
+    explained: [
+      "Rebuilt from names alone: the content this character was built on is not on this computer and none was kept with it. Its class, species, background, levels and every pick that has a version in the loaded content are in place. What its old content gave by itself could not be read: check the ability scores (a species' own increases are not known), hit points and anything listed below as not placed.",
+    ],
+    unavailable: migration.unplaced.map((u) => `${u.name} (${u.choice})`),
+  };
+}
+
 /** Moves one character and compares it. `from` holds both providers, `to` 5e.tools alone; `ref` is the rules reference. */
-export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, ref: RefClass[]): MoveResult {
+export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, ref: RefClass[], opts: MoveOptions = {}): MoveResult {
+  if (opts.namesOnly) return moveByNames(ch, from, to, ref);
   const r0 = resolve(ch, from);
   const before = sheetFacts(r0, from);
   const migration = migrateToFiveTools(ch, from, to);

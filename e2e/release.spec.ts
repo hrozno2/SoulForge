@@ -109,7 +109,7 @@ test("Aurora files from an earlier version are kept but not read, and their char
 
 // Chris 2026-11-28: a library of characters built on Aurora's content looked dark after the release stopped reading
 // it. Each card says the character needs updating and keeps the numbers it was last saved with; Home updates them all
-// at once; an opened one has a sheet to read. A character the update cannot read is left as it is, never emptied.
+// at once; an opened one has a sheet to read. One that nothing on the computer can read is rebuilt from its names.
 test("characters built on Aurora content are marked, keep their numbers, and can be updated all at once", async ({ page }) => {
   const seen = watchProblems(page);
   await page.goto("/");
@@ -119,7 +119,7 @@ test("characters built on Aurora content are marked, keep their numbers, and can
     ...newCharacter(),
     name: "Old Guard",
     classes: [{ classId: "ID_WOTC_PHB_CLASS_FIGHTER", level: 3 }],
-    race: "ID_WOTC_PHB_RACE_HUMAN",
+    race: "ID_RACE_HUMAN",
   };
   const card = {
     classes: "Fighter 3",
@@ -169,15 +169,18 @@ test("characters built on Aurora content are marked, keep their numbers, and can
   await expect(sheet).toContainText("does not hold its");
   await sheet.getByRole("button", { name: "Close" }).click();
 
-  // Update all: the fixture's files do not hold its class, so it cannot be rebuilt. It says so and is left as it is:
-  // not replaced by an empty character, not moved to Recently deleted.
+  // Update all: the files on the computer do not hold its class and nothing was kept with it, but the names that
+  // ship with the app know what "ID_WOTC_PHB_CLASS_FIGHTER" is. It is rebuilt from its names on the loaded content:
+  // a Human Fighter 3 again, under its own name, the version from before in Recently deleted.
   await tab(page, "Home");
   await banner.getByRole("button", { name: "Update all", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Update all", exact: true }).click();
-  await expect(page.locator(".notice")).toContainText("Could not be updated: Old Guard (the Aurora files on this computer do not hold its");
-  await expect(page.locator(".char-card", { hasText: "Old Guard" })).toHaveCount(1);
-  await expect(home).toContainText("Needs updating");
-  await expect(page.getByRole("button", { name: /Recently deleted/ })).toHaveCount(0);
+  await expect(page.locator(".notice")).toContainText("Updated 1 character to 5e.tools: Old Guard", { timeout: 60_000 });
+  const updated = page.locator(".char-card", { hasText: "Old Guard" });
+  await expect(updated).toHaveCount(1);
+  await expect(updated).toContainText("Level 3 · Human · Fighter 3");
+  await expect(updated).not.toContainText("Needs updating");
+  await expect(page.getByRole("button", { name: /Recently deleted \(1\)/ })).toBeVisible();
   expect(seen.errors).toEqual([]);
 });
 

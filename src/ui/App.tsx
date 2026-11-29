@@ -277,7 +277,20 @@ export function App() {
       live = false;
     };
   }, [id, cutOff]);
-  const onAurora = onAuroraFiles || (cutOff && hasKept);
+  // Failing both, it may still be known by name (the names of Aurora's elements ship with the app): enough to rebuild it.
+  const [hasNames, setHasNames] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setHasNames(false);
+    if (cutOff && !onAuroraFiles)
+      void import("./readingContent")
+        .then((m) => m.namesFor([{ id, data: character }], content.reg))
+        .then((reg) => live && setHasNames(!!reg));
+    return () => {
+      live = false;
+    };
+  }, [id, cutOff, onAuroraFiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onAurora = onAuroraFiles || (cutOff && (hasKept || hasNames));
   // Every character keeps the content it stands on, a moment after each change, while that content is loaded: so it
   // can be read and moved whatever is removed later (Chris 2026-11-29: no character is ever unrecoverable).
   useEffect(() => {
@@ -658,7 +671,11 @@ export function App() {
                 <b>
                   {character.name || "This character"} was built on {onAuroraFiles ? "Aurora content," : "content that is not loaded now,"}
                 </b>{" "}
-                {onAuroraFiles ? "which this version of Soul Forge no longer reads. " : "but what it stands on was kept with it. "}
+                {onAuroraFiles
+                  ? "which this version of Soul Forge no longer reads. "
+                  : hasKept
+                    ? "but what it stands on was kept with it. "
+                    : "and nothing of that content is on this computer. Soul Forge still knows what each of its parts is called, and can rebuild it from that. "}
                 Nothing is lost. Moving it rebuilds it on {onAuroraFiles ? "5e.tools' content" : "the content that is loaded"} and shows you
                 first what would change.
               </p>

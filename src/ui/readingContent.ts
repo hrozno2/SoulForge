@@ -5,6 +5,7 @@
  * on its card, for its read-only sheet, and for the move to 5e.tools. Nothing built here is ever edited on.
  */
 import type { Character } from "../aurora/character";
+import { isElementNames, namedStandIns, registryWithNames, type ElementNames } from "../aurora/elementNames";
 import { lacking, registryWithKept, type KeptContent } from "../aurora/keptContent";
 import type { ARegistry } from "../aurora/registry";
 
@@ -70,6 +71,37 @@ export async function readingFor(chars: readonly { id: string; data: Character }
     if (k) kept.push(k);
   }
   return kept.length ? registryWithKept(base, kept) : files;
+}
+
+let names: Promise<ElementNames | undefined> | undefined;
+/** The names of Aurora's elements by id, which ship with the app (src/aurora/elementNames.ts). */
+function elementNames(): Promise<ElementNames | undefined> {
+  names ??= fetch(`${import.meta.env.BASE_URL}element-names.json`)
+    .then((r) => (r.ok ? (r.json() as Promise<unknown>) : undefined))
+    .then((v) => (isElementNames(v) ? v : undefined))
+    .catch(() => {
+      names = undefined;
+      return undefined;
+    });
+  return names;
+}
+
+/**
+ * The last way: content on which the characters are known by name only (nothing of theirs on the computer, nothing
+ * kept with them). Good for one thing, rebuilding them on the loaded content (the move, `namesOnly`): never for
+ * showing numbers, which names do not give. Undefined when the names cover none of them.
+ */
+export async function namesFor(chars: readonly { id: string; data: Character }[], loaded: ARegistry): Promise<ARegistry | undefined> {
+  const index = await elementNames();
+  if (!index) return undefined;
+  const standIns = namedStandIns(
+    index,
+    chars.map((c) => c.data),
+    loaded,
+  );
+  if (!standIns.length) return undefined;
+  const reg = registryWithNames(loaded, standIns);
+  return chars.some((c) => !lacking(c.data, reg).length) ? reg : undefined;
 }
 
 /** After the sources change (Content tab), what was read is read again when next needed. */

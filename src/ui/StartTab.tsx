@@ -19,7 +19,7 @@ import { askConfirm } from "./Confirm";
 import type { ARegistry } from "../aurora/registry";
 import { cardFacts, keptCardFacts, missingContent } from "../aurora/cardFacts";
 import { standsOnUnreadAurora } from "../aurora/auroraLeft";
-import { auroraOnDisk, fiveToolsRegistry, readingFor } from "./readingContent";
+import { auroraOnDisk, fiveToolsRegistry, namesFor, readingFor } from "./readingContent";
 import { isKeptContent, keptContentOf, lacking } from "../aurora/keptContent";
 import { resolve } from "../aurora/engine";
 import { moveAll, moveAllMessage, notYetMoved, updatedRecord } from "./moveAll";
@@ -119,6 +119,8 @@ export function StartTab({
   // still on this computer they are read once, in the background, so these cards keep their numbers.
   const [onDisk, setOnDisk] = useState(false);
   const [readReg, setReadReg] = useState<ARegistry>();
+  // Content on which the unreadable ones are known by name only: enough to rebuild them, not to show their numbers.
+  const [nameReg, setNameReg] = useState<ARegistry>();
   const [moving, setMoving] = useState("");
   const anyMissing = !!reg && contentReady && list.some((r) => missingContent(r.data, reg).length > 0);
   useEffect(() => {
@@ -132,7 +134,18 @@ export function StartTab({
     if (!dark.length || !reg) return;
     let live = true;
     // After the cards are drawn: reading every file takes a moment.
-    const t = setTimeout(() => void readingFor(dark, reg).then((r) => live && setReadReg(r)), 300);
+    const t = setTimeout(
+      () =>
+        void readingFor(dark, reg).then(async (r) => {
+          if (!live) return;
+          setReadReg(r);
+          // Those that cannot be read at all are at least known by name, where the names that ship cover them.
+          const unread = dark.filter((c) => lacking(c.data, r ?? reg).length > 0);
+          const byName = unread.length ? await namesFor(unread, reg) : undefined;
+          if (live) setNameReg(byName);
+        }),
+      300,
+    );
     return () => {
       live = false;
       clearTimeout(t);
@@ -140,8 +153,14 @@ export function StartTab({
   }, [darkKey, reg]); // eslint-disable-line react-hooks/exhaustive-deps
   // They need updating to the content that is loaded: those that can be read, and those on Aurora's files.
   const outdated = useMemo(
-    () => dark.filter((r) => (readReg && !lacking(r.data, readReg).length) || (onDisk && standsOnUnreadAurora(r.data, reg!, true))),
-    [dark, reg, readReg, onDisk],
+    () =>
+      dark.filter(
+        (r) =>
+          (readReg && !lacking(r.data, readReg).length) ||
+          (nameReg && !lacking(r.data, nameReg).length) ||
+          (onDisk && standsOnUnreadAurora(r.data, reg!, true)),
+      ),
+    [dark, reg, readReg, nameReg, onDisk],
   );
 
   // A character saved before the card's facts and its content were kept gets them now, once, in the background: so
@@ -191,7 +210,11 @@ export function StartTab({
     setMoving("Reading the content the characters were built on...");
     try {
       const both = await readingFor(outdated, reg);
-      if (!both) throw new Error("the content the characters were built on is not on this computer any more");
+      // Those that cannot be read are known by name at least, where the names that ship cover them. Read here and now:
+      // what Home has in hand may not be in yet (it is read a moment after the cards are drawn).
+      const unread = outdated.filter((c) => lacking(c.data, both ?? reg).length > 0);
+      const byName = unread.length ? await namesFor(unread, reg) : undefined;
+      if (!both && !byName) throw new Error("the content the characters were built on is not on this computer any more");
       // What the updated characters are built on: 5e.tools' content without Aurora's. With no 5e.tools files added,
       // that is what the app has loaded (the free rules it comes with): these characters are only listed where the
       // loaded content holds nothing of Aurora's.
@@ -206,10 +229,14 @@ export function StartTab({
       const res = await moveAll(outdated, list, {
         onStep: setMoving,
         move: (ch) => {
-          // Not readable on the files here: updating would rebuild it from nothing, so it is left as it is.
-          const gone = missingContent(ch, both);
-          if (gone.length) throw new Error(`the Aurora files on this computer do not hold ${gone.join(" or ")}`);
-          const r = moveAndCompare(ch, both, five, rulesRef() ?? []);
+          // Read on the content it was built on (files here, or kept with it); failing that, known by name only and
+          // rebuilt from its names; failing that too, left as it is: updating would rebuild it from nothing.
+          const whole = both && !missingContent(ch, both).length;
+          const gone = whole ? [] : missingContent(ch, byName ?? both ?? reg);
+          if (gone.length) throw new Error(`nothing on this computer knows ${gone.join(" or ")}`);
+          const r = whole
+            ? moveAndCompare(ch, both, five, rulesRef() ?? [])
+            : moveAndCompare(ch, byName!, five, rulesRef() ?? [], { namesOnly: true });
           // Nothing loaded is a version of its class, species or background: updating would leave it as unreadable as
           // it is. Its kept content can be put back instead (the notice on the opened character).
           const noVersion = missingContent(r.migration.ch, five);

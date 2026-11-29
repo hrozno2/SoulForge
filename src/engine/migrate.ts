@@ -10,7 +10,8 @@
 import type { Character, MoveDecision } from "../aurora/character";
 import { autoFill } from "../aurora/autofill";
 import { noPlaceKeys, repeatedPicks } from "../aurora/rulesCheck";
-import { resolve } from "../aurora/engine";
+import { resolve, type SelectSlot } from "../aurora/engine";
+import { ABILITY_IDS } from "../aurora/character";
 import { buildSheet, stripHtml } from "../aurora/sheet";
 import { itemWeight } from "../aurora/engine";
 import type { ARegistry } from "../aurora/registry";
@@ -163,8 +164,19 @@ const DRAGON_DAMAGE: Record<string, string> = {
   white: "cold",
 };
 
+/**
+ * How the old side is read. `namesOnly`: `from` knows the old elements by name, type and book only, not by their rules
+ * (a character cut off from its content with nothing kept: src/ui/readingContent.ts `namesFor`). Its choices cannot be
+ * worked out then, so each stored pick stands for itself: under the element that held it, as the kind of thing it is.
+ */
+export interface MoveOptions {
+  namesOnly?: boolean;
+}
+
+const ABILITY_IN_ID = /(STRENGTH|DEXTERITY|CONSTITUTION|INTELLIGENCE|WISDOM|CHARISMA)(?:_PLUS_(\d))?/;
+
 /** `ch` built on `from` (both providers) moved onto `to` (5e.tools without Aurora). */
-export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry): Migration {
+export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry, opts: MoveOptions = {}): Migration {
   const twin = fiveToolsTwins(from);
   const noTwin = new Map<string, { id: string; name: string; type: string }>();
   const customItems: string[] = [];
@@ -187,7 +199,45 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
   // The old picks, each with the twin of the element whose choice held it. Ability increases are not carried as
   // picks: the two providers build them differently, so they are filled below to give the old scores.
   const old = resolve(ch, from);
-  const target = buildSheet(old).abilities.map((a) => a.score);
+  // The old choices: as worked out on the old content, or (names only) one stand-in per stored pick list.
+  const oldSlots: SelectSlot[] = !opts.namesOnly
+    ? old.slots
+    : Object.entries(ch.selections).flatMap(([key, chosen]): SelectSlot[] => {
+        const owner = from.get(key.split("#")[0]);
+        const ids = (chosen ?? []).filter((id) => typeof id === "string" && from.get(id));
+        if (!owner || !ids.length) return [];
+        const type = from.get(ids[0])!.type;
+        return [
+          {
+            key,
+            owner,
+            rule: { kind: "select", type, name: type, supports: "", number: ids.length },
+            ownerLevel: 1,
+            root: owner.id,
+            chosen: ids,
+            defaulted: false,
+            options: [],
+            blocked: new Set<string>(),
+            filter: "",
+            at: 0,
+          },
+        ];
+      });
+  // The old scores. Names only: the base scores and each increase picked, read off the pick's id ("..._WISDOM_PLUS_2");
+  // what a species gave by itself is not known, and the move's notes say so.
+  const target = opts.namesOnly
+    ? ABILITY_IDS.map(
+        (a) =>
+          ch.abilityBase[a] +
+          oldSlots
+            .flatMap((x) => x.chosen)
+            .filter((id) => from.get(id)?.type === "Ability Score Improvement")
+            .reduce((t, id) => {
+              const m = ABILITY_IN_ID.exec(id);
+              return m && m[1].toLowerCase() === a ? t + (Number(m[2]) || 1) : t;
+            }, 0),
+      )
+    : buildSheet(old).abilities.map((a) => a.score);
   type Pick = {
     id: string;
     name: string;
@@ -209,7 +259,7 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
     type === "Ability Score Improvement" ||
     /^ability score (improvement|increase)/i.test(name) ||
     (ABILITY.test(name) && /\+\d|increase|improvement/i.test(name));
-  for (const s of old.slots) {
+  for (const s of oldSlots) {
     if (s.rule.type === "List") {
       if (s.chosen.length) lists.push({ owner: map(s.owner.id, false)!, name: s.rule.name, values: s.chosen });
       continue;
@@ -333,7 +383,7 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
   const ownRepeats: string[] = [];
   {
     const r = resolve(next, to);
-    for (const s of old.slots) {
+    for (const s of oldSlots) {
       if (s.rule.type !== "Archetype") continue;
       for (const id of s.chosen) {
         const t = map(id, false);
@@ -1021,7 +1071,7 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
   const openFor = new Map<string, string[]>();
   // A pick made twice is not a place left open: the player chose, wrongly, and the fill takes the place ("Chosen for
   // you"); left open, a Sorcerer's Mind Sliver twice came out one cantrip short of the class table.
-  for (const x of old.slots)
+  for (const x of oldSlots)
     if (!x.rule.optional && x.rule.type !== "List" && x.chosen.length < x.rule.number)
       leftOpen.set(kindOf(x), (leftOpen.get(kindOf(x)) ?? 0) + x.rule.number - x.chosen.length);
   // A pick with no 5e.tools version (a tool from Unearthed Arcana, an instrument only Aurora lists) leaves its place
@@ -1048,7 +1098,7 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
   // And by concept: Aurora's two "Skill Expertise (Survival)" picks (a Proficiency and a Class Feature) are 5e.tools'
   // "Survival (expertise)" twice (a College of Whispers bard's Skill Expert repeat was dropped, its place left empty).
   const oldPickConcepts = new Map<string, number>();
-  for (const s of old.slots)
+  for (const s of oldSlots)
     for (const id of s.chosen) {
       const n = from.get(id)?.name ?? id;
       const keys = new Set([nameKey(n), ...[...n.matchAll(/\(([^)]+)\)/g)].map((m) => nameKey(m[1]))]);
@@ -1062,8 +1112,8 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
   // And by concept: Aurora's "Skill Expertise (Survival)" is 5e.tools' "Survival (expertise)" (a College of Whispers
   // bard's Skill Expert repeat was dropped and its place left empty, 2026-11-18).
   const oldRepeatConcepts = new Set<string>();
-  for (const s of old.slots)
-    for (const msg of repeatedPicks(old, s)) {
+  for (const s of oldSlots)
+    for (const msg of opts.namesOnly ? [] : repeatedPicks(old, s)) {
       const m = /^[^:]*: (.+?) \(already /.exec(msg);
       if (!m) continue;
       oldRepeats.add(nameKey(m[1]));

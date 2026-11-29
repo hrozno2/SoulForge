@@ -71,21 +71,29 @@ export function MoveDialog({
         if (!live) return;
         // The original is read on the content it was built on: as loaded (the test app), else on the files still on
         // this computer (Aurora's), else on the content kept with the character at its last save.
+        const { missingContent } = await import("../aurora/cardFacts");
         let both = reg;
+        // Known by name only (nothing of its content here, nothing kept with it): rebuilt from its names.
+        let namesOnly = false;
         if (cutOff) {
           setState({ kind: "working", step: "Reading the content the character was built on..." });
           const read = await readingFor([{ id, data: ch }], reg);
           if (!live) return;
-          if (!read) throw new Error("the content this character was built on is not on this computer, and none was kept with it.");
-          both = read;
+          if (read && !missingContent(ch, read).length) both = read;
+          else {
+            const { namesFor } = await import("./readingContent");
+            const byName = await namesFor([{ id, data: ch }], reg);
+            if (!live) return;
+            const unknown = missingContent(ch, byName ?? read ?? reg);
+            if (!byName || unknown.length)
+              throw new Error(`nothing on this computer knows ${unknown.join(" or ")}, and nothing was kept with the character.`);
+            both = byName;
+            namesOnly = true;
+          }
         }
         setState({ kind: "working", step: "Working out the move..." });
         await new Promise((ok) => setTimeout(ok, 0));
-        // Not readable on the files here: the move would rebuild it from nothing.
-        const { missingContent } = await import("../aurora/cardFacts");
-        const lacking = missingContent(ch, both);
-        if (lacking.length) throw new Error(`what can be read on this computer does not hold ${lacking.join(" or ")}.`);
-        const res = moveAndCompare(ch, both, five, rulesRef() ?? []);
+        const res = moveAndCompare(ch, both, five, rulesRef() ?? [], { namesOnly });
         const noVersion = missingContent(res.migration.ch, five);
         if (noVersion.length)
           throw new Error(

@@ -1,5 +1,31 @@
 # Where we left off
 
+## 2026-11-29: after v0.29.0, not released yet (Chris decides on 0.29.1)
+
+On main, pushed, gates green, Aurora-free check clean (6 in a row, seed 642558791):
+- eb026b2: every saved character shows as soon as the library is read (cards no longer wait for the content;
+  `setCardFacts` backfills old saves).
+- 980d6fc: no character is ever unrecoverable. `src/aurora/keptContent.ts` (the elements a character uses, kept in the
+  `meta` store under `kept:<id>`; `keptStore` in storage.ts), `readingFor` in src/ui/readingContent.ts (files on the
+  computer, else kept content), "Put its content back" (source format "kept"), exports and backups carry it, an
+  update that would leave the character unreadable is refused. The single update keeps the library's order.
+- 24e2347: the rules check adds up ability scores and modifiers itself (R13 closed; weapon damage was checked already).
+
+Chris's decisions 2026-11-29 (also in memory): never an unrecoverable character (critical); homebrew is left to users
+(feature builder, importer), not supported officially; no code signing; importer files come later from him.
+
+Open:
+- Chris: is "Put its content back" fine for Aurora-built characters too (it loads that character's slice of Aurora-
+  derived content in the release), or only for other content?
+- Not built: recovery for a character cut off before 0.29.1 with its files gone and nothing kept. Would need a shipped
+  index of Aurora ids and names (the atlas has them: ~/.soulforge-test/atlas/atlas.json, 22,000 elements) and
+  pseudo-choices rebuilt from the selection keys (`OWNERID#hash`); ability increases could not be restored.
+- The migrate tier's own gate drifts with the runs folder (unavailable 37 > 31).
+- Play-testing by Claude in Chris's place: not started.
+- Dependabot: three PRs wait (happy-dom 21; npm 19 and cargo 6 fail CI). Chris asked what they are; explained. Offer
+  stands to look at the two failures after the usage reset (2026-12-01 01:00).
+- Worktree ../charforge-work (branch recover, merged): remove when nothing more is to be built in it.
+
 ## 2026-11-28, night: v0.29.0 released
 
 Published as Latest (23 assets), CI green on 37e0056. The Linux ARM job failed once on an asset upload ("Not Found" on

@@ -126,21 +126,21 @@
  },
  "inventory": [
   {
-   "uid": "qjdvu00k9hax",
+   "uid": "0e5airkpz3kl",
    "id": "ID_5ET_ITEM_XPHB_LEATHER_ARMOR",
    "qty": 1,
    "equipped": true,
    "attuned": false
   },
   {
-   "uid": "5v2tbghh9hax",
+   "uid": "h93eevvtz3kl",
    "id": "ID_5ET_ITEM_XPHB_DAGGER",
    "qty": 4,
    "equipped": true,
    "attuned": false
   },
   {
-   "uid": "z1hsugf39hax",
+   "uid": "j9026wsez3kl",
    "id": "",
    "qty": 1,
    "equipped": false,
@@ -151,35 +151,35 @@
    "pending": "instrument"
   },
   {
-   "uid": "4f01a13a9hax",
+   "uid": "e017az1bz3kl",
    "id": "ID_5ET_ITEM_XPHB_ENTERTAINER_S_PACK",
    "qty": 1,
    "equipped": false,
    "attuned": false
   },
   {
-   "uid": "q4ksyjnd9hb4",
+   "uid": "bit0njhhz3kr",
    "id": "ID_5ET_ITEM_XPHB_THIEVES_TOOLS",
    "qty": 1,
    "equipped": false,
    "attuned": false
   },
   {
-   "uid": "ncv53ugc9hb4",
+   "uid": "6ey2bxbez3kr",
    "id": "ID_5ET_ITEM_XPHB_CROWBAR",
    "qty": 1,
    "equipped": false,
    "attuned": false
   },
   {
-   "uid": "cxp7m94t9hb4",
+   "uid": "4ayk5nmhz3kr",
    "id": "ID_5ET_ITEM_XPHB_POUCH",
    "qty": 2,
    "equipped": false,
    "attuned": false
   },
   {
-   "uid": "8fdbxumw9hb4",
+   "uid": "9gwnlkdfz3kr",
    "id": "ID_5ET_ITEM_XPHB_TRAVELER_S_CLOTHES",
    "qty": 1,
    "equipped": false,
@@ -4987,6 +4987,7 @@
     "spells": [
      {
       "name": "True Strike",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": false,
       "always": false,
@@ -4994,6 +4995,7 @@
      },
      {
       "name": "Mending",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": false,
       "always": false,
@@ -5001,6 +5003,7 @@
      },
      {
       "name": "Message",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": false,
       "always": false,
@@ -5008,6 +5011,7 @@
      },
      {
       "name": "Spike Growth",
+      "book": "SRD 5.2.1 (2024)",
       "level": 2,
       "prepared": false,
       "always": false,
@@ -5015,6 +5019,7 @@
      },
      {
       "name": "Blur",
+      "book": "SRD 5.2.1 (2024)",
       "level": 2,
       "prepared": false,
       "always": false,
@@ -5022,6 +5027,7 @@
      },
      {
       "name": "Thunderwave",
+      "book": "SRD 5.2.1 (2024)",
       "level": 1,
       "prepared": true,
       "always": false,
@@ -5029,6 +5035,7 @@
      },
      {
       "name": "Aid",
+      "book": "SRD 5.2.1 (2024)",
       "level": 2,
       "prepared": true,
       "always": false,
@@ -5036,6 +5043,7 @@
      },
      {
       "name": "Slow",
+      "book": "SRD 5.2.1 (2024)",
       "level": 3,
       "prepared": true,
       "always": false,
@@ -5043,6 +5051,7 @@
      },
      {
       "name": "Speak with Dead",
+      "book": "SRD 5.2.1 (2024)",
       "level": 3,
       "prepared": true,
       "always": false,
@@ -5050,6 +5059,7 @@
      },
      {
       "name": "Enlarge/Reduce",
+      "book": "SRD 5.2.1 (2024)",
       "level": 2,
       "prepared": true,
       "always": false,
@@ -5057,6 +5067,7 @@
      },
      {
       "name": "Telepathic Bond",
+      "book": "SRD 5.2.1 (2024)",
       "level": 5,
       "prepared": true,
       "always": false,
@@ -5064,6 +5075,7 @@
      },
      {
       "name": "Locate Creature",
+      "book": "SRD 5.2.1 (2024)",
       "level": 4,
       "prepared": true,
       "always": false,
@@ -5071,6 +5083,7 @@
      },
      {
       "name": "Modify Memory",
+      "book": "SRD 5.2.1 (2024)",
       "level": 5,
       "prepared": true,
       "always": false,
@@ -5078,6 +5091,7 @@
      },
      {
       "name": "Major Image",
+      "book": "SRD 5.2.1 (2024)",
       "level": 3,
       "prepared": true,
       "always": false,
@@ -5085,6 +5099,7 @@
      },
      {
       "name": "Speak with Animals",
+      "book": "SRD 5.2.1 (2024)",
       "level": 1,
       "prepared": true,
       "always": false,
@@ -5092,6 +5107,7 @@
      },
      {
       "name": "Phantasmal Force",
+      "book": "SRD 5.2.1 (2024)",
       "level": 2,
       "prepared": true,
       "always": false,
@@ -5099,6 +5115,7 @@
      },
      {
       "name": "Color Spray",
+      "book": "SRD 5.2.1 (2024)",
       "level": 1,
       "prepared": true,
       "always": false,
@@ -5106,6 +5123,7 @@
      },
      {
       "name": "Hideous Laughter",
+      "book": "SRD 5.2.1 (2024)",
       "level": 1,
       "prepared": true,
       "always": false,
@@ -5113,6 +5131,7 @@
      },
      {
       "name": "Sending",
+      "book": "SRD 5.2.1 (2024)",
       "level": 3,
       "prepared": true,
       "always": false,
@@ -5129,6 +5148,7 @@
     "spells": [
      {
       "name": "Thaumaturgy",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": true,
       "always": true,
@@ -5136,6 +5156,7 @@
      },
      {
       "name": "Poison Spray",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": true,
       "always": true,
@@ -5143,6 +5164,7 @@
      },
      {
       "name": "Ray of Sickness",
+      "book": "SRD 5.2.1 (2024)",
       "level": 1,
       "prepared": true,
       "always": true,
@@ -5150,6 +5172,7 @@
      },
      {
       "name": "Hold Person",
+      "book": "SRD 5.2.1 (2024)",
       "level": 2,
       "prepared": true,
       "always": true,
@@ -5157,6 +5180,7 @@
      },
      {
       "name": "Thaumaturgy",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": true,
       "always": true,
@@ -5164,6 +5188,7 @@
      },
      {
       "name": "Poison Spray",
+      "book": "SRD 5.2.1 (2024)",
       "level": 0,
       "prepared": true,
       "always": true,
@@ -5273,6 +5298,7 @@
   "gear": [
    {
     "name": "Leather Armor",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 1,
     "equipped": true,
     "attuned": false,
@@ -5280,6 +5306,7 @@
    },
    {
     "name": "Dagger",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 4,
     "equipped": true,
     "attuned": false,
@@ -5287,6 +5314,7 @@
    },
    {
     "name": "Musical instrument",
+    "book": "",
     "quantity": 1,
     "equipped": false,
     "attuned": false,
@@ -5294,6 +5322,7 @@
    },
    {
     "name": "Entertainer's Pack",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 1,
     "equipped": false,
     "attuned": false,
@@ -5301,6 +5330,7 @@
    },
    {
     "name": "Thieves' Tools",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 1,
     "equipped": false,
     "attuned": false,
@@ -5308,6 +5338,7 @@
    },
    {
     "name": "Crowbar",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 1,
     "equipped": false,
     "attuned": false,
@@ -5315,6 +5346,7 @@
    },
    {
     "name": "Pouch",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 2,
     "equipped": false,
     "attuned": false,
@@ -5322,12 +5354,25 @@
    },
    {
     "name": "Traveler's Clothes",
+    "book": "SRD 5.2.1 (2024)",
     "quantity": 1,
     "equipped": false,
     "attuned": false,
     "text": "Traveler's Clothes are resilient garments designed for travel in various environments."
    }
   ],
-  "notes": ""
+  "notes": "",
+  "hitPointMethod": "average",
+  "hitPointRolls": {},
+  "coins": {
+   "cp": 0,
+   "sp": 0,
+   "ep": 0,
+   "gp": 35,
+   "pp": 0
+  },
+  "optionsOn": [],
+  "addedByHand": [],
+  "ownBonuses": []
  }
 }

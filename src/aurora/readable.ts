@@ -46,11 +46,19 @@ export interface ReadableCharacter {
     saveDC: number;
     attackBonus: number;
     slots: Record<string, number>;
-    spells: { name: string; level: number; prepared: boolean; always: boolean; text: string }[];
+    spells: { name: string; book: string; level: number; prepared: boolean; always: boolean; text: string }[];
   }[];
   features: { name: string; kind: string; source: string; text: string }[];
-  gear: { name: string; quantity: number; equipped: boolean; attuned: boolean; text: string }[];
+  gear: { name: string; book: string; quantity: number; equipped: boolean; attuned: boolean; text: string }[];
   notes: string;
+  /** Hit points: "average" or "roll", and the roll made at each level from 2 up. */
+  hitPointMethod: string;
+  hitPointRolls: Record<string, number>;
+  coins: Record<string, number>;
+  /** Optional rules the player switched on, and what was added by hand outside the rules, each by name. */
+  optionsOn: { name: string; book: string }[];
+  addedByHand: { name: string; kind: string; book: string }[];
+  ownBonuses: { stat: string; value: number; note?: string }[];
 }
 
 const isText = (v: unknown): v is string => typeof v === "string";
@@ -126,6 +134,7 @@ export function readableCharacter(r: Resolved): ReadableCharacter {
         const el = reg.get(p.id);
         return {
           name: el?.name ?? p.id,
+          book: el?.source ?? "",
           level: Number(el?.setters.level?.value ?? 0) || 0,
           prepared: p.prepared,
           always: p.granted,
@@ -138,6 +147,7 @@ export function readableCharacter(r: Resolved): ReadableCharacter {
       const el = i.id ? reg.get(i.id) : undefined;
       return {
         name: i.label || i.custom?.name || el?.name || "Item",
+        book: el?.source ?? "",
         quantity: i.qty,
         equipped: i.equipped,
         attuned: i.attuned,
@@ -145,5 +155,11 @@ export function readableCharacter(r: Resolved): ReadableCharacter {
       };
     }),
     notes: ch.notes ?? "",
+    hitPointMethod: ch.hpMode,
+    hitPointRolls: { ...ch.hpRolls },
+    coins: { ...(ch.coins as unknown as Record<string, number>) },
+    optionsOn: ch.options.map((id) => ({ name: reg.get(id)?.name ?? id, book: reg.get(id)?.source ?? "" })),
+    addedByHand: ch.extras.map((id) => ({ name: reg.get(id)?.name ?? id, kind: reg.get(id)?.type ?? "", book: reg.get(id)?.source ?? "" })),
+    ownBonuses: ch.customStats.map((c) => ({ stat: c.stat, value: c.value, ...(c.note ? { note: c.note } : {}) })),
   };
 }

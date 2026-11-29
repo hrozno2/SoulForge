@@ -75,8 +75,14 @@ describe("every character file a release ever wrote still opens", () => {
 });
 
 describe("a character can be built again from its plain words alone", () => {
-  const rng = seeded(31);
-  const made = [1, 4, 9, 17].map((level) => normalizeCharacter(JSON.parse(JSON.stringify(randomCharacter(reg, level, FILTERS, rng)))));
+  // Many, on several seeds: which characters a seed gives differs between Node versions (CI's found a Dagger that came
+  // back as the other edition's, 2026-11-29), so no one sample is leaned on.
+  const made = [31, 77, 1234, 9001].flatMap((seed) => {
+    const rng = seeded(seed);
+    return [1, 3, 5, 9, 13, 17, 20].map((level) =>
+      normalizeCharacter(JSON.parse(JSON.stringify(randomCharacter(reg, level, FILTERS, rng)))),
+    );
+  });
   it("on the same content: what it is, what it chose and its numbers come back", () => {
     for (const ch of made) {
       const r = resolve(ch, reg);

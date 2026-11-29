@@ -111,7 +111,11 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
   const gear: InvItem[] = [];
   for (const g of Array.isArray(plain.gear) ? plain.gear : []) {
     if (!g || typeof g.name !== "string") continue;
-    const el = reg.all().find((e) => /^(item|armor|weapon|magic item|ammunition|tool)/i.test(e.type) && key(e.name) === key(g.name));
+    // The item of that name: from the named book where it is loaded (both editions of the free rules have a Dagger),
+    // else the newest.
+    const named = reg.all().filter((e) => /^(item|armor|weapon|magic item|ammunition|tool)/i.test(e.type) && key(e.name) === key(g.name));
+    const el =
+      named.find((e) => typeof g.book === "string" && e.source === g.book) ?? [...named].sort((a, b) => release(b) - release(a))[0];
     gear.push({
       uid: uid(),
       id: el?.id ?? "",
@@ -122,5 +126,49 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
     });
   }
   ch = { ...ch, inventory: gear };
+
+  // Prepared spells, by the spellcasting they are prepared with; a spell that is always prepared comes by itself.
+  const prepared: Record<string, string[]> = {};
+  for (const c of Array.isArray(plain.spellcasting) ? plain.spellcasting : []) {
+    if (!c || typeof c.name !== "string" || !Array.isArray(c.spells)) continue;
+    const ids: string[] = [];
+    for (const sp of c.spells) {
+      if (!sp || !sp.prepared || sp.always) continue;
+      const el = find("Spell", sp.name, sp.book);
+      if (el) ids.push(el.id);
+      else notPlaced.push(`spell: ${String(sp.name)}`);
+    }
+    if (ids.length) prepared[c.name] = ids;
+  }
+  // What was switched on or added by hand.
+  const byName = (list: unknown, type: (x: { kind?: unknown }) => string | undefined, what: string): string[] =>
+    (Array.isArray(list) ? list : []).flatMap((x: { name?: unknown; kind?: unknown; book?: unknown }) => {
+      const t = type(x);
+      const el = t ? find(t, x?.name, x?.book) : undefined;
+      if (!el && typeof x?.name === "string") notPlaced.push(`${what}: ${x.name}`);
+      return el ? [el.id] : [];
+    });
+  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
+  ch = {
+    ...ch,
+    prepared,
+    options: byName(plain.optionsOn, () => "Option", "option"),
+    extras: byName(plain.addedByHand, (x) => (typeof x.kind === "string" ? x.kind : undefined), "added by hand"),
+    hpMode: plain.hitPointMethod === "roll" ? "roll" : ch.hpMode,
+    hpRolls: Object.fromEntries(
+      Object.entries(plain.hitPointRolls ?? {}).flatMap(([k, v]) => (num(v) === undefined ? [] : [[k, num(v)!]])),
+    ),
+    customStats: (Array.isArray(plain.ownBonuses) ? plain.ownBonuses : []).flatMap((b) =>
+      b && typeof b.stat === "string" && num(b.value) !== undefined
+        ? [{ id: uid(), stat: b.stat, value: num(b.value)!, ...(b.note ? { note: String(b.note) } : {}) }]
+        : [],
+    ),
+    coins: {
+      ...ch.coins,
+      ...Object.fromEntries(
+        Object.entries(plain.coins ?? {}).flatMap(([k, v]) => (k in ch.coins && num(v) !== undefined ? [[k, num(v)!]] : [])),
+      ),
+    },
+  };
   return { character: ch, notPlaced: [...new Set(notPlaced)] };
 }

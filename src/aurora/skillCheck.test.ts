@@ -78,6 +78,15 @@ describe("the rules check judges skill and save bonuses itself", () => {
     expect(sheet.abilities.find((a) => a.id === "wisdom")!.save).toBe(-1);
   });
 
+  // The audit's R13, the last of it (2026-11-29): the scores were taken from the sheet, only their limits were judged.
+  it("an ability score or a modifier that does not add up is named, and a sound sheet has neither finding", () => {
+    expect(rules(sheet).filter((x) => /does not add up|does not follow/.test(x))).toEqual([]);
+    const off = sheet.abilities.map((a) => (a.id === "strength" ? { ...a, score: a.score + 1 } : a));
+    expect(rules({ ...sheet, abilities: off })).toContain("Ability score does not add up");
+    const mod = sheet.abilities.map((a) => (a.id === "wisdom" ? { ...a, mod: a.mod + 1 } : a));
+    expect(rules({ ...sheet, abilities: mod })).toContain("Ability modifier does not follow its score");
+  });
+
   it("a skill or a save that is off by one is named", () => {
     const skills = sheet.skills.map((k) => (k.name === "athletics" ? { ...k, bonus: k.bonus + 1 } : k));
     expect(rules({ ...sheet, skills })).toContain("Skill bonus");

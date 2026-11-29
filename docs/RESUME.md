@@ -18,7 +18,7 @@ Open:
 - Chris tries "Update all" on his own library in the released app (only tested on the 15 fixture characters and in e2e).
 - The single "Update this character" puts the character on top of the list (an edit); Update all keeps the order.
 - Three Dependabot PRs wait for Chris: happy-dom 21, npm minor-and-patch (19, CI fails), cargo minor-and-patch (6, CI fails).
-- Rules check gaps: weapon damage not checked; ability scores recomputed. The migrate tier's own gate drifts with the
+- Rules check gaps: closed 2026-11-29 (weapon damage was checked already; ability scores are now added up by the check). The migrate tier's own gate drifts with the
   runs folder (unavailable 37 > 31).
 - Usage: weekly Fable was 73% before the guide build; reset 2026-12-01 01:00.
 

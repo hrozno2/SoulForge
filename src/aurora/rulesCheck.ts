@@ -840,6 +840,26 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       add("Ability score above its maximum", `${a.id} ${a.score} (maximum ${max}${set ? `, set to ${set}` : ""})`);
   }
   for (const a of sh.abilities) if (a.score < 1) add("Ability score below 1", `${a.id} ${a.score}`);
+  // The scores themselves, added up here (the audit's R13: they were taken from the sheet, only their limits were
+  // judged): the base score, each named increase once, no higher than the maximum worked out above unless the base
+  // already is, and a score a feature or an item sets (a Belt of Giant Strength) when that is higher. The modifier is
+  // half of what the score is above 10, rounded down, plus what names the modifier itself.
+  for (const a of sh.abilities) {
+    const parts = r.stats.parts(a.id);
+    const max = Math.max(
+      20 + Math.max(0, ...r.stats.parts(`${a.id}:max`).map((p) => p.value), ...r.stats.parts(`${a.id}:max:extra`).map((p) => p.value)),
+      ch.abilityBase[a.id],
+    );
+    const set = r.stats.parts(`${a.id}:score:set`).reduce((t, p) => Math.max(t, p.value), 0);
+    const want = Math.max(Math.min(ch.abilityBase[a.id] + parts.reduce((t, p) => t + p.value, 0), max), set);
+    if (a.score !== want)
+      add(
+        "Ability score does not add up",
+        `${a.id} ${a.score}, the rules give ${want} (base ${ch.abilityBase[a.id]}${parts.map((p) => `, ${p.from} ${p.value >= 0 ? "+" : ""}${p.value}`).join("")}${set ? `, set to ${set}` : ""})`,
+      );
+    const wantMod = Math.floor((a.score - 10) / 2) + r.stats.parts(`${a.id}:modifier`).reduce((t, p) => t + p.value, 0);
+    if (a.mod !== wantMod) add("Ability modifier does not follow its score", `${a.id} ${a.score}: ${a.mod}, the rules give ${wantMod}`);
+  }
 
   // Skill and saving throw bonuses, judged here from what the character has, not from the sheet's own sums (the
   // audit's R13: neither was checked at all). A skill is its ability's modifier, plus the proficiency bonus when the

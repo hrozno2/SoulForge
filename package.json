@@ -47,7 +47,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@xmldom/xmldom": "^0.9.12",
     "fake-indexeddb": "^6.2.8",
-    "happy-dom": "^20.14.6",
+    "happy-dom": "^21.0.4",
     "oxlint": "^1.95.0",
     "oxlint-tsgolint": "^7.0.2007",
     "prettier": "^3.10.1",

@@ -67,8 +67,13 @@ describe("reading a character from a file or the library (the audit's S6)", () =
     expect((character as unknown as { somethingNew: unknown }).somethingNew).toEqual({ a: 1 });
   });
 
-  it("refuses a file from a newer format, in words", () => {
-    expect(() => sanitizeCharacter({ ...newCharacter(), version: 3 })).toThrow(/newer Soul Forge/);
+  // Until 2026-11-29 such a file was refused. A save file is readable by every version (docs/SAVE-FORMAT.md): it is
+  // opened as far as this version understands it, and says so.
+  it("opens a file from a newer format as far as it understands it, and says so in words", () => {
+    const { character, repaired, damage } = sanitizeCharacter({ ...newCharacter(), name: "Later", version: 3 });
+    expect(character.name).toBe("Later");
+    expect(repaired).toEqual(["the file's format"]);
+    expect(damage[0].detail).toMatch(/saved by a newer Soul Forge \(format 3\)/);
   });
 
   it("names what it put right", () => {

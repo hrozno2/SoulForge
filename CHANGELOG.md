@@ -2,6 +2,21 @@
 
 What changed in each release. Newest first.
 
+## v0.31.0 (2026-12-01)
+
+- Plain words carry the rest: each item's and spell's book, prepared spells, hit point rolls, coins, options, hand-added things
+- Resume notes: dependency updates taken, the save file's promise
+- Test: a file from a newer format is opened and says so (it was refused before)
+- Browser tests: two previews of the one project side by side, which Vite 8.4 needs to be told
+- The save file's promise: every version reads it, and a character can be built again from its plain words
+- Lint: 'void x' marks a value as deliberately unused here; the newer oxlint's rule against it is off
+- happy-dom 21, with the lock file for all the updates together
+- Resume notes: v0.30.0 released
+- Bump the minor-and-patch group across 1 directory with 19 updates
+- Bump the minor-and-patch group across 1 directory with 6 updates
+- Bump actions/checkout from 4 to 7
+- Bump actions/upload-artifact from 4 to 7
+
 ## v0.30.0 (2026-11-29)
 
 - The move's own gate keeps its sample by name; resume notes

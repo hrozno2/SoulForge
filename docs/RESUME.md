@@ -1,6 +1,16 @@
 # Where we left off
 
-## 2026-11-29, night: after v0.30.0, on main, not released
+## 2026-12-01: v0.31.0 released
+
+Chris: "cut a release". v0.31.0 is tagged (24975f8), built on every platform first time and published as Latest; CI green on the release commit. It carries everything in the section below: the dependency updates and the save file's promise (docs/SAVE-FORMAT.md, plain words that a character is rebuilt from).
+
+Open:
+- Dependabot PR 7 (tauri-action 0.6 to 1.0, release.yml only) is still open on purpose. Take it alone, at a release that changes nothing else, so a failed publish has one cause.
+- Play-testing in Chris's place.
+- Importer work (Roll20 2024 sheet, multi-file import) waits for files from Chris.
+- Homebrew stays parked.
+
+## 2026-11-29, night: after v0.30.0, on main (released as v0.31.0 on 2026-12-01)
 
 - Dependabot taken (Chris: accept, test, apply): npm 19 + cargo 6 together (Tauri's two halves must match), happy-dom
   21, actions/checkout 7, upload-artifact 7. Tested: desktop build + self-test, gates, full Aurora-free check (clean,

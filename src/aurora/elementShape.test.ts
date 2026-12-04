@@ -21,6 +21,28 @@ const good: AElement = {
 };
 
 describe("the door for content", () => {
+  // The nightly run of 2026-11-29 to 2026-12-03 (Node 22): a feat with a choice of 2.5 picks. The engine keeps the
+  // first 2.5 picks, which is two, and two is fewer than 2.5: the choice stayed open whatever was taken, and the
+  // random character spent a minute picking for it. A count the engine counts with is a whole number, not below zero.
+  it.each([
+    [2.5, 2],
+    [0.4, 0],
+    [-1, 0],
+    [-0.5, 0],
+    [NaN, 1],
+    [Infinity, 1],
+    [-Infinity, 1],
+    ["3", 3],
+    ["2.5", 2],
+    ["many", 1],
+    [null, 1],
+    [3, 3],
+    [0, 0],
+  ])("reads a choice of %s picks as %s", (given, read) => {
+    const e = soundElement({ ...good, rules: [{ kind: "select", type: "Feat", name: "Pick", supports: "A", number: given }] })!;
+    const r = e.rules[0];
+    expect(r.kind === "select" && r.number).toBe(read);
+  });
   it("passes a sound element through as the same object", () => {
     expect(soundElement(good)).toBe(good);
   });

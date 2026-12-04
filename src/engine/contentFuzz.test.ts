@@ -58,7 +58,8 @@ const BAD_NUMBER = [-1, 0, 1e6, 1e9, NaN, Infinity, 2.5, "3", "many", null] as u
 type Damage = { name: string; structural?: boolean; apply: (e: AElement, all: AElement[], rng: () => number) => void };
 
 const rule = (e: AElement, rng: () => number, kind?: ARule["kind"]): ARule | undefined => {
-  const rules = (e.rules ?? []).filter((r) => !kind || r.kind === kind);
+  // An earlier hit on the same element may have left things that are no rules in its list.
+  const rules = (Array.isArray(e.rules) ? e.rules : []).filter((r) => r && typeof r === "object" && (!kind || r.kind === kind));
   return rules.length ? pick(rules, rng) : undefined;
 };
 
@@ -73,7 +74,7 @@ const SEMANTIC: Damage[] = [
     apply: (e, all, rng) => {
       const other = all[pick(LIVE, rng)];
       e.rules.push({ kind: "grant", type: other.type, id: other.id });
-      other.rules = [...other.rules, { kind: "grant", type: e.type, id: e.id }];
+      other.rules = [...(Array.isArray(other.rules) ? other.rules : []), { kind: "grant", type: e.type, id: e.id }];
     },
   },
   {
@@ -167,6 +168,8 @@ function round(damages: Damage[], rng: () => number): { what: string[]; run: () 
     // Only the damaged element is copied: the rest of the bundle is shared, and must stay as it was.
     const e = (all[i] = JSON.parse(JSON.stringify(all[i])) as AElement);
     const d = pick(damages, rng);
+    // An earlier hit may have taken this element's rules list away: what it says can then not be damaged further.
+    if (!d.structural && !Array.isArray(e.rules)) continue;
     d.apply(e, all, rng);
     what.push(`${d.name} on ${BUNDLE[i].name} (${BUNDLE[i].type})`);
   }
@@ -225,6 +228,47 @@ describe("names every object inherits are only text", () => {
     },
     600000,
   );
+});
+
+// The nightly runs of 2026-11-29 to 2026-12-03 (Node 22): Alert with a choice of 2.5 feats. The engine keeps the first
+// 2.5 picks (two) and two is fewer than 2.5, so the choice was never done; the random character picked for it 600
+// times at each level, a minute of work. The door for content now reads the count as a whole number, and the
+// auto-fill leaves a choice alone once a pick for it has not counted.
+describe("a choice that cannot be filled", () => {
+  const withFeatChoice = (number: number) => {
+    const all = BUNDLE.slice();
+    all.forEach((e, i) => {
+      if (e.type !== "Feat" && e.type !== "Race") return;
+      all[i] = { ...e, rules: [...e.rules, { kind: "select", type: "Feat", name: "Anything", supports: "", number }] };
+    });
+    return all;
+  };
+  const build = (reg: ARegistry, seed: number) => {
+    const rng = seeded(seed);
+    const t0 = workMs();
+    const made = randomCharacter(reg, 20, FILTERS, rng);
+    return { made, took: workMs() - t0 };
+  };
+
+  it.each(BAD_NUMBER)("of %s picks is a choice of a whole number, and done when that many are taken", (n) => {
+    const reg = new ARegistry();
+    reg.addElements(withFeatChoice(n));
+    reg.build();
+    const { made, took } = build(reg, 5);
+    const r = resolve(made, reg);
+    for (const s of r.slots) expect(Number.isInteger(s.rule.number) && s.rule.number >= 0, `${s.rule.name}: ${s.rule.number}`).toBe(true);
+    expect(took).toBeLessThan(5000);
+  }, 600000);
+
+  it("is left alone by the auto-fill once a pick for it has not counted", () => {
+    const reg = new ARegistry();
+    reg.addElements(withFeatChoice(1));
+    reg.build();
+    // Past the door, as content changed in memory would be: every one of those choices now wants 2.5 feats.
+    for (const e of reg.all()) for (const r of e.rules) if (r.kind === "select" && r.name === "Anything") r.number = 2.5;
+    const { took } = build(reg, 5);
+    expect(took).toBeLessThan(5000);
+  }, 600000);
 });
 
 describe("the engine never breaks on damaged content", () => {

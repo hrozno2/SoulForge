@@ -74,6 +74,17 @@ export function randomCharacter(
   const books = new BookIndex(reg);
   const shown = (e: AElement) => !e.compendiumHidden && !hiddenBy(books.info(e.source), e.source, filters, e.type);
   const pick = <T>(a: T[]): T | undefined => a[Math.floor(rng() * a.length)];
+  // A shuffle that asks the dice once per item. Sorting with a random comparison asks as often as the sort compares,
+  // and that differs between JavaScript engines' versions: one seed built different characters on Node 22 and Node 26,
+  // so a finding of the nightly run (Node 22) could not be built again on a developer's machine (2026-12-03).
+  const shuffled = <T>(a: T[]): T[] => {
+    const out = a.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
   const pool = (type: string) => {
     // "Custom Background" and "Custom Lineage" are build-your-own templates, not something to roll.
     const all = reg.ofType(type).filter((e) => !e.compendiumHidden && !e.comingSoon && !/^custom\b/i.test(e.name));
@@ -110,7 +121,7 @@ export function randomCharacter(
   const p1 = cls ? classPriorities(cls) : [];
   const p2 = second ? classPriorities(second).slice(0, 2) : [];
   const first = [...new Set([p1[0], ...p2, ...p1.slice(1)].filter(Boolean))] as AbilityId[];
-  const rest = ABILITY_IDS.filter((a) => !first.includes(a)).sort(() => rng() - 0.5);
+  const rest = shuffled(ABILITY_IDS.filter((a) => !first.includes(a)));
   [...first, ...rest].forEach((a, i) => (c.abilityBase[a] = [15, 14, 13, 12, 10, 8][i]));
   // A 2024 species with a 2014 background (one forced on it): the background's "2024 rules" package is taken, as a
   // player must, so the increases and the origin feat come from somewhere (the rules check's "Origin editions mixed").
@@ -161,7 +172,7 @@ export function randomCharacter(
   const sheet = buildSheet(resolve(c, reg));
   for (const line of sheet.casting) {
     if (!line.prepare || line.prepareMax <= 0) continue;
-    const pool = preparePool(resolve(c, reg), line).sort(() => rng() - 0.5);
+    const pool = shuffled(preparePool(resolve(c, reg), line));
     c = { ...c, prepared: { ...c.prepared, [line.name]: pool.slice(0, line.prepareMax).map((e) => e.id) } };
   }
   if (force.companion) {

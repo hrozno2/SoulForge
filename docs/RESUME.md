@@ -1,5 +1,23 @@
 # Where we left off
 
+## 2026-12-04: the nightly run's failures since 2026-11-29 (issues 13, 18, 19), found and fixed; not released
+
+- Cause: content with a choice of 2.5 picks (the fuzz's "impossible number"). The engine keeps the first 2.5 picks
+  (two), two is fewer than 2.5, so the choice was never done; the random character's auto-fill picked for it 600
+  times at each level (a minute at level 20). Fixed twice: the door for content (elementShape.ts) reads a count of
+  picks as a whole number not below zero; the auto-fill (autofill.ts) leaves a choice alone once a pick for it has
+  not counted. The other failure was the test's own (damage on an element already damaged).
+- Why it never failed here: three shuffles sorted with a random comparison, which asks the dice as often as the sort
+  compares, and that differs between Node 22 (GitHub) and Node 26 (this Mac). One seed, different characters. Now one
+  roll per item (randomCharacter.ts `shuffled`, autofill.ts prepared spells). EVERY fixed-seed character changed with
+  this; the gates and a nightly-sized run are clean on the new ones.
+- The new characters found one gap: the rebuild from plain words gave a Warlock's spell room to another choice's
+  spell before the patron was chosen (rebuildFromReadable.ts: a pick goes to its own place first).
+- To build a GitHub-only finding again: Docker was not running; a branch with diagnostics and
+  `gh workflow run Nightly --ref <branch>` did it in six minutes.
+- Dependabot: 14, 15, 16 look safe, 17 (@tauri-apps/api 2.13) fails the desktop self-test (the Rust half is not
+  offered yet), 7 waits for a release of its own. None taken; Chris has not said.
+
 ## 2026-12-01: v0.31.0 released
 
 Chris: "cut a release". v0.31.0 is tagged (24975f8), built on every platform first time and published as Latest; CI green on the release commit. It carries everything in the section below: the dependency updates and the save file's promise (docs/SAVE-FORMAT.md, plain words that a character is rebuilt from).

@@ -70,7 +70,11 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
     }));
   // A subclass named with its class counts as a pick wherever a subclass is asked.
   for (const c of plain.classes) if (c.subclass) wanted.push({ from: key(c.name), choice: "", kind: "Archetype", left: [c.subclass] });
-  for (let round = 0; round < 12; round++) {
+  // A pick goes to its own place first. Only when nothing more lands there may a choice take a pick of the same kind
+  // written under another place: a Warlock's known spells took another choice's spell before the patron was chosen,
+  // and Scorching Ray, which only the patron's list offers, then had no room (2026-12-04).
+  let loose = false;
+  for (let round = 0; round < 40; round++) {
     let landed = false;
     const r = resolve(ch, reg);
     for (const s of r.slots) {
@@ -83,7 +87,7 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
       for (const w of wanted.filter(here)) w.left = w.left.filter((n) => !has.has(key(n)) || (has.delete(key(n)), false));
       const room = s.rule.number - s.chosen.length;
       if (room <= 0) continue;
-      const lists = [...wanted.filter(here), ...wanted.filter((w) => w.kind === s.rule.type && !here(w))];
+      const lists = [...wanted.filter(here), ...(loose ? wanted.filter((w) => w.kind === s.rule.type && !here(w)) : [])];
       const picks: string[] = [];
       for (const w of lists)
         for (const name of [...w.left]) {
@@ -103,7 +107,8 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
         landed = true;
       }
     }
-    if (!landed) break;
+    if (!landed && loose) break;
+    loose = !landed;
   }
   for (const w of wanted) for (const name of w.left) notPlaced.push(`${w.choice || w.kind}: ${name}`);
 

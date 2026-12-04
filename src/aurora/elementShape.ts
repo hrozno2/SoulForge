@@ -6,7 +6,8 @@
  * and is left out. The rest of the engine may then rely on the shape the types state: `rules` is a list of rules,
  * `supports` a list of text, `setters` text values, `description` text.
  *
- * What content MEANS (a grant of itself, a choice of a million picks) is not judged here; the engine survives those
+ * A choice's count of picks is a whole number, not below zero. What content MEANS beyond that (a grant of itself, a
+ * choice of a million picks) is not judged here; the engine survives those
  * on its own (src/engine/contentFuzz.test.ts).
  */
 import type { AElement, ARule, SetterValue } from "./types";
@@ -16,6 +17,17 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const optionalText = (v: unknown) => v === undefined || isText(v);
 const optionalNumber = (v: unknown) => v === undefined || typeof v === "number";
 
+/**
+ * A count the engine counts with: a whole number, not below zero. A choice of 2.5 picks kept two picks and was never
+ * done (two is fewer than 2.5); the nightly run met it on 2026-11-29.
+ */
+const wholeCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+/** The nearest harmless count: the whole part of a number, nothing below zero, one where there is no number at all. */
+function soundCount(v: unknown): number {
+  const n = typeof v === "number" ? v : isText(v) && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 1;
+}
+
 function ruleOk(r: unknown): r is ARule {
   if (!isObject(r) || !optionalText(r.requirements) || !optionalNumber(r.level)) return false;
   if (r.kind === "grant") return isText(r.type) && isText(r.id);
@@ -24,7 +36,7 @@ function ruleOk(r: unknown): r is ARule {
       isText(r.type) &&
       isText(r.name) &&
       isText(r.supports) &&
-      typeof r.number === "number" &&
+      wholeCount(r.number) &&
       (r.items === undefined || Array.isArray(r.items))
     );
   if (r.kind === "stat") return isText(r.name) && isText(r.value) && optionalText(r.bonus) && optionalText(r.equipped);
@@ -66,8 +78,7 @@ function repairRule(r: unknown): ARule | undefined {
     if (Number.isFinite(n)) fixed.level = n;
     else delete fixed.level;
   }
-  if (fixed.kind === "select" && typeof fixed.number !== "number")
-    fixed.number = Number.isFinite(Number(fixed.number)) ? Number(fixed.number) : 1;
+  if (fixed.kind === "select" && !wholeCount(fixed.number)) fixed.number = soundCount(fixed.number);
   if (fixed.kind === "select" && fixed.items !== undefined && !Array.isArray(fixed.items)) delete fixed.items;
   if (fixed.kind === "stat") for (const k of ["bonus", "equipped"]) if (!optionalText(fixed[k])) delete fixed[k];
   return ruleOk(fixed) ? fixed : undefined;

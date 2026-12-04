@@ -91,9 +91,11 @@ export function autoFill(
       const always = new Set([...line.granted.map((g) => g.id), ...line.spells.filter((p) => p.granted).map((p) => p.id)]);
       const have = (prepared[line.name] ?? []).filter((id) => !always.has(id));
       if (have.length >= line.prepareMax) continue;
-      const pool = preparePool(r, line)
-        .filter((e) => !always.has(e.id) && !have.includes(e.id) && allow(e))
-        .sort((a, b) => prefer(`Prepared (${line.name})`, b.name) - prefer(`Prepared (${line.name})`, a.name));
+      // Each spell is scored once (a caller's preference may be dice: asked inside the sort, it would be asked as often
+      // as the sort compares, which differs between JavaScript engines' versions).
+      const open = preparePool(r, line).filter((e) => !always.has(e.id) && !have.includes(e.id) && allow(e));
+      const score = new Map(open.map((e) => [e.id, prefer(`Prepared (${line.name})`, e.name)]));
+      const pool = open.sort((a, b) => score.get(b.id)! - score.get(a.id)!);
       prepared = { ...prepared, [line.name]: [...have, ...pool.slice(0, line.prepareMax - have.length).map((e) => e.id)] };
       changed = true;
     }
@@ -105,9 +107,16 @@ export function autoFill(
     // What the finished character's choices hold, at every level: only choices it has (a leftover pick under a key with
     // no place is not had; counted, it left a Wizard no skill to take but one it held).
     const heldLater = new Set(resolve(start, reg).slots.flatMap((x) => x.chosen));
+    // A choice whose last pick did not count (the engine did not keep it: content whose count of picks makes no
+    // sense) is left alone; picking for it again would only be the same work, up to the loop's limit, at every level.
+    const stuck = new Set<string>();
+    let last: { key: string; count: number } | undefined;
     for (let i = 0; i < 600; i++) {
       const r = resolve(atLevel(cur, n), reg);
-      const open = r.slots.find((s) => !s.defaulted && stillToChoose(s, r));
+      const again = last && r.slots.find((s) => s.key === last!.key);
+      if (again && again.chosen.length <= last!.count) stuck.add(again.key);
+      last = undefined;
+      const open = r.slots.find((s) => !s.defaulted && !stuck.has(s.key) && stillToChoose(s, r));
       if (!open) break;
       const taken = new Set(open.chosen);
       // Not what the character already has, under any provider's id.
@@ -164,6 +173,7 @@ export function autoFill(
         continue;
       }
       cur = next;
+      last = { key: open.key, count: open.chosen.length };
     }
     return cur;
   }

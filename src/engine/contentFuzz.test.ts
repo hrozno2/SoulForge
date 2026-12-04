@@ -250,15 +250,19 @@ describe("a choice that cannot be filled", () => {
     return { made, took: workMs() - t0 };
   };
 
-  it.each(BAD_NUMBER)("of %s picks is a choice of a whole number, and done when that many are taken", (n) => {
-    const reg = new ARegistry();
-    reg.addElements(withFeatChoice(n));
-    reg.build();
-    const { made, took } = build(reg, 5);
-    const r = resolve(made, reg);
-    for (const s of r.slots) expect(Number.isInteger(s.rule.number) && s.rule.number >= 0, `${s.rule.name}: ${s.rule.number}`).toBe(true);
-    expect(took).toBeLessThan(5000);
-  }, 600000);
+  it.each(BAD_NUMBER)(
+    "of %s picks is a choice of a whole number, and done when that many are taken",
+    (n) => {
+      const reg = new ARegistry();
+      reg.addElements(withFeatChoice(n));
+      reg.build();
+      const { made, took } = build(reg, 5);
+      const r = resolve(made, reg);
+      for (const s of r.slots) expect(Number.isInteger(s.rule.number) && s.rule.number >= 0, `${s.rule.name}: ${s.rule.number}`).toBe(true);
+      expect(took).toBeLessThan(5000);
+    },
+    600000,
+  );
 
   it("is left alone by the auto-fill once a pick for it has not counted", () => {
     const reg = new ARegistry();

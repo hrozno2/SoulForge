@@ -24,6 +24,10 @@ sed -n 3p "$SOULFORGE_RULES/engine/parity-effect.md" 2>/dev/null
 # The plain unit run, as CI has it: without the test cache, so the content suites skip (the tiers above ran them).
 echo "== unit"; env -u SOULFORGE_RULES npx vitest run 2>&1 | grep -E "Tests |FAIL" | head -5; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 echo "== tsc"; npx tsc --noEmit -p . 2>&1 | grep error | head -5; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+# What CI checks before it runs a single test: lint and formatting. They were not here, and a push that passed
+# these gates failed CI on formatting alone (2026-12-04).
+echo "== lint"; npm run -s lint 2>&1 | grep -E "^Found|error" | head -5; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+echo "== format"; npm run -s format:check 2>&1 | grep -E "warn" | head -8; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 if [ -z "$GATES_NO_E2E" ]; then echo "== e2e"; npx playwright test 2>&1 | tail -3; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1; fi
 echo "GATES fail=$fail"
 exit $fail

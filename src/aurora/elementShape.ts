@@ -33,11 +33,7 @@ function ruleOk(r: unknown): r is ARule {
   if (r.kind === "grant") return isText(r.type) && isText(r.id);
   if (r.kind === "select")
     return (
-      isText(r.type) &&
-      isText(r.name) &&
-      isText(r.supports) &&
-      wholeCount(r.number) &&
-      (r.items === undefined || Array.isArray(r.items))
+      isText(r.type) && isText(r.name) && isText(r.supports) && wholeCount(r.number) && (r.items === undefined || Array.isArray(r.items))
     );
   if (r.kind === "stat") return isText(r.name) && isText(r.value) && optionalText(r.bonus) && optionalText(r.equipped);
   return false;

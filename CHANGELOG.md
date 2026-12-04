@@ -2,6 +2,18 @@
 
 What changed in each release. Newest first.
 
+## v0.31.1 (2026-12-04)
+
+- Play-test: a 2014 class's score increase on the free rules, the 2024 version by default, gear counts
+- No-Aurora full check: FAILED on 16223e6
+- Play-test: a Dwarf's hit points on the free rules, cantrips not picked yet are no broken rule, the spells card counts what is left
+- CI can be started by hand
+- Formatting; the gates now run lint and the format check, as CI does
+- A choice's count of picks is a whole number; the auto-fill leaves a choice alone once a pick has not counted; one seed builds the same character on every Node version
+- Text rules table, written again by the full check
+- No-Aurora full check: clean on 85a8a2c
+- Resume notes: v0.31.0 released
+
 ## v0.31.0 (2026-12-01)
 
 - Plain words carry the rest: each item's and spell's book, prepared spells, hit point rolls, coins, options, hand-added things

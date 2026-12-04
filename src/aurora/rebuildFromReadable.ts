@@ -9,8 +9,9 @@
  * Used when the rest of the file cannot be read (damaged, cut down by hand, from a format this version does not
  * know) and by anything outside Soul Forge that writes plain words of this shape.
  */
+import { BookIndex } from "./books";
 import { newCharacter, uid, type AbilityId, type Character, type InvItem } from "./character";
-import { resolve } from "./engine";
+import { resolve, type Resolved } from "./engine";
 import type { ReadableCharacter } from "./readable";
 import type { ARegistry } from "./registry";
 import type { AElement } from "./types";
@@ -26,7 +27,8 @@ export interface Rebuilt {
 
 export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): Rebuilt {
   const notPlaced: string[] = [];
-  const release = (e: AElement) => Number(reg.ofType("Source").find((s) => s.name === e.source)?.setters.release?.value ?? 0) || 0;
+  const books = new BookIndex(reg);
+  const release = (e: AElement) => books.info(e.source).release ?? 0;
   /** The element of this kind and name: from the named book where it is loaded, else the newest. */
   const find = (type: string, name: unknown, book?: unknown): AElement | undefined => {
     if (typeof name !== "string" || !name) return undefined;
@@ -74,8 +76,26 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
   // written under another place: a Warlock's known spells took another choice's spell before the patron was chosen,
   // and Scorching Ray, which only the patron's list offers, then had no room (2026-12-04).
   let loose = false;
-  for (let round = 0; round < 40; round++) {
+  // Of several options of one name, the one not taken yet anywhere: a thing that can be taken more than once has a
+  // copy for each time (a 2014 class's "Ability Score Improvement"), and the same copy in two places counts once, so
+  // the second score increase had nowhere to go. A choice shows the next free copy only once the one before is taken,
+  // so a pick whose only option is taken elsewhere waits for the next round; it lands as it is when nothing else does
+  // (the same language or score from two places is one option, rightly taken twice).
+  let allowTaken = false;
+  let waited = false;
+  const named = (s: Resolved["slots"][number], name: string, picks: string[]) => {
+    const open = s.options.filter(
+      (o) => key(o.name) === key(name) && !s.blocked.has(o.id) && !s.chosen.includes(o.id) && !picks.includes(o.id),
+    );
+    const taken = new Set(Object.values(ch.selections).flat());
+    const free = open.find((o) => !taken.has(o.id));
+    if (free || allowTaken || !open.length) return (free ?? open[0])?.id;
+    waited = true;
+    return undefined;
+  };
+  for (let round = 0; round < 60; round++) {
     let landed = false;
+    waited = false;
     const r = resolve(ch, reg);
     for (const s of r.slots) {
       // Best first: the same place and the same question; then the same kind of thing anywhere.
@@ -92,12 +112,7 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
       for (const w of lists)
         for (const name of [...w.left]) {
           if (picks.length >= room) break;
-          const id =
-            s.rule.type === "List"
-              ? s.listItems?.find((x) => key(x.text) === key(name))?.id
-              : s.options.find(
-                  (o) => key(o.name) === key(name) && !s.blocked.has(o.id) && !s.chosen.includes(o.id) && !picks.includes(o.id),
-                )?.id;
+          const id = s.rule.type === "List" ? s.listItems?.find((x) => key(x.text) === key(name))?.id : named(s, name, picks);
           if (!id) continue;
           picks.push(id);
           w.left.splice(w.left.indexOf(name), 1);
@@ -107,6 +122,11 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
         landed = true;
       }
     }
+    if (!landed && waited && !allowTaken) {
+      allowTaken = true;
+      continue;
+    }
+    allowTaken = false;
     if (!landed && loose) break;
     loose = !landed;
   }

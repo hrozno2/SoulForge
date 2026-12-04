@@ -937,6 +937,18 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     }
   }
 
+  // One class, one row of levels: the same class from two books (a 2024 Cleric with a level of the 2014 Cleric) is
+  // not a multiclass the rules know.
+  ch.classes.forEach((c, i) => {
+    const el = reg.get(c.classId);
+    const twin =
+      el &&
+      ch.classes
+        .slice(0, i)
+        .map((x) => reg.get(x.classId))
+        .find((e) => e && e.name.trim().toLowerCase() === el.name.trim().toLowerCase());
+    if (el && twin) add("The same class twice", `${el.name} (${twin.source}) and ${el.name} (${el.source})`);
+  });
   // Multiclass requirements: 13 in the abilities each class names (2014), or in its primary ability (2024).
   if (ch.classes.length > 1) {
     for (const x of refs) {

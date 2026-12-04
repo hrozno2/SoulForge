@@ -10,6 +10,7 @@ import { loadContentSet } from "../engine/testContent";
 import { newCharacter, type Character } from "./character";
 import { resolve } from "./engine";
 import { checkCharacter, type RefClass } from "./rulesCheck";
+import { editionOfElement } from "../engine/editionPolicy";
 import { buildSheet } from "./sheet";
 
 const reg = loadContentSet("", "srd");
@@ -168,4 +169,60 @@ describe("a feature that raises the hit point maximum has a rule that does", () 
     },
     600000,
   );
+});
+
+// Play-test, 2026-12-04: a 2024 Cleric was offered the 2014 Cleric as a class to multiclass into. A level in a class
+// the character has is a level of that class, whatever book the other copy is from.
+describe("the same class from another book is no second class", () => {
+  it("is locked in the list and named by the rules check", async () => {
+    const { multiclassLock } = await import("./multiclassLock");
+    const base: Character = { ...newCharacter(), classes: [{ classId: cls("Cleric", "2024").id, level: 3 }] };
+    for (const a of Object.keys(base.abilityBase) as (keyof Character["abilityBase"])[]) base.abilityBase[a] = 14;
+    const r = resolve(base, reg);
+    expect(multiclassLock(r, cls("Cleric", "2014"))).toMatch(/already.*Cleric/);
+    expect(multiclassLock(r, cls("Fighter", "2014"))).toBeUndefined();
+    // The class itself is no twin of itself (the lock is also asked with the class already added).
+    expect(multiclassLock(r, cls("Cleric", "2024"))).toBeUndefined();
+    const both: Character = { ...base, classes: [...base.classes, { classId: cls("Cleric", "2014").id, level: 1 }] };
+    const rb = resolve(both, reg);
+    expect(checkCharacter(rb, buildSheet(rb), []).map((f) => f.rule)).toContain("The same class twice");
+    expect(checkCharacter(r, buildSheet(r), []).map((f) => f.rule)).not.toContain("The same class twice");
+  });
+});
+
+// Play-test, 2026-12-04: the printed sheet of a Life Domain Cleric read "Aid , Bless , Cure Wound s, Lesser
+// Restoration". The free rules' tables are read from the SRD's PDF, where a spell's name in italics is a piece of
+// text of its own; the pieces of a cell were joined with a space each, before the comma and inside a word too.
+describe("the free rules' text", () => {
+  it("has no space before a comma and no plural cut off its word", () => {
+    const odd = reg
+      .all()
+      .flatMap((e) => [...e.description.matchAll(/[A-Za-z]{2,} [,;]|\b[A-Za-z]{3,} s(?=[,.;<)])/g)].map((m) => `${e.name}: ${m[0]}`));
+    expect([...new Set(odd)]).toEqual([]);
+  });
+});
+
+// Play-test, 2026-12-04: a 2014 Wizard on the free rules reached level 4 and its "Ability Score Improvement or feat"
+// offered one feat it could not take and no score increase. The improvement is an entry of the app's own that both
+// bundles carry under one ID; the copy read last bore the 2024 label and a 2014 choice left it out.
+describe("a class's score increase on the free rules", () => {
+  it("what both bundles carry under one ID belongs to neither edition", () => {
+    const ids = (f: string) =>
+      new Set((JSON.parse(readFileSync(join("public", "srd", f), "utf8")).elements as { id: string }[]).map((e) => e.id));
+    const old = ids("srd-5.1.json");
+    const shared = [...ids("srd-5.2.json")].filter((id) => old.has(id));
+    expect(shared.length).toBeGreaterThan(100);
+    expect(shared.filter((id) => editionOfElement(reg.get(id)!) !== "none")).toEqual([]);
+  });
+  for (const year of ["2014", "2024"])
+    it(`every ${year} class can take one at its first improvement`, () => {
+      const without: string[] = [];
+      for (const c of reg.ofType("Class").filter((x) => x.source.includes(year))) {
+        const r = resolve({ ...newCharacter(), classes: [{ classId: c.id, level: 4 }] }, reg);
+        const slot = r.slots.find((s) => /Ability Score Improvement/i.test(s.rule.name) && s.rule.type === "Feat");
+        const open = slot?.options.filter((o) => !slot.blocked.has(o.id) && o.name === "Ability Score Improvement") ?? [];
+        if (!open.length) without.push(c.name);
+      }
+      expect(without).toEqual([]);
+    });
 });

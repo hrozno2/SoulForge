@@ -175,3 +175,64 @@ describe("gear that names only a kind", () => {
     expect(ch.inventory.map((i) => i.pending)).toEqual(["instrument", "gaming", "artisan"]);
   });
 });
+
+// Play-test, 2026-12-04: a free-rules Acolyte got one sheet of parchment where the rules give ten. The free rules
+// write a count after the item, "Parchment (10 sheets)", and only a count in front was read.
+describe("a count written after the item", () => {
+  it("is the quantity", () => {
+    expect(parseItems("Book (prayers), Parchment (10 sheets), Robe").refs.map((r) => `${r.qty} ${r.text}`)).toEqual([
+      "1 Book (prayers)",
+      "10 Parchment",
+      "1 Robe",
+    ]);
+    expect(parseItems("Oil (3 flasks)").refs[0]).toEqual({ text: "Oil", qty: 3 });
+    // A size that is part of the item's name stays with it.
+    expect(parseItems("Arrows (20)").refs[0]).toEqual({ text: "Arrows (20)", qty: 1 });
+    expect(parseItems("Rope (50 feet)").refs[0]).toEqual({ text: "Rope (50 feet)", qty: 1 });
+  });
+  it("on the free rules: no starting item loses a count from its text", async () => {
+    const { loadContentSet } = await import("../engine/testContent");
+    const reg = loadContentSet("", "srd");
+    const idx = new ItemIndex(reg);
+    const lost: string[] = [];
+    let counted = 0;
+    for (const el of [...reg.ofType("Background"), ...reg.ofType("Class")]) {
+      const plan = planFor(el, el.type === "Class" ? "class" : "background", reg);
+      const text = equipmentText(el.description)?.text ?? "";
+      for (const m of text.matchAll(/([A-Z][\w’' ]*?) \((\d+) (?:sheets?|flasks?|vials?|pieces?)\)/g)) {
+        counted++;
+        const items = plan!.variants.flatMap((v) => variantItems(v, [], idx, el.source, false));
+        if (!items.some((i) => i.name === m[1] && i.qty === Number(m[2]))) lost.push(`${el.name} (${el.source}): ${m[0]}`);
+      }
+    }
+    expect(counted).toBeGreaterThan(0);
+    expect(lost).toEqual([]);
+  });
+});
+
+// Play-test, 2026-12-04: adding gear that stacks on an item already carried changed that item in place. The character
+// handed in was changed with it, and where the change is worked out twice (React's strict mode) the count rose twice:
+// two holy symbols became three, and "Start over" left one behind.
+describe("adding to the inventory", () => {
+  it("leaves the character it was given as it was", () => {
+    const before = addToInventory(newCharacter(), [{ name: "Holy Symbol", qty: 1, pending: "holy" }]);
+    const frozen = JSON.stringify(before);
+    const once = addToInventory(before, [{ name: "Holy Symbol", qty: 1, pending: "holy" }]);
+    const twice = addToInventory(before, [{ name: "Holy Symbol", qty: 1, pending: "holy" }]);
+    expect(JSON.stringify(before)).toBe(frozen);
+    expect(once.inventory[0].qty).toBe(2);
+    expect(twice.inventory[0].qty).toBe(2);
+  });
+});
+
+// Play-test, 2026-12-04: a 2014 Acolyte's "set of common clothes" came in as a custom item on the free rules, though
+// Common Clothes is an item there: the other name for it was known by Aurora's spelling only.
+describe("clothes a background gives", () => {
+  it("are the item of the content, under either provider's name", async () => {
+    const { loadContentSet } = await import("../engine/testContent");
+    const reg = loadContentSet("", "srd");
+    const idx = new ItemIndex(reg);
+    for (const text of ["set of common clothes", "common clothes", "set of fine clothes", "set of traveler's clothes"])
+      expect(resolveRef({ text, qty: 1 }, idx, "SRD 5.1 (2014)").el?.name, text).toMatch(/Clothes$/);
+  });
+});

@@ -160,6 +160,12 @@ export function fillTemplate(text: string, r: Resolved): string {
 
 export const stripHtml = (s: string): string =>
   s
+    // A table's cells keep a mark between them: two columns read "3: Aid, Bless", more read "a | b | c". With none,
+    // a printed sheet ran them together ("Cleric LevelPrepared Spells 3Aid", 2026-12-04).
+    .replace(/<tr[^>]*>([\s\S]*?)<\/tr>/gi, (_, row: string) => {
+      const cells = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => c[1].trim());
+      return `${cells.join(cells.length === 2 ? ": " : " | ")}\n`;
+    })
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|h\d|li|tr)>/gi, "\n")
     .replace(/<[^>]+>/g, "")

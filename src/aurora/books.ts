@@ -63,7 +63,16 @@ export class BookIndex {
   info(source: string): BookInfo {
     const hit = this.map.get(key(source));
     if (hit) return hit;
-    return { name: source, official: false, playtest: /unearthed arcana|playtest/i.test(source) };
+    // A book nothing loaded describes (the free rules' two come with no entry of their own): the year its label ends
+    // with is its date, a year and no month. Without it the newest version of a class was the first in the alphabet,
+    // and a 2024 character on the free rules took the 2014 Fighter (2026-12-04).
+    const year = source.match(/\((\d{4})\)\s*$/);
+    return {
+      name: source,
+      official: false,
+      playtest: /unearthed arcana|playtest/i.test(source),
+      ...(year ? { release: Number(year[1]) * 10000 } : {}),
+    };
   }
 }
 

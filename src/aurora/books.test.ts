@@ -134,3 +134,31 @@ describe("global content filters", () => {
     expect(hiddenBy(books.info("Mystery Book"), "Mystery Book", { ...ALL_CONTENT, unusual: false })).toBe(false);
   });
 });
+
+// Play-test, 2026-12-04: on the free rules alone a 2024 Cleric taking a level of Fighter got the 2014 Fighter. The two
+// free-rules books come with no entry of their own, so neither had a date, and "the newest version" was the first
+// in the alphabet. The year a book's label ends with is its date where nothing else gives one.
+describe("the free rules' two books", () => {
+  it("have a date from the year in their label, so the newer one is the default version", async () => {
+    const { loadContentSet } = await import("../engine/testContent");
+    const { rebuildFromReadable } = await import("./rebuildFromReadable");
+    const reg = loadContentSet("", "srd");
+    const books = new BookIndex(reg);
+    expect(books.info("SRD 5.1 (2014)").release).toBeLessThan(books.info("SRD 5.2.1 (2024)").release!);
+    expect(books.info("Somebody's Homebrew").release).toBeUndefined();
+    const older: string[] = [];
+    for (const type of ["Class", "Race", "Background", "Spell", "Feat"])
+      for (const g of groupVariants(reg.ofType(type), books))
+        if (g.variants.length > 1 && (!/2024/.test(g.best.el.source) || !/2024/.test(g.newest.el.source) || g.variants[0] !== g.newest))
+          older.push(`${type}: ${g.name}`);
+    expect(older).toEqual([]);
+    // A character written in plain words without its books is built on the newer rules too.
+    const plain = { name: "x", classes: [{ name: "Fighter", level: 1 }], species: "Dwarf", background: "Acolyte" };
+    const { character } = rebuildFromReadable(plain as never, reg);
+    expect([character.classes[0].classId, character.race, character.background].map((id) => reg.get(id!)!.source)).toEqual([
+      "SRD 5.2.1 (2024)",
+      "SRD 5.2.1 (2024)",
+      "SRD 5.2.1 (2024)",
+    ]);
+  });
+});

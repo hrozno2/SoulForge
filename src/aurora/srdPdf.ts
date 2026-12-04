@@ -130,6 +130,17 @@ const balance = (s: string) => {
     .trim();
 };
 
+/**
+ * A cell's text put together from its pieces. A spell's name in italics is a piece of its own, so "Aid, Bless, Cure
+ * Wounds" arrives as "Aid" "," "Bless" "," "Cure Wound" "s,": joined with a space each, the sheet printed "Aid , Bless ,
+ * Cure Wound s" (2026-12-04). No space stands before a comma, and a lone "s" before one ends the word in front.
+ */
+const cellText = (s: string) =>
+  s
+    .replace(/\s+([,;])/g, "$1")
+    .replace(/([a-z]) s(?=[,.;)]|$)/g, "$1s")
+    .trim();
+
 function tableHtml(rows: Run[][]): string {
   // A row of cells; a lone line under a row continues the nearest cell above.
   const multi = rows.filter((r) => r.length > 1);
@@ -169,7 +180,7 @@ function tableHtml(rows: Run[][]): string {
     grid.push({ head: row.every((c) => /^<b>/.test(c.html)), cells });
   }
   const head = grid[0]?.head ? grid.shift()! : undefined;
-  return `<table>${head ? `<thead><tr>${head.cells.map((c) => `<th>${c}</th>`).join("")}</tr></thead>` : ""}<tbody>${grid.map((g) => `<tr>${g.cells.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  return `<table>${head ? `<thead><tr>${head.cells.map((c) => `<th>${cellText(c)}</th>`).join("")}</tr></thead>` : ""}<tbody>${grid.map((g) => `<tr>${g.cells.map((c) => `<td>${cellText(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
 const FACT = /^(Casting Time|Range|Components?|Duration):\s*$|^(Casting Time|Range|Components?|Duration):/;

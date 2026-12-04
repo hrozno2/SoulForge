@@ -1,5 +1,42 @@
 # Where we left off
 
+## 2026-12-04, morning: the rest of the play-test walked (Chris: "can you walk through them yourself?", "cut it" for 0.31.1)
+
+Walked in the browser build on the free rules: equipment, level up to 3 with a subclass, a multiclass (Cleric and
+Fighter), the Export tab and the printed Soul Forge sheet (numbers checked: hit points, AC, saves, attacks, slots), and
+a 2014 High Elf Wizard from species to level 4.
+
+Found and fixed, each with a test that failed first:
+
+- **A 2014 class on the free rules could take no score increase.** "Ability Score Improvement or feat" offered one feat
+  and nothing else. The improvement is the app's own entry, in both bundles under one ID; the copy read last carried
+  the 2024 label and a 2014 choice left it out (`src/engine/editionPolicy.ts`). 13 imported 2014 characters on the free
+  rules now come in with their increases (snapshots accepted). Saved 2014 free-rules characters show the choice open.
+- Rebuilding a character from its plain words placed only the first of several score increases (every 2014 class,
+  on any content): the same copy was put in every place (`rebuildFromReadable.ts`).
+- The free rules took the 2014 version of a class by default, their two books having no date (`books.ts`). **Behaviour
+  change: on the free rules the default version is now 2024.**
+- The same class from the other edition was offered as a multiclass; now locked, and the rules check names it.
+- Acolyte's "parchment (10 sheets)" gave one sheet; stacking gear changed the saved state in place ("Start over" left
+  an item behind); 2014 "set of common clothes" became a custom item.
+- Sheet tab: "Prepared (4/6)" counted the always-prepared spells.
+- Free rules text read from the PDF: "Aid , Bless , Cure Wound s"; tables in plain text ran together.
+- The overnight no-Aurora check failed on the imported Dwarf riswynn (139 hit points, snapshot 122): the Dwarven
+  Toughness fix is right, the Foundry file says 139; snapshot updated.
+
+Seen and left (none blocks a character):
+
+- Printed sheet: a multiclass reads "Cleric / Fighter" with no level per class, and "ClassLevel" adds the total level
+  (touches many sheet fillers and their translations).
+- Choice names "High language" / "High spell" use the bare subrace name (renaming may orphan saved picks: keys are
+  owner and hash of the rule).
+- 2014 Acolyte's "holy symbol (a gift...)" becomes an Amulet and is no pick.
+- A 2014 character's languages show the 2024 book's label, and Common Sign Language is offered.
+- The Sell button wraps in a narrow inventory; a character reads "Edited just now" after only being opened.
+- The standard array puts 15 in Strength for a Wizard.
+- Class picks from mixed editions pass the rules check; the prepare-spells count has no pill on the spells card.
+- `~/.soulforge-test/imports/snapshots-srd-5.1` and `-5.2` are from 2026-11-10 and no check reads them.
+
 ## 2026-12-04, later: play-testing in Chris's place (a guided 2024 Dwarf Cleric on the free rules); not released
 
 Found and fixed, each with a test:

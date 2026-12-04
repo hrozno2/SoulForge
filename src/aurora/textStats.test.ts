@@ -453,3 +453,14 @@ describe("a bonus to an ability's checks equal to another's modifier", () => {
     ).toEqual([]);
   });
 });
+
+// Play-test, 2026-12-04: a table in a feature's text printed as "Cleric LevelPrepared Spells 3Aid".
+describe("a table in plain text", () => {
+  it("keeps its cells apart", async () => {
+    const { stripHtml } = await import("./sheet");
+    const html =
+      "<p>Spells.</p><table><thead><tr><th>Cleric Level</th><th>Prepared Spells</th></tr></thead><tbody><tr><td>3</td><td>Aid, Bless</td></tr></tbody></table>";
+    expect(stripHtml(html)).toBe("Spells.\nCleric Level: Prepared Spells\n3: Aid, Bless");
+    expect(stripHtml("<table><tr><td>a</td><td>b</td><td>c</td></tr></table>")).toBe("a | b | c");
+  });
+});

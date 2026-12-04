@@ -136,8 +136,10 @@ describe("training by source", () => {
   });
 
   it("finds a first class that gave another number of skills", () => {
-    const found = check(refWith([{ choose: { from: SORCERER, count: 3 } }]));
-    expect(found.map((f) => f.detail.replace(/ \(.*\)$/, ""))).toEqual(["Sorcerer: 2 skills at first level, the class gives 3"]);
+    // One too many, not one too few: the character still has choices open (its score increases, which the free rules
+    // did not offer a 2014 class until 2026-12-04), and too few with a choice open is a pick still to make.
+    const found = check(refWith([{ choose: { from: SORCERER, count: 1 } }]));
+    expect(found.map((f) => f.detail.replace(/ \(.*\)$/, ""))).toEqual(["Sorcerer: 2 skills at first level, the class gives 1"]);
   });
 
   it("finds a skill the class's list does not name", () => {

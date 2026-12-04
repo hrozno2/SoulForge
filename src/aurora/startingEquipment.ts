@@ -149,6 +149,13 @@ function toRef(raw: string): ItemRef | undefined {
       t = w[2];
     }
   }
+  // "Parchment (10 sheets)": the count after the item, as the free rules write it (a free-rules Acolyte got one sheet,
+  // 2026-12-04). Only where the words say pieces of the thing; "Rope (50 feet)" and "Arrows (20)" name one item.
+  const after = t.match(/^(.*\S)\s*\((\d+)\s+(?:sheets?|flasks?|vials?|pieces?)\)$/i);
+  if (after && qty === 1) {
+    qty = parseInt(after[2], 10);
+    t = after[1];
+  }
   return { text: t.replace(/^(the|your)\s+/i, ""), qty };
 }
 
@@ -340,9 +347,11 @@ const SYNONYMS: Record<string, string[]> = {
   "common clothes": ["Clothes, Common", "Common Clothes"],
   "traveler's clothes": ["Clothes, Traveler's", "Traveler's Clothes"],
   "fine clothes": ["Clothes, Fine", "Fine Clothes"],
-  "set of common clothes": ["Clothes, Common"],
-  "set of fine clothes": ["Clothes, Fine"],
-  "set of traveler's clothes": ["Clothes, Traveler's"],
+  // Both providers' names: with Aurora's alone, a 2014 background's "set of common clothes" was a custom item on
+  // 5e.tools content and on the free rules (2026-12-04).
+  "set of common clothes": ["Clothes, Common", "Common Clothes"],
+  "set of fine clothes": ["Clothes, Fine", "Fine Clothes"],
+  "set of traveler's clothes": ["Clothes, Traveler's", "Traveler's Clothes"],
   rations: ["Rations (1 day)", "Rations"],
   "hempen rope": ["Rope, Hempen (50 feet)", "Rope"],
   "50 feet of hempen rope": ["Rope, Hempen (50 feet)"],
@@ -551,9 +560,11 @@ export function addToInventory(ch: Character, items: ResolvedItem[], gp = 0): Ch
   for (const it of items) {
     // Same item again adds to the quantity, worn or not, and in the open before a container.
     const same = (i: InvItem) => (it.el ? i.id === it.el.id && !i.custom : !i.id && i.custom?.name === it.name);
-    const stack = inv.find((i) => same(i) && !i.container) ?? inv.find(same);
-    if (stack) {
-      stack.qty += it.qty;
+    // A copy with the new count: the item itself belongs to the character handed in.
+    const loose = inv.findIndex((i) => same(i) && !i.container);
+    const at = loose >= 0 ? loose : inv.findIndex(same);
+    if (at >= 0) {
+      inv[at] = { ...inv[at], qty: inv[at].qty + it.qty };
       continue;
     }
     inv.push({

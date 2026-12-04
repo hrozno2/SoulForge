@@ -480,10 +480,11 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
             )}
             {(() => {
               const nm = (list: { id: string }[]) => [...new Set(list.map((p) => r.reg.get(p.id)?.name).filter(Boolean))];
-              const prepared = nm([
-                ...c.granted.filter((g) => !c.cantripsKnown.some((x) => x.id === g.id)),
-                ...c.spells.filter((s) => s.prepared),
-              ]);
+              // Spells a feature keeps prepared are on top of the number the class prepares: counted apart (a Life
+              // Domain Cleric with nothing chosen read "4/6", as if two were left to choose; 2026-12-04).
+              const always = nm(c.granted.filter((g) => !c.cantripsKnown.some((x) => x.id === g.id)));
+              const picked = nm(c.spells.filter((s) => s.prepared)).filter((n) => !always.includes(n));
+              const prepared = [...always, ...picked];
               const known = nm(c.spells);
               return (
                 <>
@@ -495,7 +496,8 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
                   {c.prepare && (
                     <p>
                       <b>
-                        Prepared ({prepared.length}/{c.prepareMax}).
+                        Prepared ({picked.length}/{c.prepareMax}
+                        {always.length ? `, and ${always.length} always prepared` : ""}).
                       </b>{" "}
                       {prepared.join(", ") || <span className="muted">none chosen yet, pick them in the spellbook on Build</span>}
                     </p>

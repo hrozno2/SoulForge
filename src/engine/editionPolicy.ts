@@ -19,11 +19,18 @@ import { filterNeutral } from "../aurora/books";
 export type Ed = "2014" | "2024" | "none";
 
 const ED = new WeakMap<object, Ed>();
+/**
+ * The converter's own entries for a score increase ("Ability Score Improvement" as the other pick of a 2014 class's
+ * "improvement or feat"). They are no book's: on all the content their source says so, in the free rules both
+ * bundles carry them under one ID with the bundle's label, and the copy read last (2024) was then left out of every
+ * 2014 choice. A 2014 class on the free rules could take no score increase at all (play-test, 2026-12-04).
+ */
+const OWN_ENTRY = /^ID_5ET_ASI_/;
 export function editionOfElement(e: Pick<AElement, "id" | "source" | "type">): Ed {
   let v = ED.get(e);
   if (v === undefined) {
     v =
-      filterNeutral(e.type, e.source) || /^(Grants|Information|Rule|Item|Weapon|Armor)$/.test(e.type)
+      filterNeutral(e.type, e.source) || OWN_ENTRY.test(e.id) || /^(Grants|Information|Rule|Item|Weapon|Armor)$/.test(e.type)
         ? "none"
         : isModern(e)
           ? "2024"

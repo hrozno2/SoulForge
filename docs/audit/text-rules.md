@@ -20,6 +20,7 @@ already held the same fact from data, 5e.tools' own fields or its Foundry side d
 | initiative bonuses | 10 | 0 | Alert (Feat); Alert (Feat); Hare-Trigger (Racial Trait); Hare-Trigger (Racial Trait) |
 | languages | 1 | 6 | Primal Lore (Archetype Feature) |
 | senses | 5 | 0 | Blind Fighting (Optional Feature); Eyes of Night (Archetype Feature); Ascendant Aspect (Archetype Feature); Umbral Sight (Archetype Feature) |
+| hit points for each level | 3 | 2 | Dwarven Toughness (Racial Trait); Tough (Racial Trait); Immortal Durability (Archetype Feature) |
 | saving throw proficiency | 3 | 2 | Keldon Resilience (Racial Trait); Diamond Soul (Class Feature); Disciplined Survivor (Class Feature) |
 | uses a later feature adds to an earlier one | 5 | 0 |  |
 | half proficiency on checks | 4 | 0 | Kefnet's Blessing (Racial Trait); Jack of All Trades (Class Feature); Jack of All Trades (Class Feature); Remarkable Athlete (Archetype Feature) |
@@ -27,7 +28,6 @@ already held the same fact from data, 5e.tools' own fields or its Foundry side d
 | bonuses to checks | 2 | 1 | Elegant Courtier (Archetype Feature); Otherworldly Glamour (Archetype Feature) |
 | a companion's armor class bonus | 1 | 0 |  |
 | bonuses to passive scores | 1 | 0 | Observant (Feat) |
-| hit points for each level | 1 | 0 | Immortal Durability (Archetype Feature) |
 
 ## Readers elsewhere
 

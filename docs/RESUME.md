@@ -24,6 +24,11 @@ Found and fixed, each with a test that failed first:
 - The overnight no-Aurora check failed on the imported Dwarf riswynn (139 hit points, snapshot 122): the Dwarven
   Toughness fix is right, the Foundry file says 139; snapshot updated.
 
+Released as **v0.31.1** (all builds published). Dependabot: 14 (checkout 7 in the nightly workflow; the others ran on
+it already) merged. Left open: 15 (setup-node 4 to 7: CI is green, but the release workflow's Windows and macOS builds
+run it only at a release), 16 (tauri-plugin-dialog, pulls a new file-dialog library: wants a hand test of open and
+save on each system), 17 (@tauri-apps/api 2.13: desktop self-test fails), 7 (tauri-action 1.0: builds the release).
+
 Seen and left (none blocks a character):
 
 - Printed sheet: a multiclass reads "Cleric / Fighter" with no level per class, and "ClassLevel" adds the total level

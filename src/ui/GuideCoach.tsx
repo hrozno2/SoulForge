@@ -169,8 +169,7 @@ export function GuideCoach({
       {step === "choices" && (
         <>
           <p>
-            <b>Finish your cards.</b> Your cards still ask {open} {open === 1 ? "thing" : "things"}: skills, languages, a weapon to master
-            and the like.
+            <b>Finish your cards.</b> Your cards still ask {open} {open === 1 ? "thing" : "things"}: skills, languages, spells and the like.
           </p>
           <p className="muted">Click a card with a number on it to open it, and choose what it asks.</p>
         </>

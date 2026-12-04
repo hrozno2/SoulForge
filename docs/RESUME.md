@@ -1,5 +1,21 @@
 # Where we left off
 
+## 2026-12-04, later: play-testing in Chris's place (a guided 2024 Dwarf Cleric on the free rules); not released
+
+Found and fixed, each with a test:
+- Dwarven Toughness had no rule in the bundled SRD (a Dwarf was 1 hit point short per level; 5e.tools' Foundry data
+  gives the rule only on the Player's Handbook traits). textMechanics.ts hitPointsFromText reads "increases by 1, and
+  by 1 every time you gain a level"; public/srd rebuilt (RULES_TIER=srd-bundle; one element changed per edition).
+  Guard over every feature that raises the hit point maximum: skillCheck.test.ts.
+- "Cantrips known: 0, the class table gives 3" was a red "to fix" for cantrips not picked yet: an open choice now.
+- The guide's "click a card with a number on it" with only spells left and no number on the spells card: the spells
+  space shows its count before a first spell is picked (BuildBoard.tsx; e2e/guide.spec.ts).
+- The spell card's tabs showed the list through them when scrolled (styles.css).
+- The gates now run lint and the format check (CI failed a push on formatting alone); CI can be started by hand.
+Not walked yet: equipment, level up, Export and the printed sheet, a 2014 character, a second class.
+Seen and left: the tutorial opens at every start until "never" (by design); Druidic is offered among a Dwarf's
+languages (the choice offers every language by an earlier decision).
+
 ## 2026-12-04: the nightly run's failures since 2026-11-29 (issues 13, 18, 19), found and fixed; not released
 
 - Cause: content with a choice of 2.5 picks (the fuzz's "impossible number"). The engine keeps the first 2.5 picks

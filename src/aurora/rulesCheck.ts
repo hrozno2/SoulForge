@@ -1192,7 +1192,11 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         (s.owner.id === x.c.classId || /spellcasting|pact magic/i.test(s.owner.name)),
     );
     const got = own.reduce((t, s) => t + s.chosen.length, 0);
-    if (own.length && got !== want) add("Cantrips known", `${x.el.name} ${x.c.level}: ${got}, the class table gives ${want}`);
+    // Short only by picks still open: that is an open choice (reported as one), not a wrong count. The count the
+    // content gives is what is checked then.
+    const room = own.reduce((t, s) => t + Math.max(0, s.rule.number - s.chosen.length), 0);
+    if (own.length && got !== want && !(got < want && got + room === want))
+      add("Cantrips known", `${x.el.name} ${x.c.level}: ${got + (got < want ? room : 0)}, the class table gives ${want}`);
   }
   for (const x of refs) {
     if (!x.ref) continue;

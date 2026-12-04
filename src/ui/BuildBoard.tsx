@@ -2151,7 +2151,9 @@ export function BuildBoard({ r, ch, set }: { r: Resolved; ch: Character; set: Se
         }}
         {...drop(kind)}
       >
-        {filled[kind] && todo[kind] > 0 && (
+        {/* The spells space counts before a first spell is picked too: with every other card done, it was the one place
+            left to go and the only one without a number (play-test, 2026-12-04). */}
+        {(filled[kind] || kind === "magic") && !disabled && todo[kind] > 0 && (
           <div className="board-corner">
             <span className="board-todo-pill">{todo[kind]} to choose</span>
           </div>

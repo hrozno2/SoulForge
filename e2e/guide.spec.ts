@@ -73,6 +73,32 @@ test("the tutorial guides a new player through a first character", async ({ page
   await expect(page.locator("[data-tile=class] h3")).toHaveText("Fighter");
 });
 
+// Play-test, 2026-12-04: a guided Cleric had every card done but its spells, the guide said "your cards still ask 3
+// things, click a card with a number on it", and no card had a number: the spells space showed its count only once a
+// spell was picked. What the guide counts is on a card.
+test("what the guide says is left to choose is a number on a card, spells too", async ({ page }) => {
+  await page.goto("/");
+  const offer = page.getByRole("button", { name: "Guide me through my first character" });
+  await expect(offer).toBeVisible({ timeout: 60_000 });
+  await offer.click();
+  const coach = page.getByRole("region", { name: "Guide: your first character" });
+  await coach
+    .getByRole("list", { name: "Classes" })
+    .getByRole("button", { name: /^Cleric/ })
+    .click();
+  await coach
+    .getByRole("list", { name: "Species" })
+    .getByRole("button", { name: /^Human/ })
+    .click();
+  await coach
+    .getByRole("list", { name: "Backgrounds" })
+    .getByRole("button", { name: /^Soldier/ })
+    .click();
+  await coach.getByRole("button", { name: "Use the usual spread for a Cleric" }).click();
+  await expect(coach).toContainText(/Your cards still ask \d+ things?/);
+  await expect(page.locator("[data-tile=magic] .board-todo-pill")).toContainText(/\d+ to choose/);
+});
+
 test("the guide starts from the menu too; all options and back to fewer; the board's lists follow it", async ({ browser }) => {
   const context = await browser.newContext({ storageState: stored({ reduceMotion: true }), viewport: { width: 1600, height: 900 } });
   const page = await context.newPage();

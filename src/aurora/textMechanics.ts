@@ -612,6 +612,16 @@ export function sensesFromText(text: string): { senses: { kind: string; range: n
 
 /** Hit points for each level of a class: "your hit point maximum increases by 1 per mystic level". */
 export function hitPointsFromText(text: string): ARule[] {
+  // Not what holds only while something lasts (an attuned weapon's "for each level you have attained").
+  if (/\bwhile you (?:are|have|wear|hold|wield)\b[^.]*\bhit point maximum\b/i.test(text)) return [];
+  // "Increases by 1, and it increases by 1 (again) every time you gain a level": one for each character level
+  // (Dwarven Toughness, in the form 5e.tools' Foundry data gives where it has it). A class's own levels ("a level in
+  // this class", "another Sorcerer level") are the data's to state.
+  const each =
+    /\byour hit point maximum increases by (\d+),? and (?:it )?(?:increases )?by (\d+)(?: again)? (?:every time|whenever|each time) you gain a level\b(?! in\b)/i.exec(
+      text,
+    );
+  if (each && each[1] === each[2]) return [stat("hp", `({level}) * (${each[1]})`)];
   const m = /\byour hit point maximum increases by 1 (?:per|for each|for every) (?:(\w+) )?level\b/i.exec(text);
   if (!m) return [];
   const cls = (m[1] ?? "").toLowerCase();

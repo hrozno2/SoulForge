@@ -427,5 +427,29 @@ describe("a bonus to an ability's checks equal to another's modifier", () => {
     expect(hitPointsFromText("Starting at 1st level, your hit point maximum increases by 1 per mystic level.")).toEqual([
       expect.objectContaining({ name: "hp", value: "level:mystic" }),
     ]);
+    // Play-test, 2026-12-04: a free-rules Dwarf had 10 hit points where the rules give 11. Dwarven Toughness had its
+    // rule only where 5e.tools' Foundry data gave one (the Player's Handbook's trait), not in the bundled SRD, nor
+    // for Kaladesh's dwarves or Innistrad's Stensia humans.
+    for (const text of [
+      "Your hit point maximum increases by 1, and it increases by 1 every time you gain a level.",
+      "Your Hit Point maximum increases by 1, and it increases by 1 again whenever you gain a level.",
+      "Your hit point maximum increases by 1, and it increases by 1 again every time you gain a level.",
+    ])
+      expect(hitPointsFromText(text)).toEqual([expect.objectContaining({ name: "hp", value: "({level}) * (1)" })]);
+    expect(hitPointsFromText("Your hit point maximum increases by 2, and it increases by 2 whenever you gain a level.")).toEqual([
+      expect.objectContaining({ name: "hp", value: "({level}) * (2)" }),
+    ]);
+    // Not a class's own levels (the data states those), not two different numbers, not while something lasts.
+    expect(
+      hitPointsFromText("Your Hit Point maximum increases by 3, and it increases by 1 whenever you gain another Sorcerer level."),
+    ).toEqual([]);
+    expect(
+      hitPointsFromText(
+        "At 1st level, your hit point maximum increases by 1 and increases by 1 again whenever you gain a level in this class.",
+      ),
+    ).toEqual([]);
+    expect(
+      hitPointsFromText("While you are attuned to this weapon, your hit point maximum increases by 1 for each level you have attained."),
+    ).toEqual([]);
   });
 });

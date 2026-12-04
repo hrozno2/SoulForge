@@ -3,11 +3,13 @@
  * 5e.tools content expertise could be taken in a skill the character was not proficient in (130 of 500 random
  * characters had it; the skill then counted as plain proficiency).
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadContentSet } from "../engine/testContent";
 import { newCharacter, type Character } from "./character";
 import { resolve } from "./engine";
-import { checkCharacter } from "./rulesCheck";
+import { checkCharacter, type RefClass } from "./rulesCheck";
 import { buildSheet } from "./sheet";
 
 const reg = loadContentSet("", "srd");
@@ -93,4 +95,77 @@ describe("the rules check judges skill and save bonuses itself", () => {
     const abilities = sheet.abilities.map((a) => (a.id === "wisdom" ? { ...a, save: a.save + 3 } : a));
     expect(rules({ ...sheet, abilities })).toContain("Saving throw bonus");
   });
+});
+
+// Play-test, 2026-12-04: a guided Cleric that had not picked its cantrips yet was told "1 to fix: Cantrips known: 0,
+// the class table gives 3", in red, beside the board's own "Cantrip (Cleric): 3 to choose". A pick still open is an
+// open choice; the check is for a count that is wrong (as it already was for spells known).
+const REF = process.env.SOULFORGE_RULES ? join(process.env.SOULFORGE_RULES, "rules-ref.json") : "";
+describe.skipIf(!REF || !existsSync(REF))("cantrips not picked yet are a choice, not a broken rule", () => {
+  const ref: RefClass[] = REF && existsSync(REF) ? JSON.parse(readFileSync(REF, "utf8")) : [];
+  const found = (ch: Character) => {
+    const r = resolve(ch, reg);
+    return checkCharacter(r, buildSheet(r), ref)
+      .filter((f) => f.rule === "Cantrips known")
+      .map((f) => f.detail);
+  };
+  for (const year of ["2014", "2024"])
+    it(`a ${year} Cleric with none, some and all of its cantrips; one too few by the content is still found`, () => {
+      const cleric = cls("Cleric", year);
+      const ch: Character = { ...newCharacter(), classes: [{ classId: cleric.id, level: 1 }] };
+      expect(found(ch)).toEqual([]);
+      const slot = resolve(ch, reg).slots.find((s) => s.rule.type === "Spell" && /cantrip/i.test(s.rule.name))!;
+      const ids = slot.options.filter((o) => !slot.blocked.has(o.id)).map((o) => o.id);
+      expect(found({ ...ch, selections: { [slot.key]: ids.slice(0, 1) } })).toEqual([]);
+      expect(found({ ...ch, selections: { [slot.key]: ids.slice(0, slot.rule.number) } })).toEqual([]);
+      // The count itself wrong (content that gives one cantrip fewer than the class table): found, picked or not.
+      const rule = slot.rule as { number: number };
+      rule.number -= 1;
+      try {
+        expect(found(ch)).toHaveLength(1);
+      } finally {
+        rule.number += 1;
+      }
+    });
+});
+
+// Play-test, 2026-12-04: a free-rules Dwarf Cleric had 10 hit points; Dwarven Toughness makes it 11. The trait's text
+// said so and no rule did, and the rules check adds up only the rules it finds. Every feature whose text raises the
+// hit point maximum for good has a rule for it, on the free rules and on everything else.
+describe("a feature that raises the hit point maximum has a rule that does", () => {
+  const FEATURE = /^(Racial Trait|Feat|Feat Feature|Class Feature|Archetype Feature|Background Feature|Optional Feature)$/;
+  const lacking = (r: ReturnType<typeof loadContentSet>) =>
+    r
+      .all()
+      .filter((e) => FEATURE.test(e.type))
+      .filter((e) => /\bhit point maximum (?:also )?increases\b/i.test(e.description.replace(/<[^>]+>/g, " ")))
+      .filter(
+        (e) =>
+          !/\b(?:until|while you|for (?:1|one|\d+) (?:minute|hour)|temporary|when you (?:cast|use|finish|activate))\b/i.test(e.description),
+      )
+      .filter((e) => !e.rules.some((x) => x.kind === "stat" && /^hp(?::|$)/i.test(x.name)))
+      .map((e) => `${e.name} (${e.type}, ${e.source})`);
+  it("on the free rules, and a Dwarf has the hit points", () => {
+    expect(lacking(reg)).toEqual([]);
+    for (const year of ["2014", "2024"]) {
+      const dwarf = reg.ofType("Race").find((x) => x.name === "Dwarf" && x.source.includes(year))!;
+      let ch: Character = { ...newCharacter(), race: dwarf.id, classes: [{ classId: cls("Cleric", year).id, level: 3 }] };
+      // The 2014 trait is the Hill Dwarf's.
+      const sub = resolve(ch, reg).slots.find((x) => x.options.some((o) => o.name === "Hill Dwarf"));
+      if (sub) ch = { ...ch, selections: { [sub.key]: [sub.options.find((o) => o.name === "Hill Dwarf")!.id] } };
+      const plain: Character = { ...ch, race: undefined };
+      const hp = (c: Character) => buildSheet(resolve(c, reg)).hp;
+      // One for each level on top of the same character without a species (2014: the Dwarf's Constitution apart).
+      const con = (c: Character) =>
+        Math.floor((buildSheet(resolve(c, reg)).abilities.find((a) => a.id === "constitution")!.score - 10) / 2);
+      expect(hp(ch) - hp(plain) - 3 * (con(ch) - con(plain)), `${year} Dwarf`).toBe(3);
+    }
+  });
+  it.skipIf(!process.env.SOULFORGE_RULES)(
+    "on all the content",
+    () => {
+      expect(lacking(loadContentSet(process.env.SOULFORGE_RULES!, "5etools"))).toEqual([]);
+    },
+    600000,
+  );
 });

@@ -10518,6 +10518,9 @@ button.spell-count.prep.on {
 .card-back-art.spell-art {
   flex-direction: column;
   gap: 6px;
+  /* The tabs sit at the foot of the strip, where the usual fade is already see-through: the list scrolled up behind
+     them and showed through (play-test, 2026-12-04). Solid down to the tabs' foot. */
+  background: linear-gradient(180deg, var(--panel) 96%, transparent);
 }
 .spell-tabs {
   display: flex;

@@ -286,6 +286,14 @@ const USES_TYPES = new Set([
   "Class Feature Option",
 ]);
 
+/** True when the element's spells, or those of the spell sets it offers, carry their own casts without a slot. */
+function spellsCarryUses(el: AElement, out: AElement[]): boolean {
+  const own = (e: AElement) => e.rules.some((r) => (r.kind === "grant" || r.kind === "select") && r.type === "Spell" && !!r.uses);
+  if (own(el)) return true;
+  const sets = el.rules.flatMap((r) => (r.kind === "select" && r.type === "Spell Set" ? [r.supports] : []));
+  return sets.length > 0 && out.some((o) => o.type === "Spell Set" && o.supports.some((t) => sets.includes(t)) && own(o));
+}
+
 /** Gives each 5e.tools feature without a usage line the one its text states. Returns how many it gave. */
 export function applyTextUses(out: AElement[]): number {
   let n = 0;
@@ -294,6 +302,15 @@ export function applyTextUses(out: AElement[]): number {
     const hasUsage = !!el.sheet?.usage || !!el.sheet?.descriptions?.some((d) => d.usage);
     if (hasUsage && !textTally.on) continue;
     const text = plain(el.description ?? "");
+    // "You can cast compulsion once using a warlock spell slot" (the 2014 invocations): once a long rest, and it
+    // costs a slot. The data files it with the casts that need none; here the feature keeps the count and the spell
+    // is cast with slots like any other.
+    if (/\bonce using a (?:\w+ )?spell slot/i.test(text))
+      el.rules = el.rules.map((r) => {
+        if (r.kind !== "grant" || r.type !== "Spell" || !r.uses) return r;
+        const { uses: _uses, ...kept } = r;
+        return kept;
+      });
     const rest = recoveryFromText(text);
     if (!rest) continue;
     if (hasUsage) {
@@ -302,6 +319,14 @@ export function applyTextUses(out: AElement[]): number {
       if (restKind(data) !== restKind(rest)) noteDiffers("limited uses and their rest", el, rest, data);
       continue;
     }
+    // The casts without a slot belong to the spells the feature gives ("you can cast it once without a spell slot":
+    // Magic Initiate, Fey Touched, a Tiefling's legacy): the spell's row counts them, so the feature has no counter
+    // of its own beside it (two counters for one cast, and casting the spell left the feature's untouched).
+    if (
+      spellsCarryUses(el, out) &&
+      /without (?:expending |using )?a spell slot|requiring no spell slot|\bcast\b[^.]*\bonce\b|before you can cast (?:it|them)/i.test(text)
+    )
+      continue;
     // The feature's own table of numbers by level comes first: the text beside it only points at the table.
     const table = tableUsesFromHtml(el.description ?? "");
     const max = table ? String(table[0][1]) : (usesFromText(text) ?? "1");

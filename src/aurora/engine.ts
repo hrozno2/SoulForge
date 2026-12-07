@@ -498,7 +498,15 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
             continue;
           }
           if (rule.type === "Spell") {
-            spellPicks.push({ id, casting: rule.spellcasting ?? "", granted: false, prepared: false, hint: rule.supports, from: el.id });
+            spellPicks.push({
+              id,
+              casting: rule.spellcasting ?? "",
+              granted: false,
+              prepared: false,
+              hint: rule.supports,
+              from: el.id,
+              ...(rule.uses ? { uses: rule.uses } : {}),
+            });
           }
           // An increase picked in two choices counts twice: 5e.tools' "+1 Strength, +1 Constitution" at 4th and 8th
           // level, or "+1 Strength" in two feats' choices, are one element each, and an element is had once, so the

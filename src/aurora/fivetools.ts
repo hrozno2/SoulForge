@@ -1849,7 +1849,10 @@ function featVariants(f: J, ctx: Ctx, out: AElement[]): boolean {
           number: k.count ?? 1,
           spellcasting: `${f.name} (${list})`,
         });
-    const inn = Object.values(g.innate?._?.daily ?? {}).flat() as J[];
+    // "daily": {"1": [...]}: each of these once a long rest without a slot. The count stays with the spell.
+    const inn = Object.entries((g.innate?._?.daily ?? {}) as Record<string, J[]>).flatMap(([times, list]) =>
+      list.map((k) => ({ ...(typeof k === "object" ? k : { name: k }), times: parseInt(times, 10) || 1 }) as J),
+    );
     for (const k of inn)
       if (k.choose)
         // The data's own filter and count: the 2014 Ritual Caster's two 1st-level rituals (it asked one spell of any
@@ -1861,6 +1864,7 @@ function featVariants(f: J, ctx: Ctx, out: AElement[]): boolean {
           supports: typeof k.choose === "string" ? spellChooseSupports(k.choose) : `${list}, 1`,
           number: k.count ?? 1,
           spellcasting: `${f.name} (${list})`,
+          uses: `${k.times}/Long Rest`,
         });
     const name = `${f.name} (${list})`;
     const html = entriesHtml(f.entries);
@@ -4080,6 +4084,7 @@ export function additionalSpellRules(
               number: (r as J).count ?? 1,
               level,
               spellcasting: owner,
+              ...(uses[i] ? { uses: uses[i] } : {}),
             } as ARule);
           }
         }

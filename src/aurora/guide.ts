@@ -135,5 +135,22 @@ export function recommendedScores(className: string): Record<AbilityId, number> 
   const order = SCORES[className];
   return order ? (Object.fromEntries(order.map((a, i) => [a, ARRAY[i]])) as Record<AbilityId, number>) : undefined;
 }
+/**
+ * The standard array as it is first laid out when a player picks that method: for the character's first class where
+ * the app knows it, in the order of the abilities otherwise. Play-test, 2026-12-04: a Wizard got 15 Strength and
+ * 12 Intelligence, legal and useless, and nothing said to move them.
+ */
+export function standardArrayFor(className: string | undefined): Record<AbilityId, number> {
+  return (
+    (className && recommendedScores(className)) || {
+      strength: 15,
+      dexterity: 14,
+      constitution: 13,
+      intelligence: 12,
+      wisdom: 10,
+      charisma: 8,
+    }
+  );
+}
 /** The score a class wants highest, for the guide's sentence about it. */
 export const mainScore = (className: string | undefined): AbilityId | undefined => (className ? SCORES[className]?.[0] : undefined);

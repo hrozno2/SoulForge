@@ -53,6 +53,8 @@ export interface SelectRule {
   optional?: boolean;
   spellcasting?: string;
   allowReplace?: boolean;
+  /** A chosen spell the giver lets the character cast without a slot so often: "1/Long Rest" (Magic Initiate). */
+  uses?: string;
   /** For type "List": plain text choices (personality traits, ideals and similar). */
   items?: { id: string; text: string }[];
 }

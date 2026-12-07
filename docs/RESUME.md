@@ -1,5 +1,38 @@
 # Where we left off
 
+## 2026-12-07, evening: the engine and the rules checker first (Chris: "the perfect mistake-less engine", then feature complete, then post about it on forums)
+
+Standing order from Chris, same evening: after every finished run say what remains for the app to be completely
+working and feature complete; things he has answered only as one-line to-dos; keep going on everything outside those
+to-dos without stopping. Forum posts come last and only on his word.
+
+Done, each with a test that failed first:
+
+- **Every spell's roll chips against the data** (`src/ui/rollInfo.sweep.test.ts`, `RULES_TIER=rolls`, in the gates and
+  the full check). The chips are read from the spell's words; 5e.tools tags the same facts by hand (`{@damage}`,
+  `savingThrow`, `spellAttack`, `scalingLevelDice`, `{@scaledamage}`). 969 spells; the first run had about 90
+  differences. Fixed in the reader (`src/ui/rollInfo.ts`, wordings in `rollInfo.wording.test.ts`): "Force damage equal
+  to 1d8 plus your spellcasting ability modifier" (Spiritual Weapon, Flame Blade, Magic Stone, Mordenkainen's Sword:
+  no damage chip at all); a choice of types ("5d8 acid, cold, fire, lightning, or thunder damage"); two kinds of
+  damage in one sentence; "1d8 extra damage" (Spirit Shroud); a base damage stated alone (Delayed Blast Fireball);
+  a higher slot "for every two slot levels" (it added dice every level), "for each slot above the 2nd", "an additional
+  1d6 ... for each slot level above", two rolls raised by different dice (Wall of Ice showed 7d6 for 6d6, Bigby's
+  Hand), dice of another size (Chaos Bolt); saves the text only gives advantage or a penalty on shown as saves the
+  spell asks (Haste, Slow, Beacon of Hope, 20 spells); Mind Sliver never scaling; 2024 Spare the Dying "scaled".
+  21 differences are judged in the test's DECIDED list, each with its reason (mostly the data's own slips).
+  Known, not built: Elemental Weapon's two set steps.
+- **One count for one cast** (`src/aurora/spellUses.test.ts`, `poolUses.test.ts`): Magic Initiate's free cast was a
+  counter on the feat that casting the spell never touched, and the spell had none (the converter dropped the uses of
+  a spell chosen by a filter; the engine dropped them for every chosen spell). Now the spell's row holds it and the
+  feature has no second counter (also Fey Touched, Telepathic, Aberrant Dragonmark, Svirfneblin Magic, Gift of the
+  Depths, Chains of Carceri). The 2014 invocations that cast "once using a warlock spell slot" had been given a cast
+  that cost no slot: the feature keeps the count and the spell needs a slot. SRD bundle rebuilt (12 elements changed).
+- The standard array is first laid out for the character's class (a Wizard got 15 Strength); the 2014 Acolyte's "holy
+  symbol (a gift...)" is the player's pick of a holy symbol again (it became an Amulet).
+
+Checked and already done (off the list): the data-against-text gate (E2), Blindsight listed once, the fuzz on damaged
+content and import files with its time limits.
+
 ## 2026-12-07: clicking around in Chris's place ("run a bunch of testing by opening it and clicking around"); not released
 
 Walked in the browser build: Build (a 2014 High Elf Wizard to level 4, a 2024 Dwarf Cleric 3 / Fighter 1), the

@@ -11,6 +11,12 @@ describe("focus gear", () => {
     for (const text of ["an arcane focus", "Arcane Focus", "arcane focus of your choice"])
       expect(resolveRef({ text, qty: 1 } as never, idx, "").pending).toBe("arcane");
     expect(resolveRef({ text: "a holy symbol", qty: 1 } as never, idx, "").pending).toBe("holy");
+    // The 2014 Acolyte's, in both forms the readers hand over (found 2026-12-04: it became an Amulet, no pick).
+    for (const text of [
+      "holy symbol (a gift to you when you entered the priesthood)",
+      "A holy symbol (a gift to you when you entered the priesthood)",
+    ])
+      expect(resolveRef({ text, qty: 1 } as never, idx, "").pending).toBe("holy");
     expect(genericOptions(reg, "arcane").map((e) => e.name)).toEqual(["Bone Wand", "Glass Prism"]);
   });
   it("takes a named focus as that item", () => {

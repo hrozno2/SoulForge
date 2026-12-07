@@ -467,6 +467,9 @@ const focusKindOf = (text: string) => {
     .trim()
     .toLowerCase()
     .replace(/^(?:an?|any|one|worn)\s+/, "")
+    // A story in brackets is not a kind: "a holy symbol (a gift to you when you entered the priesthood)" is still
+    // the player's pick of a holy symbol (it became an Amulet). "Arcane Focus (Quarterstaff)" names its item.
+    .replace(/\s*\((?:an?|the|your)\s[^)]*\)\s*$/, "")
     .replace(/\s+of your choice$/, "");
   return Object.entries(FOCUS_KINDS).find(([, g]) => g.toLowerCase() === t)?.[0] as keyof typeof FOCUS_KINDS | undefined;
 };

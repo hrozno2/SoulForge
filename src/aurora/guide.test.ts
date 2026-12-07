@@ -89,3 +89,14 @@ describe.skipIf(!CACHE)("the guide on every book", () => {
     expect(guideLine("Race", tortle)).toBe("");
   });
 });
+
+describe("the standard array as first laid out", () => {
+  it("puts a class's best number where the class needs it, and falls back to the abilities' order", async () => {
+    const { standardArrayFor } = await import("./guide");
+    expect(standardArrayFor("Wizard")).toMatchObject({ intelligence: 15, strength: 8 });
+    expect(standardArrayFor("Fighter").strength).toBe(15);
+    for (const c of ["Wizard", "Homebrew Class", undefined])
+      expect(Object.values(standardArrayFor(c)).sort((a, b) => b - a)).toEqual([15, 14, 13, 12, 10, 8]);
+    expect(standardArrayFor(undefined).strength).toBe(15);
+  });
+});

@@ -155,3 +155,38 @@ describe("a choice among named spells", () => {
     expect(String((listed as { supports: string }).supports)).toContain("SPELLREF:feather fall");
   });
 });
+
+// Play-test, 2026-12-07: Magic Initiate's "cast it once without a spell slot" was a counter on the feat ("1 of 1"),
+// not tied to the spell: casting the spell spent a slot and left the free cast unused. The data states it on the
+// choice ("daily": {"1": [{"choose": "level=1|class=Cleric"}]}), and the choice's uses were dropped.
+describe("a chosen spell's free cast", () => {
+  it("the converter keeps the uses of a spell chosen by a filter", () => {
+    const { rules } = additionalSpellRules(
+      [{ innate: { _: { daily: { "1": [{ choose: "level=1|class=Cleric" }] } } }, ability: "wis" }],
+      "Magic Initiate",
+      "XPHB",
+    );
+    expect(rules.find((r) => r.kind === "select" && r.type === "Spell")).toMatchObject({ uses: "1/Long Rest" });
+  });
+  it("2024 Magic Initiate: the chosen level 1 spell is cast once a long rest without a slot, and the feat has no counter of its own", () => {
+    const fighter = reg.ofType("Class").find((x) => x.name === "Fighter" && x.source.includes("2024"))!;
+    const feat = reg.ofType("Feat").find((x) => /^Magic Initiate/.test(x.name) && x.source.includes("2024"))!;
+    const bless = reg.ofType("Spell").find((x) => x.name === "Bless" && x.source.includes("2024"))!;
+    const base = { ...newCharacter(), classes: [{ classId: fighter.id, level: 1 }], extras: [feat.id] };
+    // Fill the feat's choices: the first spell set, then Bless wherever a level 1 spell is asked.
+    let ch = base;
+    for (let i = 0; i < 6; i++) {
+      const r = resolve(ch, reg);
+      const open = r.slots.find(
+        (c) => !c.chosen.length && (c.rule.type === "Spell Set" || (c.rule.type === "Spell" && c.options.some((o) => o.id === bless.id))),
+      );
+      if (!open) break;
+      const pick = open.rule.type === "Spell" ? bless.id : open.options[0].id;
+      ch = { ...ch, selections: { ...ch.selections, [open.key]: [pick] } };
+    }
+    const sheet = buildSheet(resolve(ch, reg));
+    const pick = sheet.casting.flatMap((c) => [...c.granted, ...c.spells]).find((p) => p.id === bless.id);
+    expect(pick?.uses).toBe("1/Long Rest");
+    expect(sheet.features.find((f) => /^Magic Initiate/.test(f.name))?.usage ?? "").toBe("");
+  });
+});

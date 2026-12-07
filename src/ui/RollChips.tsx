@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { requestRoll } from "./Dice";
-import { parseRollInfo, scaleDamage, type DcContext } from "./rollInfo";
+import { parseRollInfo, scaleDamage, upcastOf, type DcContext } from "./rollInfo";
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
 const SHORT: Record<string, string> = {
@@ -35,7 +35,7 @@ export function spellRolls(
         characterLevel: spell.characterLevel,
         castLevel: spell.castLevel,
         spellLevel: spell.level,
-        upcast: info.upcast,
+        upcast: upcastOf(info, d),
       }),
     });
   // Healing rises with the slot as damage does (a 2024 Cure Wounds at 2nd level is 4d8).
@@ -83,7 +83,7 @@ export function RollChips({
           characterLevel: spell.characterLevel,
           castLevel: spell.castLevel,
           spellLevel: spell.level,
-          upcast: info.upcast,
+          upcast: upcastOf(info, d),
         })
       : d.expr,
   }));

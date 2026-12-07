@@ -13,6 +13,7 @@ import { TextInput } from "./TextField";
 import { createPortal } from "react-dom";
 import type { AElement } from "../aurora/types";
 import { stillToChoose, type Resolved } from "../aurora/engine";
+import { standardArrayFor } from "../aurora/guide";
 import { ABILITY_IDS, ABILITY_LABEL, STANDARD_ARRAY, hpConfigured, totalLevel, type AbilityId, type Character } from "../aurora/character";
 import { STANDARD_RULES, canLower, canRaise, clampBase, normalizeRules, spent as pbSpent } from "../aurora/pointBuy";
 import { buildSheet, prepareTarget } from "../aurora/sheet";
@@ -1111,7 +1112,7 @@ function Scores({ r, ch, set }: { r: Resolved; ch: Character; set: SetCharacter 
                 : m === "standard"
                   ? STANDARD_ARRAY.every((n) => Object.values(c.abilityBase).includes(n))
                     ? c.abilityBase
-                    : { strength: 15, dexterity: 14, constitution: 13, intelligence: 12, wisdom: 10, charisma: 8 }
+                    : standardArrayFor(r.reg.get(c.classes[0]?.classId ?? "")?.name)
                   : c.abilityBase,
           },
     );

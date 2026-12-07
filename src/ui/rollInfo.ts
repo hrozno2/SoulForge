@@ -5,10 +5,11 @@
 export interface RollInfo {
   attack?: "spell" | "weapon";
   saves: { ability: string; dc?: number }[];
-  damage: { expr: string; type: string }[];
+  /** `upcast`: this roll's own dice for a higher slot, where the text raises two rolls by different dice (Wall of Ice). */
+  damage: { expr: string; type: string; upcast?: string }[];
   healing: string[];
   /** Extra dice per slot level above the spell's own level. */
-  upcast?: { dice: string; perLevel: boolean };
+  upcast?: { dice: string; perLevel: boolean; /** Slot levels for each step of dice; one when left out. */ every?: number };
   /** True when the text says the damage grows at 5th, 11th and 17th level. */
   cantripScaling: boolean;
 }
@@ -58,29 +59,85 @@ export function findDc(text: string, ctx: DcContext): number | undefined {
   return undefined;
 }
 
+const TYPES = "acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder";
+const DICE = String.raw`\d+d\d+(?:\s*\+\s*(?:\d+d\d+|\d+))*`;
+const TYPE_LIST = new RegExp(`^(?:(?:${TYPES}|or|and),?\\s*)+$`, "i");
+const DAMAGE_AFTER = new RegExp(`(${DICE})\\s+((?:[a-z]+,?\\s+){0,8}?)damage(?=([^.]*))`, "gi");
+const DAMAGE_EQUAL = new RegExp(
+  `((?:(?:${TYPES}),?\\s+(?:or\\s+)?)*)damage (?:to [a-z ]{1,24}?)?equal to\\s+(${DICE})(?:\\s*(?:\\+|plus)\\s*your\\s+(spellcasting ability modifier|[a-z]+ modifier))?`,
+  "gi",
+);
+const DAMAGE_BASE = new RegExp(`base damage is\\s+(${DICE})`, "gi");
+/** Dice a higher slot adds, in the wordings the books use; the first that matches. */
+const UPCAST = [
+  /(?:damage|healing)[^.]*?(?:increases?|extra)[^.]*?by\s+(\d+d\d+)[^.]*?(?:each|every)[^.]*?(?:slot(?: level)?s?|levels?) above/i,
+  /(\d+d\d+)[^.]{0,60}?for (?:each|every) (?:spell )?(?:slot )?levels? above/i,
+  /for each (?:spell )?slot level above[^.]*?damage[^.]*?increases by (\d+d\d+)/i,
+];
+
 export function parseRollInfo(html: string, ctx: DcContext): RollInfo {
   const text = plain(html);
-  const info: RollInfo = { saves: [], damage: [], healing: [], cantripScaling: /when you reach (?:5th|levels? 5)/i.test(text) };
+  const info: RollInfo = {
+    saves: [],
+    damage: [],
+    healing: [],
+    // The damage grows with the character. A cantrip whose range grows (2024 Spare the Dying) is not scaled.
+    cantripScaling: /damage increases[^.]*when you reach/i.test(text) || /when you reach (?:5th|levels? 5)[^.]*\(\d+d\d+\)/i.test(text),
+  };
   if (/spell attack/i.test(text)) info.attack = "spell";
   else if (/weapon attack/i.test(text)) info.attack = "weapon";
   const dc = findDc(text, ctx);
   const seen = new Set<string>();
-  for (const m of text.matchAll(/(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+(?:saving throw|save)/gi)) {
+  // A save the creature makes. "Advantage on Dexterity saving throws" (Haste) and "a -2 penalty to AC and Dexterity
+  // saving throws" (Slow) name saves in the plural and ask for none.
+  for (const m of text.matchAll(/(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s+(?:saving throw|save)(s?)(?!d)/gi)) {
+    // In the plural only when the creatures make them ("must make Charisma saving throws": Bane).
+    // "You make Constitution saving throws with advantage" (Guardian of Nature) asks for none either.
+    if (
+      m[2] &&
+      (!/\bmake\s*$/i.test(text.slice(Math.max(0, m.index - 12), m.index)) ||
+        /^\s*with (?:dis)?advantage/i.test(text.slice(m.index + m[0].length)))
+    )
+      continue;
     const a = ABILITIES.find((x) => x.toLowerCase() === m[1].toLowerCase())!;
     if (!seen.has(a)) {
       seen.add(a);
       info.saves.push({ ability: a, dc });
     }
   }
+  const spellMod = ctx.spellDc === undefined ? undefined : ctx.spellDc - 8 - ctx.proficiency;
+  const found: { at: number; expr: string; type: string }[] = [];
+  // "8d6 fire damage", "5d8 acid, cold, fire, lightning, or thunder damage", "3d8 nonmagical bludgeoning damage",
+  // "1d8 extra damage".
+  for (const m of text.matchAll(DAMAGE_AFTER)) {
+    const words = m[2].toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const extra = words.some((w) => /^(additional|extra|more)$/.test(w));
+    const rest = words.filter((w) => !/^(additional|extra|more|nonmagical|magical)$/.test(w));
+    if (rest.includes("of")) continue;
+    // Extra dice for each slot level are what a higher slot adds, not a roll of their own.
+    if (extra && /(?:slot|level)s? above|for (?:each|every)/i.test(m[3])) continue;
+    const type = rest.join(" ");
+    if (rest.length > 1 && !TYPE_LIST.test(type)) continue;
+    found.push({ at: m.index, expr: m[1].replace(/\s+/g, ""), type });
+  }
+  // "Force damage equal to 1d8 plus your spellcasting ability modifier" (Spiritual Weapon, Flame Blade, Magic Stone).
+  for (const m of text.matchAll(DAMAGE_EQUAL)) {
+    const what = (m[3] ?? "").toLowerCase();
+    const add = !what ? undefined : what.startsWith("spellcasting") ? spellMod : ctx.mods[what.split(" ")[0]];
+    found.push({
+      at: m.index,
+      expr: m[2].replace(/\s+/g, "") + (add ? `${add > 0 ? "+" : ""}${add}` : ""),
+      type: m[1].toLowerCase().trim().replace(/\s+/g, " "),
+    });
+  }
+  // "The spell's base damage is 12d6" (Delayed Blast Fireball).
+  for (const m of text.matchAll(DAMAGE_BASE)) found.push({ at: m.index, expr: m[1].replace(/\s+/g, ""), type: "" });
   const dmgSeen = new Set<string>();
-  for (const m of text.matchAll(/(\d+d\d+(?:\s*\+\s*\d+)?)\s+(?:([a-z]+)\s+)?damage/gi)) {
-    const expr = m[1].replace(/\s+/g, "");
-    const type = (m[2] ?? "").toLowerCase();
-    const key = `${expr}|${type}`;
-    if (!dmgSeen.has(key) && !/^(additional|extra|more|of)$/.test(type)) {
-      dmgSeen.add(key);
-      info.damage.push({ expr, type });
-    }
+  for (const f of found.sort((x, y) => x.at - y.at)) {
+    const key = `${f.expr}|${f.type}`;
+    if (dmgSeen.has(key)) continue;
+    dmgSeen.add(key);
+    info.damage.push({ expr: f.expr, type: f.type });
   }
   // The dice the text raises by character level replace the first-level dice of the same size.
   const steps = levelSteps(text);
@@ -104,7 +161,6 @@ export function parseRollInfo(html: string, ctx: DcContext): RollInfo {
   )) {
     const what = (m[2] ?? "").toLowerCase();
     const word = what.split(" ")[0];
-    const spellMod = ctx.spellDc === undefined ? undefined : ctx.spellDc - 8 - ctx.proficiency;
     const add = !what
       ? undefined
       : what.startsWith("spellcasting")
@@ -114,11 +170,28 @@ export function parseRollInfo(html: string, ctx: DcContext): RollInfo {
           : ctx.classLevels?.[word];
     info.healing.push(m[1].replace(/\s+/g, "") + (add ? `${add > 0 ? "+" : ""}${add}` : ""));
   }
-  const up =
-    /(?:damage|healing)[^.]*?(?:increases?|extra)[^.]*?by\s+(\d+d\d+)[^.]*?(?:each|every)[^.]*?(?:slot )?level above/i.exec(text) ??
-    /(\d+d\d+)\s+for each (?:slot )?level above/i.exec(text);
-  if (up) info.upcast = { dice: up[1], perLevel: true };
+  for (const re of UPCAST) {
+    const up = re.exec(text);
+    if (!up) continue;
+    // "for every two slot levels above 2nd" (2014 Spiritual Weapon, Flame Blade, Spirit Shroud).
+    info.upcast = { dice: up[1], perLevel: true, ...(/every two (?:spell )?(?:slot )?levels/i.test(up[0]) ? { every: 2 } : {}) };
+    // Two rolls raised apart in one sentence ("the damage the wall deals when it appears increases by 2d6, and the
+    // damage from passing through the sheet of frigid air increases by 1d6": Wall of Ice; Bigby's Hand's fist and
+    // grasp): each goes, in the text's order, to the next roll of its die size.
+    const each = [...up[0].matchAll(/increases by (\d+d(\d+))/gi)];
+    if (each.length > 1)
+      for (const e of each) {
+        const d = info.damage.find((x) => !x.upcast && new RegExp(`^\\d+d${e[2]}(?!\\d)`).test(x.expr));
+        if (d) d.upcast = e[1];
+      }
+    break;
+  }
   return info;
+}
+
+/** What a higher slot adds to one damage roll: its own dice where the text names them, else the spell's. */
+export function upcastOf(info: RollInfo, d: { upcast?: string }): RollInfo["upcast"] {
+  return d.upcast && info.upcast ? { ...info.upcast, dice: d.upcast } : info.upcast;
 }
 
 /** Applies cantrip tiers and slot upcasting to a dice expression. */
@@ -138,9 +211,14 @@ export function scaleDamage(
   let count = Number(m[1]);
   if (o.cantrip && o.cantripScaling)
     count *= 1 + (o.characterLevel >= 5 ? 1 : 0) + (o.characterLevel >= 11 ? 1 : 0) + (o.characterLevel >= 17 ? 1 : 0);
+  let rest = m[3];
   if (!o.cantrip && o.upcast && o.castLevel > o.spellLevel) {
+    const steps = Math.floor((o.castLevel - o.spellLevel) / (o.upcast.every ?? 1));
     const u = /^(\d+)d(\d+)$/.exec(o.upcast.dice);
-    if (u && u[2] === m[2]) count += Number(u[1]) * (o.castLevel - o.spellLevel);
+    if (u && u[2] === m[2]) count += Number(u[1]) * steps;
+    // Dice of another size go to their own term: Chaos Bolt's 2d8 + 1d6 gains a d6 for each level.
+    else if (u)
+      rest = rest.replace(new RegExp(`\\+(\\d+)d${u[2]}(?!\\d)`), (_, n: string) => `+${Number(n) + Number(u[1]) * steps}d${u[2]}`);
   }
-  return `${count}d${m[2]}${m[3]}`;
+  return `${count}d${m[2]}${rest}`;
 }

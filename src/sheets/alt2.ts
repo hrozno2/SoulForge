@@ -1,6 +1,7 @@
 /** Fills the circular "Alternative 2" 2014 sheet. It has no form fields, so each box was measured on the page. */
 import type { FillData } from "./data";
 import type { Sink, W } from "./forms";
+import { skillName } from "../aurora/skillName";
 
 const find = (ws: W[], name: string) => ws.find((w) => w.name === name);
 
@@ -113,7 +114,7 @@ export function fillAlt2(ws: W[], d: FillData, sink: Sink): void {
     "skills",
     Object.entries(d.skills)
       .filter(([, k]) => k.prof)
-      .map(([n, k]) => `${n.replace(/\b\w/g, (c) => c.toUpperCase())} ${k.bonus}`)
+      .map(([n, k]) => `${skillName(n)} ${k.bonus}`)
       .join(", "),
   );
   const gear = [d.armorWorn, ...d.weaponsText.split("\n"), ...d.otherGear.split("\n")].filter(Boolean);

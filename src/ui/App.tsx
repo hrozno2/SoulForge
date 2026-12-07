@@ -46,7 +46,7 @@ import { MoveDialog } from "./MoveDialog";
 import { SheetGlance } from "./SheetGlance";
 import { cardFacts } from "../aurora/cardFacts";
 import { idbFileCache, keptStore, trashCharacter } from "../aurora/storage";
-import { keptAsSource, keptContentOf, lacking } from "../aurora/keptContent";
+import { keptAsSource, keptContentOf, lacking, namedIds, withGone, type KeptContent } from "../aurora/keptContent";
 import { updatedRecord } from "./moveAll";
 import { moveOffered, standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { holdsAurora } from "../aurora/sourceFamily";
@@ -252,17 +252,43 @@ export function App() {
   const updater = useUpdater();
 
   // Working out the character; logged only when slow (A2.11), with what the character is made of.
+  // What the character names and the loaded content no longer has (homebrew that was deleted, a book that was
+  // removed): read from the content kept with it, so the thing keeps its name and its numbers (never unrecoverable).
+  const goneIds = useMemo(
+    () =>
+      content.ready
+        ? [...namedIds(character)]
+            .filter((x) => !content.reg.get(x))
+            .sort()
+            .join(" ")
+        : "",
+    [character, content.reg, content.ready],
+  );
+  const [keptRead, setKeptRead] = useState<{ id: string; gone: string; kept?: KeptContent }>();
+  useEffect(() => {
+    let live = true;
+    if (goneIds) void keptStore.get(id).then((kept) => live && setKeptRead({ id, gone: goneIds, kept }));
+    return () => {
+      live = false;
+    };
+  }, [id, goneIds]);
+  /** Kept content was asked for and is not read yet: nothing is kept afresh until it is, or it would be forgotten. */
+  const keptPending = !!goneIds && (keptRead?.id !== id || keptRead.gone !== goneIds);
+  const charReg = useMemo(
+    () => (goneIds && keptRead?.id === id ? withGone(content.reg, character, keptRead.kept) : content.reg),
+    [goneIds, keptRead, id, content.reg], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const r = useMemo(
     () =>
       timed(
         "engine",
         "resolve",
-        () => resolve(character, content.reg),
+        () => resolve(character, charReg),
         50,
         () =>
           `${character.classes.map((c) => `${content.reg.get(c.classId)?.name ?? c.classId} ${c.level}`).join("/")}, ${Object.keys(character.selections).length} picks`,
       ),
-    [character, content.reg],
+    [character, charReg], // eslint-disable-line react-hooks/exhaustive-deps
   );
   /** Built on Aurora's content, which this app no longer loads (D7): it needs moving to 5e.tools. */
   const cutOff = content.ready && lacking(character, content.reg).length > 0;
@@ -294,11 +320,12 @@ export function App() {
   // Every character keeps the content it stands on, a moment after each change, while that content is loaded: so it
   // can be read and moved whatever is removed later (Chris 2026-11-29: no character is ever unrecoverable).
   useEffect(() => {
-    if (!content.ready || resume !== "ready" || heldElsewhere || cutOff) return;
+    if (!content.ready || resume !== "ready" || heldElsewhere || cutOff || keptPending) return;
     if (!character.race && !character.classes.length && !character.background) return;
-    const t = setTimeout(() => void keptStore.put(id, keptContentOf(r, APP_VERSION)).catch(() => undefined), 1500);
+    const before = goneIds ? keptRead?.kept : undefined;
+    const t = setTimeout(() => void keptStore.put(id, keptContentOf(r, APP_VERSION, before)).catch(() => undefined), 1500);
     return () => clearTimeout(t);
-  }, [r, id, content.ready, resume, heldElsewhere, cutOff]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [r, id, content.ready, resume, heldElsewhere, cutOff, keptPending]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content the character's rules point at but nothing loaded has (the engine's warnings), when that changes (A2.11).
   const warned = useRef("");
   useEffect(() => {

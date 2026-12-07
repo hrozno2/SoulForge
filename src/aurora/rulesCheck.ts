@@ -1042,7 +1042,10 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   for (const x of refs) {
     if (!x.ref?.subclassLevel) continue;
     const subs = r.active.filter((a) => a.el.type === "Archetype" && a.root === `class:${x.c.classId}`);
-    if (x.c.level >= x.ref.subclassLevel && subs.length !== 1)
+    // None yet with its choice still open: that is an open choice (reported as one), not a broken rule.
+    const open =
+      !subs.length && r.slots.some((s) => s.rule.type === "Archetype" && s.root === `class:${x.c.classId}` && stillToChoose(s, r));
+    if (x.c.level >= x.ref.subclassLevel && subs.length !== 1 && !open)
       add("Subclass", `${x.el.name} ${x.c.level} should have one subclass (from level ${x.ref.subclassLevel}), has ${subs.length}`);
     if (x.c.level < x.ref.subclassLevel && subs.length)
       add(

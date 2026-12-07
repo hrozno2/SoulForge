@@ -9068,8 +9068,9 @@ body[data-dragging="application/x-sf-magicitem"] .board-equipment {
   top: -12px;
   z-index: 3;
   margin: -12px -18px 8px;
-  padding: 6px 0 4px;
-  background: linear-gradient(180deg, var(--panel) 75%, transparent);
+  padding: 6px 0 10px;
+  /* Solid behind the pictures and their labels: the fade starts under them (the list scrolled through the labels). */
+  background: linear-gradient(180deg, var(--panel) calc(100% - 8px), transparent);
   align-items: center;
   gap: 10px;
 }

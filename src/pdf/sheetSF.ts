@@ -5,6 +5,7 @@
  */
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
 import type { FillData } from "../sheets/data";
+import { skillName } from "../aurora/skillName";
 
 interface Fonts {
   r: PDFFont;
@@ -30,7 +31,7 @@ const ABILITIES: { id: string; name: string; skills: string[] }[] = [
   { id: "charisma", name: "Charisma", skills: ["deception", "intimidation", "performance", "persuasion"] },
 ];
 
-const title = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
+const title = skillName;
 
 class Sheet {
   page!: PDFPage;

@@ -6,6 +6,7 @@ import type { AElement } from "../aurora/types";
 import { FORM_KINDS, applyDamage, applyHealing, statBlockHp, trackedHp, type WildShape } from "./hpModel";
 import { CompanionCard } from "./ManageTab";
 import type { ARegistry } from "../aurora/registry";
+import { skillName } from "../aurora/skillName";
 
 type SetCharacter = (fn: (c: Character) => Character) => void;
 
@@ -71,11 +72,7 @@ export function FormCard({ b }: { b: FormBlock }) {
           </span>
         ))}
       </div>
-      {skills.length > 0 && (
-        <p className="form-card-skills">
-          {skills.map((k) => `${k.name.replace(/\b\w/g, (c) => c.toUpperCase())} ${SIGNED(k.bonus)}`).join(" · ")}
-        </p>
-      )}
+      {skills.length > 0 && <p className="form-card-skills">{skills.map((k) => `${skillName(k.name)} ${SIGNED(k.bonus)}`).join(" · ")}</p>}
       {b.notes.length > 0 && (
         <ul className="form-card-notes">
           {b.notes.map((n) => (

@@ -88,7 +88,7 @@ export function HomebrewBuilder({ content, classNames }: { content: ContentState
     if (
       !(await askConfirm({
         title: `Delete ${e.name || "this entry"}?`,
-        message: "It is removed from your homebrew content. Characters that use it will show it as missing.",
+        message: "It is removed from your homebrew content. Characters that already have it keep it; it is no longer offered in the lists.",
       }))
     )
       return;

@@ -10,7 +10,7 @@ import { normalizeCharacter } from "./character";
 import { resolve } from "./engine";
 import { makeBackup, restoreBackup } from "./backup";
 import { newCharacter } from "./character";
-import { isKeptContent, keptAsSource, keptContentOf, lacking, registryWithKept } from "./keptContent";
+import { isKeptContent, keptAsSource, keptContentOf, lacking, registryWithKept, withGone } from "./keptContent";
 import { closeDb, keptStore, listCharacters, purgeTrashed, saveCharacterRecord, trashCharacter } from "./storage";
 import { randomCharacter } from "./randomCharacter";
 import { buildSheet } from "./sheet";
@@ -159,5 +159,49 @@ describe("kept content on the free rules", () => {
     expect(isKeptContent({ elements: [{ name: "no id" }] })).toBe(false);
     expect(isKeptContent(null)).toBe(false);
     expect(newCharacter().classes).toEqual([]);
+  });
+});
+
+// Found by clicking around (2026-12-07): a homebrew sword was deleted while a character carried it. The class, species
+// and background were all still there, so the character counted as whole: the next save kept its content afresh,
+// without the sword, and the inventory showed "ID_HB_WEAPON_…" where its name had been.
+describe("a thing the character carries, whose content was removed", () => {
+  const srd = loadContentSet("", "srd");
+  const sword = srd.ofType("Weapon").find((e) => e.name === "Longsword")!;
+  const blade = { ...sword, id: "ID_HB_WEAPON_TESTBLADE", name: "Test Blade", source: "My homebrew" };
+  const withBlade = registryWithKept(srd, [{ version: "test", elements: [blade] }]);
+  let seed = 11;
+  const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const ch = normalizeCharacter(
+    JSON.parse(JSON.stringify(randomCharacter(srd, 3, { legacy: true, playtest: false, unusual: false, scifi: false }, rng))),
+  );
+  ch.inventory.push({ uid: "blade", id: blade.id, qty: 1, equipped: true, attuned: false });
+  const kept = keptContentOf(resolve(ch, withBlade), "test");
+
+  it("is kept with it while it is loaded", () => {
+    expect(kept.elements.find((e) => e.id === blade.id)?.name).toBe("Test Blade");
+  });
+
+  it("stays kept at every later save, though nothing loaded has it any more", () => {
+    expect(lacking(ch, srd), "the character still counts as whole").toEqual([]);
+    const later = keptContentOf(resolve(ch, srd), "test", kept);
+    expect(later.elements.find((e) => e.id === blade.id)?.name).toBe("Test Blade");
+    // And a save after that one.
+    const last = keptContentOf(resolve(ch, srd), "test", later);
+    expect(last.elements.find((e) => e.id === blade.id)?.name).toBe("Test Blade");
+    // Nothing else is carried from before: what is loaded has the last word.
+    expect(last.elements.length).toBe(keptContentOf(resolve(ch, srd), "test").elements.length + 1);
+  });
+
+  it("is read from what was kept: its name, and its attack on the sheet", () => {
+    const reg = withGone(srd, ch, kept);
+    expect(reg.get(blade.id)?.name).toBe("Test Blade");
+    expect(buildSheet(resolve(ch, reg)).attacks.map((a) => a.name)).toContain("Test Blade");
+    // It is the character's alone: nothing else of what was kept comes back, and with nothing gone the content is as loaded.
+    expect(reg.all().length).toBe(srd.all().length + 1);
+    ch.inventory.pop();
+    expect(withGone(srd, ch, kept)).toBe(srd);
+    ch.inventory.push({ uid: "blade", id: blade.id, qty: 1, equipped: true, attuned: false });
+    expect(withGone(srd, ch, undefined)).toBe(srd);
   });
 });

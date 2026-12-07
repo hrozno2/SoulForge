@@ -6,7 +6,7 @@
  */
 import type { Character } from "../aurora/character";
 import { resolve } from "../aurora/engine";
-import { keptContentOf, lacking, registryWithKept, type KeptContent } from "../aurora/keptContent";
+import { keptContentOf, lacking, registryWithKept, withGone, type KeptContent } from "../aurora/keptContent";
 import { readableCharacter, type ReadableCharacter } from "../aurora/readable";
 import type { ARegistry } from "../aurora/registry";
 
@@ -32,11 +32,12 @@ export function characterFile(
 ): CharacterFile {
   try {
     const whole = loaded && !lacking(ch, loaded).length;
-    const reg = whole ? loaded : keptBefore ? registryWithKept(loaded, [keptBefore]) : undefined;
+    // Whole, with what it names and the content has lost since read from what was kept (an item of deleted homebrew).
+    const reg = whole ? withGone(loaded, ch, keptBefore) : keptBefore ? registryWithKept(loaded, [keptBefore]) : undefined;
     if (!reg || lacking(ch, reg).length) return keptBefore ? { ...ch, kept: keptBefore } : ch;
     const r = resolve(ch, reg);
     // Fresh from what is loaded when it can be; else as it was kept.
-    return { ...ch, kept: whole ? keptContentOf(r, version) : keptBefore, readable: readableCharacter(r) };
+    return { ...ch, kept: whole ? keptContentOf(r, version, keptBefore) : keptBefore, readable: readableCharacter(r) };
   } catch {
     return keptBefore ? { ...ch, kept: keptBefore } : ch;
   }

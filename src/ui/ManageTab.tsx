@@ -10,8 +10,9 @@ import { SlotList, tabOfSlot, type SetCharacter } from "./Slots";
 import { Html } from "./Html";
 import { Journal } from "./Journal";
 import { useUi } from "./Learn";
-import { companionHtml } from "../aurora/companion";
+import { companionHtml, mountsToOffer } from "../aurora/companion";
 import { twinKey } from "../engine/timeline";
+import { skillName } from "../aurora/skillName";
 
 type Sub = "options" | "bonuses" | "additions" | "attacks" | "companions";
 const SUBS: [Sub, string][] = [
@@ -263,7 +264,7 @@ const BONUS_PRESETS: [string, string][] = [
     "sleight of hand",
     "stealth",
     "survival",
-  ].map((k): [string, string] => [k.replace(/\b\w/g, (c) => c.toUpperCase()), `${k}:misc`]),
+  ].map((k): [string, string] => [skillName(k), `${k}:misc`]),
 ];
 
 /** Table rulings and homebrew: add a number to any statistic. */
@@ -564,7 +565,7 @@ function Companions({ r, ch, set, onDetail }: { r: Resolved; ch: Character; set:
   const [kind, setKind] = useState<"all" | "companion" | "mount">("all");
   const pool = useMemo(() => {
     const companions = r.reg.ofType("Companion");
-    const mounts = r.reg.ofType("Item").filter((i) => /mount/i.test(i.setters.category?.value ?? ""));
+    const mounts = mountsToOffer(r.reg);
     return { companions, mounts };
   }, [r.reg]);
   const found = useMemo(() => {
@@ -586,7 +587,7 @@ function Companions({ r, ch, set, onDetail }: { r: Resolved; ch: Character; set:
           [
             ["all", "All"],
             ["companion", "Familiars and creatures"],
-            ["mount", "Mounts"],
+            ["mount", "Mounts and vehicles"],
           ] as const
         ).map(([k, label]) => (
           <button key={k} className={kind === k ? "pill active" : "pill"} onClick={() => setKind(k)}>

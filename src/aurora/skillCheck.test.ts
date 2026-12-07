@@ -130,6 +130,30 @@ describe.skipIf(!REF || !existsSync(REF))("cantrips not picked yet are a choice,
     });
 });
 
+// Play-test, 2026-12-07: a Wizard levelled to 4 read "1 to fix: Wizard 4 should have one subclass, has 0" in red,
+// beside "Arcane Tradition: 1 to choose". The same as the cantrips above: a pick still open is an open choice.
+describe.skipIf(!REF || !existsSync(REF))("a subclass not picked yet is a choice, not a broken rule", () => {
+  const ref: RefClass[] = REF && existsSync(REF) ? JSON.parse(readFileSync(REF, "utf8")) : [];
+  const found = (ch: Character) => {
+    const r = resolve(ch, reg);
+    return checkCharacter(r, buildSheet(r), ref)
+      .filter((f) => f.rule === "Subclass")
+      .map((f) => f.detail);
+  };
+  for (const year of ["2014", "2024"])
+    it(`every ${year} class at level 4 with its subclass open or picked`, () => {
+      for (const c of reg.ofType("Class").filter((x) => x.source.includes(year))) {
+        const ch: Character = { ...newCharacter(), classes: [{ classId: c.id, level: 4 }] };
+        expect(found(ch), c.name).toEqual([]);
+      }
+      // Picked, it is as sound as before.
+      const wizard = cls("Wizard", year);
+      const ch: Character = { ...newCharacter(), classes: [{ classId: wizard.id, level: 4 }] };
+      const slot = resolve(ch, reg).slots.find((x) => x.rule.type === "Archetype")!;
+      expect(found({ ...ch, selections: { [slot.key]: [slot.options[0].id] } })).toEqual([]);
+    });
+});
+
 // Play-test, 2026-12-04: a free-rules Dwarf Cleric had 10 hit points; Dwarven Toughness makes it 11. The trait's text
 // said so and no rule did, and the rules check adds up only the rules it finds. Every feature whose text raises the
 // hit point maximum for good has a rule for it, on the free rules and on everything else.

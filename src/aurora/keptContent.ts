@@ -33,8 +33,70 @@ const idsIn = (v: unknown, out: Set<string>, depth = 0): void => {
     }
 };
 
-/** Every element the resolved character uses, as the loaded content has it. */
-export function keptContentOf(r: Resolved, version: string): KeptContent {
+/** Every id the character itself names: picks, gear, prepared spells, companions, favorites, what Play counts by id. */
+export function namedIds(ch: Character): Set<string> {
+  const out = new Set<string>();
+  idsIn(ch, out);
+  return out;
+}
+
+/** `first` and everything its elements grant, as `get` has them. */
+function withGrants(first: Iterable<string>, get: (id: string) => AElement | undefined): Map<string, AElement> {
+  const out = new Map<string, AElement>();
+  const add = (id: string) => {
+    const el = out.has(id) ? undefined : get(id);
+    if (el) out.set(id, el);
+    return el;
+  };
+  let layer: AElement[] = [];
+  for (const id of first) {
+    const el = add(id);
+    if (el) layer.push(el);
+  }
+  // What those grant or name in their own rules, so that nothing they lead to is missing when worked out again.
+  for (let depth = 0; depth < 12 && layer.length; depth++) {
+    const next: AElement[] = [];
+    for (const el of layer)
+      for (const rule of [...el.rules, ...(el.multiclass?.rules ?? [])])
+        if (rule.kind === "grant" && rule.id) {
+          const got = add(rule.id);
+          if (got) next.push(got);
+        }
+    layer = next;
+  }
+  return out;
+}
+
+/**
+ * What a character names that `reg` no longer has, as it was kept with it: an item of homebrew that was deleted, a
+ * spell of a book that was removed. With what those grant, and their books.
+ */
+export function goneButKept(ch: Character, reg: ARegistry, kept: KeptContent | undefined): AElement[] {
+  if (!kept?.elements.length) return [];
+  const was = new Map(kept.elements.map((e) => [e.id, e]));
+  const gone = [...namedIds(ch)].filter((id) => !reg.get(id) && was.has(id));
+  if (!gone.length) return [];
+  const out = withGrants(gone, (id) => (reg.get(id) ? undefined : was.get(id)));
+  const books = new Set([...out.values()].map((e) => e.source));
+  for (const el of kept.elements) if (el.type === "Source" && books.has(el.name) && !reg.get(el.id)) out.set(el.id, el);
+  return [...out.values()];
+}
+
+/**
+ * The loaded content, with what the character names and it lacks put under it from the character's kept content.
+ * `loaded` itself where nothing is gone. Only what this character names comes back: the rest of what was removed stays out.
+ */
+export function withGone(loaded: ARegistry, ch: Character, kept: KeptContent | undefined): ARegistry {
+  const gone = goneButKept(ch, loaded, kept);
+  return gone.length ? registryWithKept(loaded, [{ version: kept!.version, elements: gone }]) : loaded;
+}
+
+/**
+ * Every element the resolved character uses, as the loaded content has it. `before` is what was kept at the last
+ * save: what the character still names and the content has lost since is carried on from it, so a save never
+ * forgets a thing the character holds.
+ */
+export function keptContentOf(r: Resolved, version: string, before?: KeptContent): KeptContent {
   const reg = r.reg;
   const ids = new Set<string>(r.ids);
   for (const a of r.active) ids.add(a.el.id);
@@ -42,27 +104,9 @@ export function keptContentOf(r: Resolved, version: string): KeptContent {
     ids.add(s.owner.id);
     for (const id of s.chosen) ids.add(id);
   }
-  // Whatever else the character names: gear, prepared spells, companions, favorites, what Play counts by id.
-  idsIn(r.character, ids);
-  const out = new Map<string, AElement>();
-  const add = (id: string) => {
-    const el = reg.get(id);
-    if (el && !out.has(id)) out.set(id, el);
-    return el;
-  };
-  for (const id of ids) add(id);
-  // What those grant or name in their own rules, so that nothing they lead to is missing when worked out again.
-  let layer = [...out.values()];
-  for (let depth = 0; depth < 12 && layer.length; depth++) {
-    const next: AElement[] = [];
-    for (const el of layer)
-      for (const rule of [...el.rules, ...(el.multiclass?.rules ?? [])])
-        if (rule.kind === "grant" && rule.id && !out.has(rule.id)) {
-          const got = add(rule.id);
-          if (got) next.push(got);
-        }
-    layer = next;
-  }
+  for (const id of namedIds(r.character)) ids.add(id);
+  const out = withGrants(ids, (id) => reg.get(id));
+  for (const el of goneButKept(r.character, reg, before)) if (!out.has(el.id)) out.set(el.id, el);
   // The books, for each element's edition and kind.
   const books = new Set([...out.values()].map((e) => e.source));
   for (const el of reg.ofType("Source")) if (books.has(el.name)) out.set(el.id, el);

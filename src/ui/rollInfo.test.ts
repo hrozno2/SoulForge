@@ -17,6 +17,21 @@ describe("roll info", () => {
     expect(parseRollInfo("Make a ranged spell attack. On a hit, the target takes 1d10 fire damage.", ctx).attack).toBe("spell");
     expect(parseRollInfo("A creature regains 1d8 hit points.", ctx).healing).toEqual(["1d8"]);
   });
+  // Play-test, 2026-12-07: Cure Wounds rolled 2d8 and Second Wind 1d10; the rules add the spellcasting modifier and
+  // the Fighter level. Both editions' wording ("1d8 + your ..." and "2d8 plus your ...").
+  it("adds what the text adds to healing: the spellcasting modifier, an ability's, a class level", () => {
+    const c = { ...ctx, classLevels: { fighter: 5 } };
+    const heal = (t: string) => parseRollInfo(t, c).healing;
+    expect(heal("A creature regains a number of hit points equal to 1d8 + your spellcasting ability modifier.")).toEqual(["1d8+4"]);
+    expect(heal("The creature regains a number of Hit Points equal to 2d8 plus your spellcasting ability modifier.")).toEqual(["2d8+4"]);
+    expect(heal("You regain hit points equal to 1d10 + your fighter level.")).toEqual(["1d10+5"]);
+    expect(heal("You regain Hit Points equal to 1d10 plus your Fighter level.")).toEqual(["1d10+5"]);
+    expect(heal("It regains hit points equal to 1d6 + your Constitution modifier.")).toEqual(["1d6+2"]);
+    // What cannot be worked out is left off, as before, and nothing is added where the text adds nothing.
+    expect(heal("You regain hit points equal to 1d10 + your wizard level.")).toEqual(["1d10"]);
+    expect(parseRollInfo("Regains 1d8 + your spellcasting ability modifier.", { proficiency: 2, mods: {} }).healing).toEqual(["1d8"]);
+    expect(heal("Each creature regains 2d8 Hit Points.")).toEqual(["2d8"]);
+  });
   it("works out DCs from the wording", () => {
     expect(findDc("The DC equals 8 + your proficiency bonus + your Charisma modifier.", ctx)).toBe(15);
     expect(findDc("It must succeed on a DC 13 Constitution saving throw.", ctx)).toBe(13);

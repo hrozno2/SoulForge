@@ -9,6 +9,8 @@ import {
   unifiedBoxes,
   unifiedOf,
   unifiedOfSet,
+  waySummary,
+  waysDone,
   type Ability,
   type Grid,
 } from "../aurora/improvements";
@@ -81,7 +83,8 @@ export function ImprovementGrid({ grid, r, set }: { grid: Grid; r: Resolved; set
     setDraft(next);
     set((c) => ({ ...c, selections: { ...c.selections, ...boxesSelections(u!, next) } }));
   };
-  const done = u ? uDone : !!mode && cols.every(({ ci, n }) => !!picks[ci][n]);
+  // A way with no boxes (the 2014 improvement's "+2 Strength") is done when it is taken, not before.
+  const done = u ? uDone : !!mode && waysDone(grid, ch);
   // Folds like every choice: open while something is left to pick.
   const [folded, setFolded] = useState<boolean | null>(null);
   const isOpen = folded === null ? !done : !folded;
@@ -106,7 +109,11 @@ export function ImprovementGrid({ grid, r, set }: { grid: Grid; r: Resolved; set
           <span className={`slot-count ${done ? "full" : ""}`}>{done ? "done" : "choose"}</span>
         </span>
         <span className="slot-chosen">
-          {u ? [...new Set(ticked)].map((a) => `${cap(a)} +${ticked.filter((x) => x === a).length}`).join(" · ") : ""}
+          {u
+            ? [...new Set(ticked)].map((a) => `${cap(a)} +${ticked.filter((x) => x === a).length}`).join(" · ")
+            : mode
+              ? waySummary(grid, ch)
+              : ""}
         </span>
         <span className="chev">{isOpen ? "▾" : "▸"}</span>
       </button>

@@ -1,5 +1,50 @@
 # Where we left off
 
+## 2026-12-07: clicking around in Chris's place ("run a bunch of testing by opening it and clicking around"); not released
+
+Walked in the browser build: Build (a 2014 High Elf Wizard to level 4, a 2024 Dwarf Cleric 3 / Fighter 1), the
+backpack and shop, homebrew made, bought and deleted, Manage, Play (hit points, rests, slots, heal chips), Export.
+
+Found and fixed, each with a test:
+
+- **A thing the character holds lost its name when its content was removed (never unrecoverable).** A homebrew weapon
+  was deleted while a character carried it: the inventory showed "ID_HB_WEAPON_…", weight and attack gone. The class,
+  species and background were still loaded, so the character counted as whole, and the next save kept its content
+  afresh without the weapon. Now a save carries on what the character still names and the content has lost
+  (`keptContentOf(r, version, before)`), the open character reads such things from its kept content (`withGone`, in
+  App and in the character file), and nothing is kept afresh while the kept content is still being read. Checked by
+  hand: made "Keeper Blade", added it, deleted the homebrew, reopened: name, weight and kind stay. An item lost before
+  this fix reads "Item of content that is not loaded (id)". The delete dialog says characters keep it.
+- **A missing subclass was a red "to fix"** while its choice was still open (and set off the "no longer lines up"
+  banner). An open pick is an open choice.
+- **Healing chips left out what the text adds:** Cure Wounds rolled 2d8 with no spellcasting modifier, Second Wind
+  1d10 with no Fighter level.
+- **A spell from Magic Initiate read "No slots"** on a character with slots (`src/ui/lineSlots.ts`).
+- **The 2014 improvement's "which abilities" row read "done" with nothing chosen** (its ways have no boxes to tick);
+  a taken way now shows what it gives in the row's head (`waysDone`, `waySummary`).
+- **"Add a companion by hand" listed saddles, barding, feed and stabling**, and a mount twice where the content also
+  has the creature (`mountsToOffer`); the pill reads "Mounts and vehicles".
+- "Sleight Of Hand": one `skillName` for every sheet and tab.
+- Play's hit point bar before a method is chosen; the backpack's sticky head is solid behind its labels (the list
+  scrolled through them); an empty list says why ("1 match is locked, which this list hides" with a button, or the
+  remembered search with a button to clear it: an empty purse made the shop say only "Nothing matches").
+
+Seen and left from this round:
+
+- The free cast of Magic Initiate (a feature use, "1 of 1") is not tied to the spell's row.
+- "Spellcasting: High" on the sheet and the choice names "High spell" / "High language": the rule's name is part of
+  the saved key (`choiceKey`), so it needs a display title beside the name, not a rename.
+- The app's own Ability Score Improvement entry shows the tag "SRD 5.2.1 (2024)" in a 2014 list (both bundles share
+  the ID).
+- Play in a narrow window (820 px): a gap between Favorites and the sheet tabs, and the action table's head wraps.
+- The DICE button covering a Cast button was not reproduced at the page's foot (60 px of padding clears it); it does
+  cover whatever is scrolled under it.
+- For Chris to decide: a long or short rest acts at once, with no confirmation or undo; Manage's options
+  (Customized Ability Score Increases…) can be ticked on a 2024 species where they do nothing; Sell gives full price;
+  companions list each mount once per edition.
+- Not walked yet: Menu, rules search, themes, Foundry/Roll20 import, library file export and import, random
+  character, level up from Play, conditions, notes, the other sheets' PDF export.
+
 ## 2026-12-04, morning: the rest of the play-test walked (Chris: "can you walk through them yourself?", "cut it" for 0.31.1)
 
 Walked in the browser build on the free rules: equipment, level up to 3 with a subclass, a multiclass (Cleric and

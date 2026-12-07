@@ -22,6 +22,8 @@ export interface DcContext {
   mods: Record<string, number>;
   /** The character's level, for dice the text raises by level ("increases to 3d6 at 6th level"). */
   level?: number;
+  /** Levels in each class, by its name in lower case, for "1d10 + your fighter level". */
+  classLevels?: Record<string, number>;
 }
 
 /**
@@ -95,10 +97,23 @@ export function parseRollInfo(html: string, ctx: DcContext): RollInfo {
     // The steps are applied: a cantrip whose text lists them ("levels 5 (2d10), 11 (3d10)") is not scaled a second time.
     info.cantripScaling = false;
   }
+  // The dice, and what the text adds to them: "1d8 + your spellcasting ability modifier" (2014), "2d8 plus your
+  // spellcasting ability modifier" (2024), "1d10 + your fighter level". Left off when it cannot be worked out here.
   for (const m of text.matchAll(
-    /(?:regains?|restores?|heals?|hit points equal to|gains?)\s+(?:a number of hit points equal to\s+|(?:temporary )?hit points equal to\s+)?(\d+d\d+(?:\s*\+\s*\d+)?)/gi,
-  ))
-    info.healing.push(m[1].replace(/\s+/g, ""));
+    /(?:regains?|restores?|heals?|hit points equal to|gains?)\s+(?:a number of hit points equal to\s+|(?:temporary )?hit points equal to\s+)?(\d+d\d+(?:\s*\+\s*\d+)?)(?:\s*(?:\+|plus)\s*your\s+(spellcasting ability modifier|[a-z]+ modifier|[a-z]+ level))?/gi,
+  )) {
+    const what = (m[2] ?? "").toLowerCase();
+    const word = what.split(" ")[0];
+    const spellMod = ctx.spellDc === undefined ? undefined : ctx.spellDc - 8 - ctx.proficiency;
+    const add = !what
+      ? undefined
+      : what.startsWith("spellcasting")
+        ? spellMod
+        : what.endsWith("modifier")
+          ? ctx.mods[word]
+          : ctx.classLevels?.[word];
+    info.healing.push(m[1].replace(/\s+/g, "") + (add ? `${add > 0 ? "+" : ""}${add}` : ""));
+  }
   const up =
     /(?:damage|healing)[^.]*?(?:increases?|extra)[^.]*?by\s+(\d+d\d+)[^.]*?(?:each|every)[^.]*?(?:slot )?level above/i.exec(text) ??
     /(\d+d\d+)\s+for each (?:slot )?level above/i.exec(text);

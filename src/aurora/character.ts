@@ -848,9 +848,12 @@ export function openCharacter(
   return { character: { ...character, repairReport: [text, character.repairReport].filter(Boolean).join("\n\n") }, repaired };
 }
 
-/** The name to show for an inventory item: its own label, the element's name, or the custom name. */
+/**
+ * The name to show for an inventory item: its own label, the element's name, or the custom name. An item whose content
+ * is gone and was never kept says so in words, with its id for finding the content it came from.
+ */
 export function itemLabel(it: InvItem, name?: string): string {
-  const base = it.label?.trim() || name || it.custom?.name || it.id;
+  const base = it.label?.trim() || name || it.custom?.name || (it.id ? `Item of content that is not loaded (${it.id})` : "Item");
   return it.magic && !/[+]\d/.test(base) ? `${base} +${it.magic}` : base;
 }
 

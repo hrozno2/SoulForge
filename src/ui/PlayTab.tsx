@@ -46,15 +46,18 @@ import { isAvailable, usedAfterClick } from "./pips";
 import { CompanionCard } from "./ManageTab";
 import { formStats } from "../aurora/forms";
 import type { SetCharacter } from "./Slots";
+import { skillName } from "../aurora/skillName";
+import { lineSlots } from "./lineSlots";
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
-const skillLabel = (id: string) => id.replace(/\b\w/g, (c) => c.toUpperCase());
+const skillLabel = skillName;
 /** Numbers a description can refer to when it names a DC. */
 const dcContext = (sheet: SheetData, spellDc?: number): DcContext => ({
   level: sheet.level,
   spellDc: spellDc ?? sheet.casting[0]?.dc,
   proficiency: sheet.proficiency,
   mods: Object.fromEntries(sheet.abilities.map((a) => [ABILITY_LABEL[a.id].toLowerCase(), a.mod])),
+  classLevels: Object.fromEntries(sheet.hitDice.map((h) => [h.name.toLowerCase(), h.count])),
 });
 const roll = (label: string, bonus: number, opts?: RollOptions) =>
   requestRoll(label, `1d20${bonus >= 0 ? "+" : ""}${bonus}`, undefined, opts);
@@ -300,8 +303,11 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
             title="Choose fixed or rolled hit points"
             onClick={() => window.dispatchEvent(new CustomEvent("cf-hp"))}
           >
-            <div style={{ width: "100%" }} />
-            <span>{sheet.hp} · Configure</span>
+            {/* The hit points as they stand, as on the bar it becomes: a character at 0 of 36 read "36" on a full bar. */}
+            <div style={{ width: `${hpPart}%` }} />
+            <span>
+              {hp} / {sheet.hp} · Configure
+            </span>
           </button>
         )}
         {ch.play.tempHp > 0 && (
@@ -808,7 +814,9 @@ function SpellRow({
   ]
     .filter(Boolean)
     .join("");
-  const options = casting.slots.filter((x) => x.level >= level && x.used < x.total);
+  // A feat's spell (its line has no slots of its own) is cast with the character's slots where the feat says so.
+  const giver = casting.slots.length ? undefined : r.active.find((a) => a.el.name === casting.name)?.el.description;
+  const options = lineSlots(casting, sheet, giver).filter((x) => x.level >= level && x.used < x.total);
   const chosen = options.find((o) => o.level === slot) ?? options[0];
   const concentrates = s.isConcentration?.value === "true";
   const dc = dcContext(sheet, casting.dc);

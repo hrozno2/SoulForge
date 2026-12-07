@@ -26,3 +26,14 @@ describe.skipIf(!CONTENT)("companions from real content", () => {
     expect(fill.actions.length).toBeGreaterThan(0);
   });
 });
+
+// Found by clicking around (2026-12-07): "Add a companion by hand" listed saddles, barding, feed and stabling.
+describe("the mounts offered as a companion", () => {
+  it("are mounts and vehicles, not the tack and services sold with them", async () => {
+    const { loadContentSet } = await import("../engine/testContent");
+    const { mountsToOffer } = await import("./companion");
+    const names = mountsToOffer(loadContentSet("", "srd")).map((e) => e.name);
+    expect(names).toEqual(expect.arrayContaining(["Warhorse", "Camel", "Mastiff", "Cart", "Rowboat"]));
+    expect(names.filter((n) => /saddle|bridle|barding|feed|stabling/i.test(n))).toEqual([]);
+  });
+});

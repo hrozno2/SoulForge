@@ -391,6 +391,14 @@ export function Browse({
     const visible = lockMode === "hide" && disabledReason ? byText.filter((e) => chosenSet.has(e.id) || !disabledReason(e)) : byText;
     return applyFacets(visible, defs, sel, books);
   }, [items, q, sel, defs, books, lockMode, disabledReason, chosenSet]);
+  // What the search and filters match but "Locked: hide" keeps out of sight: an empty list says so (an empty purse hid
+  // every item of the shop, and the list said only "Nothing matches").
+  const lockedOut = useMemo(() => {
+    if (lockMode !== "hide" || !disabledReason) return 0;
+    const n = q.trim().toLowerCase();
+    const locked = items.filter((e) => (!n || e.name.toLowerCase().includes(n)) && !chosenSet.has(e.id) && !!disabledReason(e));
+    return applyFacets(locked, defs, sel, books).length;
+  }, [items, q, sel, defs, books, lockMode, disabledReason, chosenSet]);
   const lockedCount = useMemo(
     () => (disabledReason ? items.filter((e) => !chosenSet.has(e.id) && disabledReason(e)).length : 0),
     [items, disabledReason, chosenSet],
@@ -582,7 +590,23 @@ export function Browse({
         </div>
       )}
 
-      {groups.length === 0 && <p className="muted pad">Nothing matches. Try clearing a filter.</p>}
+      {groups.length === 0 && (
+        <p className="muted pad">
+          {/* What leaves the list empty, in words: hidden locked options, or the search (it is remembered per list). */}
+          {lockedOut ? (
+            <>
+              {lockedOut === 1 ? "1 match is" : `${lockedOut} matches are`} locked, which this list hides.{" "}
+              <button onClick={() => setLockMode("show")}>Show locked</button>
+            </>
+          ) : q.trim() ? (
+            <>
+              Nothing matches “{q.trim()}”. <button onClick={() => setQ("")}>Clear the search</button>
+            </>
+          ) : (
+            "Nothing matches. Try clearing a filter."
+          )}
+        </p>
+      )}
 
       {useCards && (mini || type === "Spell") ? (
         // Small cards for the board's lists, and spell scrolls (under level headings) for spells.

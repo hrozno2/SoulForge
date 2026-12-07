@@ -205,6 +205,36 @@ export function gridPicks(ch: Character, mode: GridMode): (Ability | undefined)[
 }
 
 /**
+ * The way of a grid that is taken: the one picked where there is a choice of ways, the only one where there is not.
+ * Undefined while the choice of ways is still open.
+ */
+export const modeTaken = (grid: Grid): GridMode | undefined => grid.modes.find((m) => !grid.modeKey || m.optionId === grid.chosenMode);
+
+/**
+ * Whether a grid of ways is settled: a way is taken and every box of it is ticked. A way with no boxes (the 2014
+ * improvement's "+2 Strength", which is fixed) is settled by taking it, and not before: with none taken it counted as
+ * done, since no box was left unticked.
+ */
+export function waysDone(grid: Grid, ch: Character): boolean {
+  const mode = modeTaken(grid);
+  return !!mode && gridPicks(ch, mode).every((col) => col.every(Boolean));
+}
+
+/** What a taken way gives, in words: "Intelligence +2", "Strength +1 · Wisdom +1". */
+export function waySummary(grid: Grid, ch: Character): string {
+  const mode = modeTaken(grid);
+  if (!mode || (grid.modeKey && !grid.chosenMode)) return "";
+  const sum = new Map<Ability, number>();
+  for (const f of mode.fixed) sum.set(f.ability, (sum.get(f.ability) ?? 0) + f.amount);
+  gridPicks(ch, mode).forEach((col, ci) => {
+    for (const a of col) if (a) sum.set(a, (sum.get(a) ?? 0) + mode.columns[ci].amount);
+  });
+  return ABILITY_ORDER.filter((a) => sum.has(a))
+    .map((a) => `${a.charAt(0).toUpperCase()}${a.slice(1)} +${sum.get(a)}`)
+    .join(" · ");
+}
+
+/**
  * Ticks one box: column `col`, instance `n`, ability `a` (undefined unticks). An ability is in one column only, so it
  * leaves the others. Returns the new selections for the mode's columns.
  */

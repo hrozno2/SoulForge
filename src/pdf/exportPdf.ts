@@ -10,6 +10,7 @@ import { drawSoulForgeSheet } from "./sheetSF";
 import { buildFillData } from "../sheets/data";
 import { translatable, translateAll, type BatchTranslator } from "./translate";
 import { lookup } from "./glossary";
+import { skillName } from "../aurora/skillName";
 
 export interface PdfOptions {
   paper: "a4" | "letter";
@@ -309,7 +310,7 @@ function formCard(r: Resolved, el: AElement, kind: FormKind): CardData {
     .filter((k) => k.bonus !== 0)
     .sort((x, y) => y.bonus - x.bonus)
     .slice(0, 8)
-    .map((k) => `${k.name.replace(/\b\w/g, (c) => c.toUpperCase())} ${sg(k.bonus)}`)
+    .map((k) => `${skillName(k.name)} ${sg(k.bonus)}`)
     .join(", ");
   return {
     title: el.name,

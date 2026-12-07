@@ -16,11 +16,12 @@ import { getSettings, useSettings } from "./Settings";
 import { SpellScope, spellScopeOf } from "./SpellScope";
 import { TranslateOptions, useTranslation } from "./TranslateOptions";
 import { TemplateExport } from "./SheetExport";
+import { skillName } from "../aurora/skillName";
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
 const rollBtn = (label: string, bonus: number, opts?: RollOptions) =>
   requestRoll(label, `1d20${bonus >= 0 ? "+" : ""}${bonus}`, undefined, opts);
-const skillLabel = (id: string) => id.replace(/\b\w/g, (c) => c.toUpperCase());
+const skillLabel = skillName;
 
 function ExportPanel({ r, sheet }: { r: Resolved; sheet: SheetData }) {
   const [open, setOpen] = useState(false);

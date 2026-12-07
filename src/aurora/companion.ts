@@ -1,4 +1,5 @@
 import type { ARegistry } from "./registry";
+import type { AElement } from "./types";
 
 /**
  * Companion stat blocks keep their traits, actions and reactions as lists of element ids.
@@ -45,4 +46,19 @@ export function companionBonuses(stats: { names(): string[]; get(n: string): num
     if (v) out.push(`${label(n.slice(10))} ${v >= 0 ? "+" : ""}${v}`);
   }
   return out;
+}
+
+/** Tack and services: sold beside mounts, and nothing that travels with the character as a companion does. */
+const TACK = /\b(saddle|saddlebags|bridle|barding|feed|stabling)\b/i;
+
+/**
+ * The mounts and vehicles to offer as a companion: the items of that kind, less the tack and services sold with them
+ * (a saddle, barding, a day's feed were listed as companions), and less a mount the content also has as a creature
+ * with its numbers (a Camel was listed twice: the creature is the one to add).
+ */
+export function mountsToOffer(reg: ARegistry): AElement[] {
+  const creatures = new Set(reg.ofType("Companion").map((c) => c.name.toLowerCase()));
+  return reg
+    .ofType("Item")
+    .filter((i) => /mount/i.test(i.setters.category?.value ?? "") && !TACK.test(i.name) && !creatures.has(i.name.toLowerCase()));
 }

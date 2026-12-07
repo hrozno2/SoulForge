@@ -2,8 +2,18 @@
 import { describe, expect, it } from "vitest";
 import { newCharacter, type Character } from "./character";
 import { resolve } from "./engine";
-import { boxesSelections, findGrids, setBoxesSelections, tickBox, tickUnified, unifiedOf, unifiedSelections } from "./improvements";
-import { loadTestContent } from "../engine/testContent";
+import {
+  boxesSelections,
+  findGrids,
+  setBoxesSelections,
+  tickBox,
+  tickUnified,
+  unifiedOf,
+  unifiedSelections,
+  waySummary,
+  waysDone,
+} from "./improvements";
+import { loadContentSet, loadTestContent } from "../engine/testContent";
 
 const C = process.env.SOULFORGE_RULES;
 
@@ -159,4 +169,30 @@ describe.skipIf(!C)("ability score increase grids", () => {
     const split = resolve({ ...ch, selections: { ...ch.selections, ...boxesSelections(u, boxes) } }, reg);
     expect([split.stats.get("wisdom") - r.stats.get("wisdom"), split.stats.get("dexterity") - r.stats.get("dexterity")]).toEqual([1, 1]);
   }, 600000);
+});
+
+// Found by clicking around (2026-12-07): a 2014 Wizard took "Ability Score Improvement" at level 4 and the row for
+// which abilities read "done" at once, with nothing chosen: its ways ("+2 Strength") have no boxes to tick, and a way
+// with no box left unticked counted as settled though no way was taken.
+describe("a 2014 ability score improvement on the free rules", () => {
+  const reg = loadContentSet("", "srd");
+  const ch = newCharacter();
+  ch.classes = [{ classId: "ID_5ET_CLASS_PHB_WIZARD", level: 4 }];
+  const feat = resolve(ch, reg).slots.find((s) => s.rule.type === "Feat" && s.options.some((o) => o.id === "ID_5ET_ASI_CHOICE"))!;
+  ch.selections[feat.key] = ["ID_5ET_ASI_CHOICE"];
+  const grid = (c: Character) => {
+    const r = resolve(c, reg);
+    return findGrids(r, r.slots).find((g) => g.anchor.owner.id === "ID_5ET_ASI_CHOICE")!;
+  };
+
+  it("is not done until a way is taken, and then says what it gives", () => {
+    const g = grid(ch);
+    expect(g.modes.length).toBeGreaterThan(6);
+    expect(waysDone(g, ch)).toBe(false);
+    expect(waySummary(g, ch)).toBe("");
+    const way = g.modes.find((m) => /\+1 Strength, \+1 Wisdom/.test(m.label))!;
+    const taken = { ...ch, selections: { ...ch.selections, [g.modeKey!]: [way.optionId!] } };
+    expect(waysDone(grid(taken), taken)).toBe(true);
+    expect(waySummary(grid(taken), taken)).toBe("Strength +1 · Wisdom +1");
+  });
 });

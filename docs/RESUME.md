@@ -184,6 +184,7 @@ Seen and left (none blocks a character):
 ## 2026-12-04, later: play-testing in Chris's place (a guided 2024 Dwarf Cleric on the free rules); not released
 
 Found and fixed, each with a test:
+
 - Dwarven Toughness had no rule in the bundled SRD (a Dwarf was 1 hit point short per level; 5e.tools' Foundry data
   gives the rule only on the Player's Handbook traits). textMechanics.ts hitPointsFromText reads "increases by 1, and
   by 1 every time you gain a level"; public/srd rebuilt (RULES_TIER=srd-bundle; one element changed per edition).
@@ -193,9 +194,9 @@ Found and fixed, each with a test:
   space shows its count before a first spell is picked (BuildBoard.tsx; e2e/guide.spec.ts).
 - The spell card's tabs showed the list through them when scrolled (styles.css).
 - The gates now run lint and the format check (CI failed a push on formatting alone); CI can be started by hand.
-Not walked yet: equipment, level up, Export and the printed sheet, a 2014 character, a second class.
-Seen and left: the tutorial opens at every start until "never" (by design); Druidic is offered among a Dwarf's
-languages (the choice offers every language by an earlier decision).
+  Not walked yet: equipment, level up, Export and the printed sheet, a 2014 character, a second class.
+  Seen and left: the tutorial opens at every start until "never" (by design); Druidic is offered among a Dwarf's
+  languages (the choice offers every language by an earlier decision).
 
 ## 2026-12-04: the nightly run's failures since 2026-11-29 (issues 13, 18, 19), found and fixed; not released
 
@@ -220,6 +221,7 @@ languages (the choice offers every language by an earlier decision).
 Chris: "cut a release". v0.31.0 is tagged (24975f8), built on every platform first time and published as Latest; CI green on the release commit. It carries everything in the section below: the dependency updates and the save file's promise (docs/SAVE-FORMAT.md, plain words that a character is rebuilt from).
 
 Open:
+
 - Dependabot PR 7 (tauri-action 0.6 to 1.0, release.yml only) is still open on purpose. Take it alone, at a release that changes nothing else, so a failed publish has one cause.
 - Play-testing in Chris's place.
 - Importer work (Roll20 2024 sheet, multi-file import) waits for files from Chris.
@@ -242,6 +244,7 @@ Open:
 ## 2026-11-29, evening: Chris: "widest most robust recovery", a system-neutral save file, fix what is open, cut a release
 
 Built, on main, and RELEASED as v0.30.0 (2026-11-29, Latest; every build passed first time; CI green on d321428):
+
 - The character file (every export): the character, `kept` (its content, keptContent.ts) and `readable` (itself in
   plain words, src/aurora/readable.ts). src/ui/characterFile.ts.
 - The last way back: public/element-names.json (names, kinds and books of Aurora's 13,000 elements, no text; made
@@ -258,6 +261,7 @@ To take them: one branch with both, then CI. 5, 6, 7 (GitHub actions), 10 (happy
 ## 2026-11-29: after v0.29.0, not released yet (Chris decides on 0.29.1)
 
 On main, pushed, gates green, Aurora-free check clean (6 in a row, seed 642558791):
+
 - eb026b2: every saved character shows as soon as the library is read (cards no longer wait for the content;
   `setCardFacts` backfills old saves).
 - 980d6fc: no character is ever unrecoverable. `src/aurora/keptContent.ts` (the elements a character uses, kept in the
@@ -270,6 +274,7 @@ Chris's decisions 2026-11-29 (also in memory): never an unrecoverable character 
 (feature builder, importer), not supported officially; no code signing; importer files come later from him.
 
 Open:
+
 - Chris: is "Put its content back" fine for Aurora-built characters too (it loads that character's slice of Aurora-
   derived content in the release), or only for other content?
 - Not built: recovery for a character cut off before 0.29.1 with its files gone and nothing kept. Would need a shipped
@@ -296,6 +301,7 @@ Gates green on the release state; the `fail=1` on 2935691 was the port collision
 while gates or a release run: they share ports 4173 and 4174).
 
 Open:
+
 - Chris tries "Update all" on his own library in the released app (only tested on the 15 fixture characters and in e2e).
 - The single "Update this character" puts the character on top of the list (an edit); Update all keeps the order.
 - Three Dependabot PRs wait for Chris: happy-dom 21, npm minor-and-patch (19, CI fails), cargo minor-and-patch (6, CI fails).
@@ -306,6 +312,7 @@ Open:
 ## 2026-11-28, evening: stopped at the usage edge (weekly Fable 71%, rule is 70%; reset 2026-12-01 01:00)
 
 Done since the afternoon pause:
+
 - Second Aurora-free check today clean (seed 565668674, 750d717): four in a row, logged (7d08443).
 - fc5d4ee, on main, NOT pushed: no card goes dark. `src/aurora/cardFacts.ts` (card facts kept with every saved
   record), `src/ui/readingContent.ts` (Aurora's files read for looking only), `src/ui/moveAll.ts` + Home's "Update
@@ -315,6 +322,7 @@ Done since the afternoon pause:
   character updated at once", real content), e2e release.spec.
 
 Running by themselves when this was written (results unread):
+
 1. Third Aurora-free check of the day, spare worktree, on 2935691: log `noaurora-5.log` in the session scratchpad;
    summary under `~/.soulforge-test/runs/full-no-aurora-<date>/summary.md`. Add its row to docs/NO-AURORA-RUNS.md
    (clean would be 5 in a row: D5's count reached).
@@ -323,6 +331,7 @@ Running by themselves when this was written (results unread):
    when last looked; the limit is 90). Size it from this run.
 
 Next, in order:
+
 - Gates green on fc5d4ee: push main, check CI. The gates on 2935691 ended `fail=1` in e2e with 50 passed and
   topbar.spec.ts:7 named; a browser test run in another worktree overlapped it (shared preview ports 4173/4174), so
   it is most likely that collision. If topbar fails again on fc5d4ee it is real: look at it.
@@ -367,6 +376,7 @@ committed with gates green unless said:
 
 State at the pause (Chris, about 11:45: "keep model limit quotes in mind, lets pause soon"; the 5-hour limit was at
 77%, the week at 42%):
+
 - Aurora-free checks: today's first was clean on b90aaf6 (3 in a row). The second was started about 11:35 in
   ../charforge-board on 750d717 (log: the session's scratchpad, noaurora-4.log; the run folder under
   ~/.soulforge-test/runs/full-no-aurora-2026-11-28T10-3*). Read its result, add the row to docs/NO-AURORA-RUNS.md,
@@ -480,6 +490,7 @@ With the release that carries D7: README.md still describes Aurora links and the
 content (lines 5, 13, 32, 158 to 176); rewrite those then, not before, since they describe v0.27.0 truthfully.
 
 Also done that night, after G:
+
 - Hardening, item 2's rest: src/aurora/elementShape.ts is the door every element passes into the registry (sound
   ones untouched, wrong-shaped fields repaired, nameless things left out; all real content passes untouched).
   src/engine/contentFuzz.test.ts damages content (cycles, dangling grants, impossible numbers, wrong shapes);
@@ -490,6 +501,7 @@ Also done that night, after G:
 - Loose end: a sense two features give is listed once, at its longest range (src/aurora/senses.ts).
 
 2026-11-24, morning:
+
 - The first Aurora-free full check FAILED on time only: five unit tests stalled about 7 minutes behind the content
   suites (docs/NO-AURORA-RUNS.md). Fuzz limits now count processor time (fuzzKit.ts workMs), and the full check's
   unit step runs a failed test once more (--retry=1). Clean runs in a row: 0 of the 5 that D5 asks for.
@@ -566,6 +578,7 @@ rule applies again except on the last day before a reset.
 
 Chris, later the same evening, on docs/PLAN-2026-11-23.md item 6: "basically everything in the plan is good to
 build". Decided, to build after the hardening below:
+
 - A. Board only: DONE 2026-11-23 and merged (the switch and the Settings row gone, `board` forced true, the six
   tabs-layout end-to-end tests ported to the board, the tests' default layout no longer tabs). LEFT, cleanup only:
   the dead tabs branches in App.tsx (every `board ?` / `!board`), Tutorial.tsx's tabs text, the tabs-only parts of
@@ -586,6 +599,7 @@ build". Decided, to build after the hardening below:
   clean (scheduled; first run tonight) and the move screen stays so existing characters can be moved.
 
 Order of work (tick off here as done; each with a failing test first, gates, CI, test app rebuilt):
+
 1. DONE in part: import check on the 5etools and srd sets read (every change an improvement or neutral: fewer open
    choices; the Artificer's Mending line). Accepting them with IMPORT_BASELINE=1 was started in the background
    (scratchpad baseline-2026-11-23.log; old snapshots kept as snapshots-<set>.before-2026-11-23): confirm it ended.
@@ -606,7 +620,6 @@ Order of work (tick off here as done; each with a failing test first, gates, CI,
 6. E3.3 importers; E3.5 homebrew; C6.3 card windows checked one by one.
 7. Loose ends: Blindsight listed twice; Mending on its own casting line on mixed content; Aurora sweep rows.
 
-
 ## 2026-11-23, building (Chris: use what is left of the week; from now on no limit on the last day before the reset)
 
 Done and pushed today, each with tests, gates green: the point-buy notice; filters through a restart; the shop as the
@@ -624,7 +637,6 @@ do and what to simplify. All of it is planned in docs/PLAN-2026-11-23.md. Linux:
 the 2014-sheet character already in the test folder, not a 2024-sheet file.
 Start at item 1 of that plan when the weekly usage has reset.
 
-
 ## 2026-11-23: stopped at the usage edge (weekly 73%, rule is 70%); what is left
 
 Chris asked to continue the plan and for a report of what is left. Usage was past the stop rule, so nothing was built;
@@ -632,6 +644,7 @@ this is the full list. State: main at "A list's filters stay until the player cl
 rebuilt from it). v0.27.0 is the release; the filter fix is the only change after it.
 
 Can be done without Chris, in plan order:
+
 1. A patch release for the filter fix, if Chris wants it out (`caffeinate -i node scripts/release.mjs patch`).
 2. Audit E2, the rest (docs/audit/text-rules.md has the list): reader by reader, 5e.tools' data first and the text as
    the fallback; a gate listing every element where data and text disagree (start with limited uses and their rest,
@@ -665,6 +678,7 @@ Can be done without Chris, in plan order:
 9. A0.1, standing: the Plutonium cross-check for every engine area, more characters built in both.
 
 Waiting on Chris:
+
 - D5: two weeks of testing Soul Forge Test with "5e.tools only" on. The five clean `full-check --no-aurora` runs
   are now scheduled (Chris 2026-11-23: every few days or when needed, at least weekly; the scheduled task
   "soulforge-no-aurora-check", results in docs/NO-AURORA-RUNS.md). Then D7: dropping Aurora from the release app.
@@ -679,14 +693,12 @@ Waiting on Chris:
   hands hold). His to fix or keep.
 - Whether filters should also survive a restart (they last while the app is open).
 
-
 ## 2026-11-21: filters stay (Chris)
 
 A list's filters were wiped whenever a card was slotted, replaced or removed, because each list kept them in itself
 and is drawn anew then. They are kept outside the list now (src/ui/keptFilters.ts), by the list's name, for as long as
 the app runs; only the player clears them. Every list of the kind: the board's lists, each choice's own, prepared
 spells, the shop, feat picks, the equipment search. Not kept across a restart. Unreleased (after v0.27.0).
-
 
 ## 2026-11-20, evening: v0.27.0 released
 
@@ -695,6 +707,7 @@ species, starting equipment), W7 (the decisions table), audit E1, E3, E4, E2's l
 (classes' fixed gear, the Acolyte's gear, background gold on 5e.tools) and the origin options filed as Soul Forge's own.
 
 Two things from cutting it:
+
 - The release's own test step runs the imports check, which the validation script used all session does not. It
   stopped the release once: an imported Foundry character now keeps its Elvish (Aurora's Witherbloom Student has its
   language choice). Snapshots accepted with IMPORT_BASELINE=1 for the default and "both" sets; the old ones are beside
@@ -748,6 +761,7 @@ the same day: E1.4, E2.2 (pairwise tier) and E2.3 (concepts everywhere) done too
 traits, senses and casting ability).
 
 Next, in order:
+
 1. E2.1 (increases by source, languages/tools/skills by count); E2.4 (engine shape and the timeline's speed).
    (E1.4 community builds, E2.2 pairwise and E2.3 concepts are done.)
 2. E3.3: a real Roll20 2024-sheet file is still needed to build its export; Foundry import of Plutonium-made actors.
@@ -766,6 +780,7 @@ engine makes each part of a character, and a plan for a fully legal, drop-free e
 docs/ENGINE-LEGAL-PLAN.md (W1 to W9); work it in order together with AUDIT-2026-11-10.md.
 
 Done, each with a test:
+
 - Repair report: `sanitizeCharacter` says what exactly was wrong in each part and where to put it right;
   `openCharacter` keeps it on the character (`repairReport`); it opens with the character and from Build
   ("Repair report") until the player removes it. e2e/saving.spec.ts.
@@ -795,6 +810,7 @@ lies over floating cards and the bag; a card put in the Bag of Holding leaves it
 does not offer" no longer marks a spellbook pick kept in an earlier place of the same choice.
 
 Open from that session, not started:
+
 - The PDF preview on Export slows the app (Chris). Not measured yet. Suspects: the sheet is filled on the main thread
   (pdf-lib, about a thousand fields for the DLDM sheet) on every change of what would print; `printed` in
   SheetExport.tsx builds the fill data and hashes it on every render. First measure, then: fill in a worker or only on
@@ -924,6 +940,7 @@ copy its behaviour and rules facts, never its code (UNLICENSED). Decisions: shop
 Soul Forge's Orc (both builds are rules legal); older-build characters get a notice when something no longer lines up.
 
 Done, each committed and pushed (last: see git log), Soul Forge Test rebuilt after each:
+
 - A2.3 shop money (src/aurora/shop.ts) and C3 the shop on the backpack card; rarity prices and Plutonium's coin rule.
 - A2.13 older-build notice (src/aurora/olderBuild.ts, `checkedWith`).
 - C1.0 typing lag (src/ui/TextField.tsx), C1.0b character cards, C1.1 See options on narrow windows, C1.2 deselect
@@ -965,6 +982,7 @@ gate. Last commit at hand-off: f104bf0. Work through docs/MASTER-PLAN.md Stage A
 struck through: A2.1, A2.2, (A2.3 needs Chris's decision: skip it, leave it open), A2.4 to A2.8, A3.1 to A3.3, then A4
 (playtest support, docs/UA-UNSUPPORTED.md). Do not start Stage B or C, and do not cut a release.
 Rules for each item:
+
 - Fix the cause for the whole class of bug, and add a guard (a test or gate) so it cannot come back.
 - After each item: unit tests (npx vitest run), the saved-sheet comparison
   (SOULFORGE_RULES=$HOME/.soulforge-test RULES_TIER=diff npx vitest run src/aurora/rules.suite.test.ts) with no
@@ -975,6 +993,7 @@ Rules for each item:
 - No AI-generated images; Plutonium code is read only; ask before downloads (do not download overnight).
 
 ### Do first tonight (Chris, 2026-10-26 22:20)
+
 - **A1.9 Ability Score Improvement: +2 to one ability.** Chris: "ability score improvements should allow a +2 to one
   ability. currently i cant pick the same ability twice." The rule (PHB 2014 and 2024): increase one score by 2, or
   two scores by 1 each. Find every place an improvement is offered (class ASI features in Aurora's and 5e.tools'
@@ -1015,6 +1034,7 @@ Rules for each item:
   current code first; if it still fails, find the cause before A1.9.
 
 ### Overnight log
+
 - 2026-10-26 20:40: hand-off from the evening session; next item A2.1.
 - 2026-10-26 21:30: A2.1 and A2.2 done (one rule for ready spells, card scope option, guard src/pdf/spellScope.test.ts).
 - 2026-10-26 21:30: A2.4 in progress. New guard src/aurora/foundryRoundTrip.test.ts (24 random characters exported to
@@ -1051,14 +1071,13 @@ Rules for each item:
 - 2026-10-27 07:45: released v0.19.0 (standard rules check passed; before 9:00 so no full coverage). Next: A2.10 export.
 
 ### Questions for Chris
+
 - A2.3: shop price multiplier per character or an app setting, and the selling price rule (half at 1.0?).
 - Drakim: Foundry's actor knows Giant (and Common), Soul Forge's also Orc. Which is right? (A difference between the two builds.)
-
 
 **The open work is in docs/MASTER-PLAN.md (2026-10-25):** Stage A engine, Stage B tests, Stage C interface, in that
 order. It merges the list below, docs/PLAN-linux-testing-and-ui.md and the open audit phases. The notes below keep
 the detail and the history.
-
 
 The big picture: docs/PLAN-audit.md (the full audit of character creation, phases A-I; partly Slovak, the user now
 prefers English). Older plan: docs/PLAN-windows.md (windows, filters, lore). Decisions on scope are at the end of
@@ -1109,6 +1128,7 @@ again", Go to Content / Later). Format 2 (this release): magic variants, lore, b
 ## Next (2026-10-22, stopped at 81% of the 5-hour limit)
 
 Plutonium analysis in docs/PLUTONIUM.md. In order:
+
 1. (Species traits done; magic variants done: 3,730 items, all Foundry entries match.) Side data and lore matched by 5e.tools fields (name, source, class, level, subclass, species with base-species
    fallback) instead of guessed ids; magic variants apply to the items made from them.
 2. A text pass for features without side data: uses from "a number of times equal to..." and attack/save/damage
@@ -1156,6 +1176,7 @@ Plutonium analysis in docs/PLUTONIUM.md. In order:
   old resolver removed). The test app has not been rebuilt since 8d67b4a.
 
 ## Done today (all pushed to main)
+
 - Atlas of the content: `RULES_TIER=atlas SOULFORGE_RULES=~/.soulforge-test npx vitest run src/aurora/atlas.test.ts`
   -> docs/atlas/summary.md and ~/.soulforge-test/atlas/atlas.json. Dead references 162 -> 0, duplicate ids 173 -> 0.
 - 5e.tools conversion fixes: 2014 classes keep subclasses; optional features findable; spell-choice filters; category
@@ -1166,6 +1187,7 @@ Plutonium analysis in docs/PLUTONIUM.md. In order:
   generators are in the session scratchpad, not the repo: slovak.py, make-sk.cjs, xelinora.html, style.css).
 
 ## Done after the first note
+
 - Lineages from 5e.tools `_versions`: every one of the 17 species gets a required choice, Dragonborn colours
   expanded from the template, and the base species no longer keeps the traits a lineage replaces.
 - Species, subraces and lineages get their damage resistances and immunities, and condition immunities.
@@ -1173,6 +1195,7 @@ Plutonium analysis in docs/PLUTONIUM.md. In order:
   systemic guard for the whole class of "converter silently drops data" bugs.
 
 ## Next: close the field gaps the atlas lists, rules first
+
 - Backgrounds: toolProficiencies, startingEquipment.
 - Feats: savingThrowProficiencies (Resilient), toolProficiencies, armorProficiencies,
   skillToolLanguageProficiencies, bonusSenses.
@@ -1188,14 +1211,17 @@ Plutonium analysis in docs/PLUTONIUM.md. In order:
 Every field either gets converted or is marked display-only in the atlas's IGNORED list, with the reason.
 
 ## Earlier in progress: species lineages from 5e.tools (`_versions`) (now done)
+
 17 species in 5e.tools keep their lineage choice in `_versions`, which the converter ignores, so there is no
 choice at all:
+
 - XPHB Elf (Drow, High Elf, Wood Elf), XPHB Gnome, XPHB Goliath (6 giant ancestries), XPHB Tiefling (3 legacies),
   XPHB Dragonborn;
 - FTD Dragonborn (Chromatic, Gem, Metallic), MPMM Aasimar, Kobold and Shifter, EFA Shifter, TCE Custom Lineage;
 - PSK Aetherborn; LFL Elf, Faerie and Kithkin.
 
 Plan: in convertRace (src/aurora/fivetools.ts), for each version:
+
 1. Merge the version into the base: plain fields override; `_mod.entries` uses replaceArr, appendArr, insertArr and
    removeArr.
 2. Convert the merged object.
@@ -1206,9 +1232,10 @@ Then re-run the species audit (a probe that resolves every species and lists its
 option counts; the 2014 5e.tools Elf's subrace is marked optional and should probably be required).
 
 ## Next, in order
+
 1. Finish the lineages, re-run the atlas and the unit tests, push.
 2. 5e.tools filters in our lists (the user asked: the filter sources are in
-   scratchpad/5etf/*.js, from github.com/5etools-mirror-3/5etools-src/js/filter-*.js).
+   scratchpad/5etf/_.js, from github.com/5etools-mirror-3/5etools-src/js/filter-_.js).
    - Our facets: src/aurora/facets.ts.
    - 5e.tools filter headers per page:
      - Species: Size, Ability Scores, Base Species, Speed, Traits, Damage, Languages, Creature Type, Adult Age, Misc.

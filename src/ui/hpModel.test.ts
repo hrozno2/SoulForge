@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDamage, applyHealing, statBlockHp, trackedHp } from "./hpModel";
+import { applyDamage, applyHealing, formKindsFor, statBlockHp, trackedHp } from "./hpModel";
 
 describe("hit points", () => {
   it("takes temporary hit points first", () => {
@@ -35,5 +35,15 @@ describe("hit points", () => {
     const s = applyDamage({ hp: 20, tempHp: 5, wildShape: ws }, 8);
     expect(s).toMatchObject({ hp: 17, tempHp: 0, wildShape: ws });
     expect(applyHealing({ hp: 17, tempHp: 0, wildShape: ws }, 2, 20)).toMatchObject({ hp: 19, wildShape: ws });
+  });
+});
+
+describe("the kinds of form offered", () => {
+  it("Wild Shape only for a character who has it", () => {
+    expect(formKindsFor(false).map((k) => k.kind)).toEqual(["polymorph", "truepoly", "other"]);
+    expect(formKindsFor(true).map((k) => k.kind)[0]).toBe("wildshape");
+  });
+  it("a form already taken as Wild Shape keeps its kind", () => {
+    expect(formKindsFor(false, "wildshape").map((k) => k.kind)).toContain("wildshape");
   });
 });

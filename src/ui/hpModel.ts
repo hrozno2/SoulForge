@@ -31,6 +31,13 @@ export const FORM_KINDS: { kind: NonNullable<WildShape["kind"]>; label: string; 
   { kind: "other", label: "Other form", hint: "Anything else that swaps your hit points for a creature's." },
 ];
 
+/**
+ * The kinds of form to offer. Wild Shape is a feature: a character without it is not offered it (a form already taken
+ * as one stays readable). The spells stay for everyone, since another caster can cast them on you.
+ */
+export const formKindsFor = (hasWildShape: boolean, current?: WildShape["kind"]) =>
+  FORM_KINDS.filter((k) => k.kind !== "wildshape" || hasWildShape || current === "wildshape");
+
 export interface HpState {
   hp: number;
   tempHp: number;

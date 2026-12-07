@@ -82,14 +82,19 @@ Then, from the two lists of what remained:
   version. The count of rules findings rose 75 to 79: four old test characters hold invocations they were never
   allowed, now named and marked "already before the move" (`migrate-count.json` retaken).
 
+- **The level-up dialog says when one more spell can be prepared** (`src/ui/levelUpNotes.ts`, test beside it):
+  "Cleric: you can prepare 7 spells now (1 more than before). Mark the new one in your spell list."
+- **Wild Shape is offered as a form only to a character who has it** (`formKindsFor` in `src/ui/hpModel.ts`,
+  `hasWildShape` in `src/aurora/forms.ts`); Polymorph and True Polymorph stay for everyone, since another caster can
+  cast them on you. A form already taken as Wild Shape keeps its kind.
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.
 For Chris, one line: should a 2024 character's free language picks be held to the Standard table (the 2024 rule),
 with the rare ones locked unless a feature gives them?
 
-Seen, not changed: Extras offers Wild Shape as a form to a character without it; a feature's text keeps the first
-level's die ("a d6") at later levels; the level-up dialog does not say that one more spell can be prepared.
+Seen, not changed: a feature's text keeps the first level's die ("a d6") at later levels.
 
 Checked and already done (off the list): the data-against-text gate (E2), Blindsight listed once, the fuzz on damaged
 content and import files with its time limits.

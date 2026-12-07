@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import type { Resolved } from "../aurora/engine";
-import { formStats, type FormBlock, type FormKind } from "../aurora/forms";
+import { formStats, hasWildShape, type FormBlock, type FormKind } from "../aurora/forms";
 import type { Character } from "../aurora/character";
 import type { AElement } from "../aurora/types";
-import { FORM_KINDS, applyDamage, applyHealing, statBlockHp, trackedHp, type WildShape } from "./hpModel";
+import { FORM_KINDS, formKindsFor, applyDamage, applyHealing, statBlockHp, trackedHp, type WildShape } from "./hpModel";
 import { CompanionCard } from "./ManageTab";
 import type { ARegistry } from "../aurora/registry";
 import { skillName } from "../aurora/skillName";
@@ -100,7 +100,9 @@ export function FormsPanel({
 }) {
   const patch = (p: Partial<Character["play"]>) => set((c) => ({ ...c, play: { ...c.play, ...p } }));
   const ws = ch.play.wildShape;
-  const [kind, setKind] = useState<NonNullable<WildShape["kind"]>>("wildshape");
+  const kinds = formKindsFor(r ? hasWildShape(r) : true, ws?.kind);
+  const [chosenKind, setKind] = useState<NonNullable<WildShape["kind"]>>("wildshape");
+  const kind = kinds.some((k) => k.kind === chosenKind) ? chosenKind : kinds[0].kind;
   const [query, setQuery] = useState("");
   const [beastsOnly, setBeastsOnly] = useState(true);
   const [pickedId, setPickedId] = useState<string | undefined>();
@@ -208,7 +210,7 @@ export function FormsPanel({
         <>
           <div className="row">
             <select aria-label="Kind of form" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-              {FORM_KINDS.map((k) => (
+              {kinds.map((k) => (
                 <option key={k.kind} value={k.kind}>
                   {k.label}
                 </option>

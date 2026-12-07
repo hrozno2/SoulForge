@@ -87,6 +87,9 @@ export function companionFormula(text: string | undefined, r: Resolved, beast: A
   return total;
 }
 
+/** Whether the character has Wild Shape (the Druid's feature, or anything else that carries its name). */
+export const hasWildShape = (r: Resolved): boolean => r.active.some((a) => /\bwild shape\b/i.test(a.el.name));
+
 export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlock {
   const sh = buildSheet(r);
   const set = beast.setters;

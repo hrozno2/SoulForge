@@ -9,6 +9,7 @@ import { SlotList, type SetCharacter } from "./Slots";
 import { Html } from "./Html";
 import { ChosenBanner, PickCards } from "./PickCards";
 import { multiclassLock } from "./multiclass";
+import { prepareNotes } from "./levelUpNotes";
 
 /** Spell slots at each level, from a caster's casting lines, as a short text. */
 const slotText = (sh: ReturnType<typeof buildSheet>) =>
@@ -67,6 +68,7 @@ export function LevelUp({
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
 
+  const prepareMore = applied ? prepareNotes(oldSheet.casting, sheet.casting) : [];
   const newFeatures = applied ? sheet.features.filter((f) => !oldSheet.features.some((o) => o.id === f.id)) : [];
   const hpGain = applied ? r.stats.get("hp") - oldResolved.stats.get("hp") : 0;
   const open = applied ? r.slots.filter((s) => !s.defaulted && stillToChoose(s, r)) : [];
@@ -186,10 +188,15 @@ export function LevelUp({
               </>
             )}
 
-            {sheet.casting.length > 0 && slotText(sheet) !== slotText(oldSheet) && (
+            {sheet.casting.length > 0 && (slotText(sheet) !== slotText(oldSheet) || prepareMore.length > 0) && (
               <>
                 <h3>Spellcasting</h3>
-                <p>{slotText(sheet)}</p>
+                {slotText(sheet) !== slotText(oldSheet) && <p>{slotText(sheet)}</p>}
+                {prepareMore.map((t) => (
+                  <p key={t} className="notice">
+                    {t}
+                  </p>
+                ))}
               </>
             )}
 

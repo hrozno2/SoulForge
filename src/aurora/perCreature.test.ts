@@ -4,7 +4,6 @@
  * cast per long rest, so after the first target Play said the spell was spent.
  */
 import { describe, expect, it } from "vitest";
-import { homedir } from "node:os";
 import { loadContentSet } from "../engine/testContent";
 import { recoveryFromText } from "./textMechanics";
 
@@ -16,7 +15,7 @@ describe("a use limited per creature", () => {
     expect(recoveryFromText(TEXT)).toBeUndefined();
   });
   it("Chains of Carceri casts Hold Monster at will, with no count", () => {
-    const reg = loadContentSet(`${homedir()}/.soulforge-test`, "5etools");
+    const reg = loadContentSet("", "srd");
     const el = reg.ofType("Optional Feature").find((e) => e.name === "Chains of Carceri")!;
     const grant = el.rules.find((r) => r.kind === "grant" && r.type === "Spell") as { uses?: string };
     expect(grant).toBeTruthy();

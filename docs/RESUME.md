@@ -88,6 +88,13 @@ Then, from the two lists of what remained:
   `hasWildShape` in `src/aurora/forms.ts`); Polymorph and True Polymorph stay for everyone, since another caster can
   cast them on you. A form already taken as Wild Shape keeps its kind.
 
+- **Charges on a thing a feature makes** (`src/aurora/charges.test.ts`): the Artificer's Radiant Weapon, Mind
+  Sharpener, Repulsion Shield and Armor of Magical Strength read "1/Dawn"; now 4 (or 6) charges, "Dawn (regains
+  1d4)". Not built: a rest still fills them whole; the label says what the rule is.
+- **A limit per creature is no counter** (`src/aurora/perCreature.test.ts`): Chains of Carceri casts Hold Monster at
+  will; the data's "daily 1" made it one cast a long rest (`dropPerCreatureCounts`, and the sentence is no recovery).
+  SRD 5.1 bundle rebuilt.
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.

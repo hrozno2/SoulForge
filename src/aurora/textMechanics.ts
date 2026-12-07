@@ -184,6 +184,9 @@ export function usesFromText(text: string): string | undefined {
   if (m) return `{level:${m[1].toLowerCase()}} * ${count(m[2])}`;
   m = /\b(\d+|two|three|four|five|ten) times your (\w+) level\b/i.exec(text);
   if (m) return `{level:${m[2].toLowerCase()}} * ${count(m[1])}`;
+  // A thing the feature makes that holds charges: "The weapon has 4 charges" (the Radiant Weapon infusion).
+  m = /\b(?:the|this) [\w'’-]+(?: [\w'’-]+)? has (\d+|two|three|four|five|six|seven|ten) charges\b/i.exec(text);
+  if (m) return String(count(m[1]));
   return undefined;
 }
 
@@ -277,16 +280,43 @@ export function recoveryFromText(text: string): string | undefined {
   const t = NOT_A_RECOVERY.reduce((x, re) => x.replace(re, " "), text);
   if (/(?<!whenever you )(?:finish|complete) a short (?:or long )?rest(?! the \w+ resets)/i.test(t)) return "Short Rest";
   if (/(?<!whenever you )(?:finish|complete) a long rest(?! the \w+ resets)/i.test(t)) return "Long Rest";
+  // Charges that come back a die at a time: "regains 1d4 expended charges daily at dawn".
+  const dice = /regains? (\d+d\d+(?: ?\+ ?\d+)?) (?:of (?:its|the) )?expended charges (?:daily|each day) at dawn/i.exec(t);
+  if (dice) return `Dawn (regains ${dice[1].replace(/\s+/g, "")})`;
   if (/\bat dawn\b|\beach day at dawn\b/i.test(t)) return "Dawn";
   return undefined;
 }
 
 const REST = "(?:short or long|short|long) rest";
+/** "You must finish a long rest before you can use this invocation on the same creature again." */
+const PER_CREATURE = new RegExp(`[^.]*\\bfinish a ${REST} before you can use [^.]*\\bon the same creature again\\.`, "gi");
 const NOT_A_RECOVERY = [
   new RegExp(`(?:^|(?<=[.:!] ))(?:When|As|After) you finish a ${REST}, you can [^.]*\\.`, "gi"),
   new RegExp(`[^.]*\\byou can finish a ${REST} in\\b[^.]*\\.`, "gi"),
   new RegExp(`[^.]*\\byou can (?:choose|change|replace)\\b[^.]*\\bwhen you finish a ${REST}\\.`, "gi"),
+  PER_CREATURE,
 ];
+
+/**
+ * A feature used at will whose only limit counts per creature (Chains of Carceri): the spells it grants carry no
+ * count, whatever the side data says ("daily"). Returns how many it mended.
+ */
+export function dropPerCreatureCounts(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !el.rules.some((r) => r.kind === "grant" && r.type === "Spell" && r.uses)) continue;
+    const text = plain(el.description ?? "");
+    if (!/\bat will\b/i.test(text) || !new RegExp(PER_CREATURE.source, "i").test(text)) continue;
+    el.rules = el.rules.map((r) => {
+      if (r.kind !== "grant" || r.type !== "Spell" || !r.uses) return r;
+      const { uses: _gone, ...rest } = r;
+      void _gone;
+      return rest as typeof r;
+    });
+    n++;
+  }
+  return n;
+}
 
 /**
  * A feature that changes when another's uses come back: "You now regain all your expended uses of Bardic Inspiration

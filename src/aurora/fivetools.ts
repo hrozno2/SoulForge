@@ -21,6 +21,7 @@ import {
   noteCount,
   textTally,
   applyTextUses,
+  dropPerCreatureCounts,
   dropPoolDefaults,
 } from "./textMechanics";
 import { isModern } from "./edition";
@@ -4536,6 +4537,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   // What the side data does not give, from the feature's own text (limited uses, save DCs, attacks).
   applyTextSkillChoices(out);
   applyTextExpertiseOnChoices(out);
+  noteCount("a count on a use limited per creature", dropPerCreatureCounts(out));
   applyTextUses(out);
   noteCount("a bonus to armor class under a condition", applyArmorBonus(out));
   noteCount("a companion's armor class bonus", applyCompanionBonus(out));

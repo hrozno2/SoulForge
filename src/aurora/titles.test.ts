@@ -23,3 +23,23 @@ describe("the name a subrace's choice is shown under", () => {
     expect(ownerTitle("x", undefined)).toBe("x");
   });
 });
+
+// The rules check's lines are read by the player too: "High spell: 0 of 1" (2026-12-07).
+describe("the rules check names a subrace's choice in full", () => {
+  it("an open High Elf choice", async () => {
+    const { loadContentSet } = await import("../engine/testContent");
+    const { newCharacter } = await import("./character");
+    const { resolve } = await import("./engine");
+    const { buildSheet } = await import("./sheet");
+    const { checkCharacter } = await import("./rulesCheck");
+    const reg = loadContentSet("", "srd");
+    const elf = reg.ofType("Race").find((x) => x.name === "Elf" && x.source.includes("2014"))!;
+    let ch = { ...newCharacter(), race: elf.id };
+    const sub = resolve(ch, reg).slots.find((c) => c.rule.type === "Sub Race")!;
+    ch = { ...ch, selections: { ...ch.selections, [sub.key]: [sub.options.find((o) => o.name === "High Elf")!.id] } };
+    const r = resolve(ch, reg);
+    const details = checkCharacter(r, buildSheet(r), []).map((f) => f.detail);
+    expect(details.some((d) => /^High Elf \w+: 0 of 1/.test(d))).toBe(true);
+    expect(details.filter((d) => /^High (?!Elf)/.test(d))).toEqual([]);
+  });
+});

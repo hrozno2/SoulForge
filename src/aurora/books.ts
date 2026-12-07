@@ -69,7 +69,8 @@ export class BookIndex {
     const year = source.match(/\((\d{4})\)\s*$/);
     return {
       name: source,
-      official: false,
+      // The free rules are Wizards of the Coast's own (every option of theirs was tagged "not an official book").
+      official: /^SRD \d/.test(source),
       playtest: /unearthed arcana|playtest/i.test(source),
       ...(year ? { release: Number(year[1]) * 10000 } : {}),
     };

@@ -57,6 +57,25 @@ conditions, exhaustion, notes, the sheet view, a Foundry and a Roll20 round trip
   (`saveQueue.markStored`); one list of a spell card's facts for every card (`src/ui/spellFacts.ts`: components with
   the material, "or ritual").
 
+Then, from the two lists of what remained:
+
+- **Elemental Weapon's set steps** (`rollInfo.wording.test.ts`): 2d4 with a 5th or 6th level slot, 3d4 from 7th, in
+  both editions' wording (`upcast.steps`). The sweep's judged line now says the data's tag is the one that differs.
+- **A rest named for another reason is not a recovery** (`recoveryChange.test.ts`), from a sweep of every one-use
+  counter whose text names no limit: the 2024 Elf's Trance read "1 of 1, long rest" in Play ("You can finish a Long
+  Rest in 4 hours"), and so did Musician, Inspiring Leader, Fiendish Resilience, Knightly Envoy, Dread Allegiance,
+  Arcane Firearm, Primal Companion and the other species' trances (15 features). Cartomancer keeps its once a long
+  rest (one card made at a rest, spent when used). SRD bundle rebuilt.
+- The rules check names a subrace's choice in full ("High Elf spell: 0 of 1", `titles.test.ts`).
+- The free rules' options were tagged "Other: not an official book (third-party or homebrew)"; the SRD is official
+  (`books.test.ts`).
+
+Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
+languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
+they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.
+For Chris, one line: should a 2024 character's free language picks be held to the Standard table (the 2024 rule),
+with the rare ones locked unless a feature gives them?
+
 Seen, not changed: Extras offers Wild Shape as a form to a character without it; a feature's text keeps the first
 level's die ("a d6") at later levels; the level-up dialog does not say that one more spell can be prepared.
 

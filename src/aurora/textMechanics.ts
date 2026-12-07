@@ -268,11 +268,25 @@ export function recoveryFromText(text: string): string | undefined {
   // "Once per day when you finish a short rest, you can..." (Arcane Recovery): the short rest is when it is used.
   if (/\bonce per day\b/i.test(text)) return "Long Rest";
   // "Whenever you finish a Short Rest, ..." describes something else happening on a rest, not the uses coming back.
-  if (/(?<!whenever you )(?:finish|complete) a short (?:or long )?rest(?! the \w+ resets)/i.test(text)) return "Short Rest";
-  if (/(?<!whenever you )(?:finish|complete) a long rest(?! the \w+ resets)/i.test(text)) return "Long Rest";
-  if (/\bat dawn\b|\beach day at dawn\b/i.test(text)) return "Dawn";
+  // So do a rest that is when the thing is done ("When you finish a Long Rest, you can change your choice", "As you
+  // finish a Short or Long Rest, you can play a song", "you can choose one damage type when you finish a short or
+  // long rest") and a rest the feature shortens ("You can finish a Long Rest in 4 hours": Trance). Nothing is spent.
+  // One thing made at a long rest and spent when used is once a long rest ("When you finish a long rest, you can
+  // choose one spell ... and imbue that spell into a card. ... The card then immediately loses its magic": Cartomancer).
+  if (/when you finish a long rest, you can\b/i.test(text) && /\bthen immediately loses its magic\b/i.test(text)) return "Long Rest";
+  const t = NOT_A_RECOVERY.reduce((x, re) => x.replace(re, " "), text);
+  if (/(?<!whenever you )(?:finish|complete) a short (?:or long )?rest(?! the \w+ resets)/i.test(t)) return "Short Rest";
+  if (/(?<!whenever you )(?:finish|complete) a long rest(?! the \w+ resets)/i.test(t)) return "Long Rest";
+  if (/\bat dawn\b|\beach day at dawn\b/i.test(t)) return "Dawn";
   return undefined;
 }
+
+const REST = "(?:short or long|short|long) rest";
+const NOT_A_RECOVERY = [
+  new RegExp(`(?:^|(?<=[.:!] ))(?:When|As|After) you finish a ${REST}, you can [^.]*\\.`, "gi"),
+  new RegExp(`[^.]*\\byou can finish a ${REST} in\\b[^.]*\\.`, "gi"),
+  new RegExp(`[^.]*\\byou can (?:choose|change|replace)\\b[^.]*\\bwhen you finish a ${REST}\\.`, "gi"),
+];
 
 /**
  * A feature that changes when another's uses come back: "You now regain all your expended uses of Bardic Inspiration

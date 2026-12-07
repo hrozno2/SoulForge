@@ -162,3 +162,14 @@ describe("the free rules' two books", () => {
     ]);
   });
 });
+
+// Play-test, 2026-12-07: every option of the free rules was tagged "Other: not an official book (third-party or
+// homebrew)". The SRD is Wizards of the Coast's own.
+describe("the free rules' books", () => {
+  it("are official, though no loaded entry describes them", async () => {
+    const { bookKind } = await import("./books");
+    const books = new BookIndex(new ARegistry());
+    for (const source of ["SRD 5.1 (2014)", "SRD 5.2.1 (2024)"]) expect(bookKind(books.info(source), source), source).toBe("official");
+    expect(bookKind(books.info("Somebody's Homebrew (2024)"), "Somebody's Homebrew (2024)")).toBe("other");
+  });
+});

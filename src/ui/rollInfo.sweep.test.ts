@@ -24,7 +24,7 @@ const DECIDED: Record<string, string> = {
   "tagged damage without a chip: Delayed Blast Fireball (PHB)": "1d6 is what each turn of waiting adds; the chip is the base 12d6",
   "tagged damage without a chip: Delayed Blast Fireball (XPHB)": "as the 2014 one",
   "a higher slot: Elemental Weapon (PHB)":
-    "rises in two set steps (2d4 with a 5th or 6th level slot, 3d4 from 7th), not by slot level; the chip stays 1d4 (known, not built)",
+    "rises in two set steps (2d4 with a 5th or 6th level slot, 3d4 from 7th), as the chip does; the data's tag adds 1d4 a level",
   "spell attack: Booming Blade (TCE)": "a melee attack with a weapon; the data files it under spell attacks",
   "spell attack: Green-Flame Blade (TCE)": "a melee attack with a weapon; the data files it under spell attacks",
   "a higher slot's dice not of one size: Chaos Bolt (XGE)": "2d8 + 1d6 with a d6 more a level; rollInfo.wording.test.ts holds it",

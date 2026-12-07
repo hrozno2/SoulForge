@@ -56,6 +56,14 @@ describe("the wordings of damage", () => {
 });
 
 describe("the wordings of a higher slot", () => {
+  it("set steps, not a rise by level (Elemental Weapon)", () => {
+    const old =
+      "the weapon deals an extra 1d4 damage of the chosen type when it hits. When you cast this spell using a spell slot of 5th or 6th level, the bonus to attack rolls increases to +2 and the extra damage increases to 2d4. When you use a spell slot of 7th level or higher, the bonus increases to +3 and the extra damage increases to 3d4.";
+    expect([3, 4, 5, 6, 7, 9].map((slot) => cast(old, 3, slot)[0])).toEqual(["1d4", "1d4", "2d4", "2d4", "3d4", "3d4"]);
+    const now =
+      "the weapon deals an extra 1d4 damage of the chosen type when it hits. If you use a level 5–6 spell slot, the bonus to attack rolls increases to +2, and the extra damage increases to 2d4. If you use a level 7+ spell slot, the bonus increases to +3, and the extra damage increases to 3d4.";
+    expect([3, 4, 5, 6, 7, 9].map((slot) => cast(now, 3, slot)[0])).toEqual(["1d4", "1d4", "2d4", "2d4", "3d4", "3d4"]);
+  });
   it("every two slot levels (2014 Spiritual Weapon, Flame Blade, Spirit Shroud)", () => {
     const t =
       "On a hit, the target takes 3d6 fire damage. When you cast this spell using a spell slot of 4th level or higher, the damage increases by 1d6 for every two slot levels above 2nd.";

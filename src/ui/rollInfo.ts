@@ -9,7 +9,14 @@ export interface RollInfo {
   damage: { expr: string; type: string; upcast?: string }[];
   healing: string[];
   /** Extra dice per slot level above the spell's own level. */
-  upcast?: { dice: string; perLevel: boolean; /** Slot levels for each step of dice; one when left out. */ every?: number };
+  upcast?: {
+    dice: string;
+    perLevel: boolean;
+    /** Slot levels for each step of dice; one when left out. */
+    every?: number;
+    /** Set dice from a slot level on, in place of a rise by level (Elemental Weapon: 2d4 from 5th, 3d4 from 7th). */
+    steps?: { from: number; dice: string }[];
+  };
   /** True when the text says the damage grows at 5th, 11th and 17th level. */
   cantripScaling: boolean;
 }
@@ -186,6 +193,14 @@ export function parseRollInfo(html: string, ctx: DcContext): RollInfo {
       }
     break;
   }
+  // Set steps: "a spell slot of 5th or 6th level ... the extra damage increases to 2d4. ... a spell slot of 7th level
+  // or higher ... increases to 3d4" (Elemental Weapon; 2024: "a level 5–6 spell slot", "a level 7+ spell slot").
+  if (!info.upcast) {
+    const steps = [
+      ...text.matchAll(/(?:spell slot of (\d)(?:st|nd|rd|th)|level (\d)(?:[–-]\d|\+)? spell slot)[^.]*?damage increases to (\d+d\d+)/gi),
+    ].map((m) => ({ from: Number(m[1] ?? m[2]), dice: m[3] }));
+    if (steps.length) info.upcast = { dice: steps[0].dice, perLevel: false, steps };
+  }
   return info;
 }
 
@@ -212,7 +227,11 @@ export function scaleDamage(
   if (o.cantrip && o.cantripScaling)
     count *= 1 + (o.characterLevel >= 5 ? 1 : 0) + (o.characterLevel >= 11 ? 1 : 0) + (o.characterLevel >= 17 ? 1 : 0);
   let rest = m[3];
-  if (!o.cantrip && o.upcast && o.castLevel > o.spellLevel) {
+  if (!o.cantrip && o.upcast?.steps) {
+    const at = o.upcast.steps.filter((x) => o.castLevel >= x.from).pop();
+    const u = at ? /^(\d+)d(\d+)$/.exec(at.dice) : null;
+    if (u && u[2] === m[2]) count = Number(u[1]);
+  } else if (!o.cantrip && o.upcast && o.castLevel > o.spellLevel) {
     const steps = Math.floor((o.castLevel - o.spellLevel) / (o.upcast.every ?? 1));
     const u = /^(\d+)d(\d+)$/.exec(o.upcast.dice);
     if (u && u[2] === m[2]) count += Number(u[1]) * steps;

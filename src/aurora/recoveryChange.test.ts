@@ -4,7 +4,7 @@
  * given a counter of its own, one use a short rest, and Bardic Inspiration still came back only on a long rest.
  */
 import { describe, expect, it } from "vitest";
-import { applyRecoveryChanges, applyTextUses, recoveryOfAnother } from "./textMechanics";
+import { applyRecoveryChanges, applyTextUses, recoveryFromText, recoveryOfAnother } from "./textMechanics";
 import type { AElement, ARule } from "./types";
 
 const el = (id: string, name: string, text: string, rules: ARule[] = []): AElement =>
@@ -85,5 +85,47 @@ describe("a later feature changes an earlier one's rest", () => {
     const rage = el("ID_T_PERSISTENT_RAGE_15", "Persistent Rage", t);
     applyTextUses([rage]);
     expect(rage.sheet?.usage).toBe("{{persistent rage:uses}}/Long Rest");
+  });
+});
+
+// A sweep of every one-use counter whose text names no limit (2026-12-07): the 2024 Elf's Trance read "1 of 1, long
+// rest" in Play, as did Musician, Inspiring Leader and Fiendish Resilience. A rest is when these happen, or what they
+// shorten; nothing is spent.
+describe("a rest named for another reason is not a recovery", () => {
+  it.each([
+    [
+      "Trance",
+      "You can finish a Long Rest in 4 hours if you spend those hours in a trancelike meditation, during which you retain consciousness.",
+    ],
+    [
+      "Musician",
+      "Encouraging Song. As you finish a Short or Long Rest, you can play a song on a Musical Instrument with which you have proficiency and give Heroic Inspiration to allies who hear the song.",
+    ],
+    [
+      "Inspiring Leader",
+      "Bolstering Performance. When you finish a Short or Long Rest, you can give an inspiring performance: a speech, song, or dance.",
+    ],
+    ["Dread Allegiance", "You gain a cantrip. When you finish a Long Rest, you can change your choice."],
+    [
+      "Fiendish Resilience",
+      "Starting at 10th level, you can choose one damage type when you finish a short or long rest. You gain resistance to that damage type.",
+    ],
+  ])("%s has no counter", (_n, text) => {
+    expect(recoveryFromText(text)).toBeUndefined();
+  });
+  it.each([
+    ["You can use this feature twice. You regain all expended uses when you finish a long rest.", "Long Rest"],
+    ["Once you use this feature, you can't use it again until you finish a short or long rest.", "Short Rest"],
+    [
+      "When you finish a Long Rest, you can cast it once without a slot. Once you do, you can't do so again until you finish a Long Rest.",
+      "Long Rest",
+    ],
+    ["When you finish a short rest, you can regain slots. You can't do so again until you finish a long rest.", "Long Rest"],
+    [
+      "When you finish a long rest, you can choose one spell from your class's spell list and imbue that spell into a card. While the card is imbued with the spell, you can use your bonus action to flourish the card and cast the spell within. The card then immediately loses its magic.",
+      "Long Rest",
+    ],
+  ])("a true recovery stays: %s", (text, rest) => {
+    expect(recoveryFromText(text)).toBe(rest);
   });
 });

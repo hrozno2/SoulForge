@@ -17,6 +17,7 @@ import { normalizeRules, spent as pbSpent } from "./pointBuy";
 import { meets } from "./requirements";
 import { reqCtx, resolve, stillToChoose } from "./engine";
 import { isModern } from "./edition";
+import { ownerTitle } from "./titles";
 import { checkStartingEquipment } from "./equipmentCheck";
 
 export interface RefFeature {
@@ -324,6 +325,9 @@ export function checkChoiceWindows(r: Resolved): Finding[] {
  * Only when something new was left to pick: a Fighter taking Weapon Master already has every weapon, so any pick repeats.
  * Shared with the auto-fill, so a later pick (a feat taken at level 12) cannot undo an earlier one (Expertise at 9).
  */
+/** A choice's name as the player reads it: a subrace's by its full name ("High Elf spell", not "High spell"). */
+const titleOf = (s: Resolved["slots"][number]) => ownerTitle(s.rule.name, s.owner);
+
 export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string[] {
   const out: string[] = [];
   // By concept as well as by id (W6): Aurora's Insight picked where a 5e.tools background grants 5e.tools' Insight is
@@ -352,7 +356,7 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
     for (const id of s.chosen) {
       const from = hadElsewhere(id);
       if (from)
-        out.push(`${s.rule.name}: ${r.reg.get(id)?.name} (already from ${r.reg.get(from)?.name ?? "another choice"}); choose another`);
+        out.push(`${titleOf(s)}: ${r.reg.get(id)?.name} (already from ${r.reg.get(from)?.name ?? "another choice"}); choose another`);
     }
   }
   // A spell already learned in an earlier choice (a Songbook at level 1 and again at level 3): the same owner grants
@@ -363,7 +367,7 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
       const earlier = r.slots.slice(0, at).find((o) => o.rule.type === "Spell" && o.key !== s.key && o.chosen.includes(id));
       if (earlier)
         out.push(
-          `${s.rule.name}: ${r.reg.get(id)?.name} (already learned in ${earlier.rule.name}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
+          `${titleOf(s)}: ${r.reg.get(id)?.name} (already learned in ${titleOf(earlier)}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
         );
     }
   }
@@ -451,15 +455,15 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     if (s.rule.type !== "List" && saved.length > s.rule.number)
       add(
         "A choice holds more than it allows",
-        `${s.rule.name}: ${saved.length} of ${s.rule.number}; ignored ${saved
+        `${titleOf(s)}: ${saved.length} of ${s.rule.number}; ignored ${saved
           .slice(s.rule.number)
           .map((id) => reg.get(id)?.name ?? id)
           .join(", ")}`,
         { label: `Keep the first ${s.rule.number}`, slot: s.key, picks: saved, keep: s.rule.number },
       );
     if (s.rule.optional) continue;
-    if (!s.options.length) add("A required choice has no options", `${s.rule.name} [${s.rule.type}]`);
-    else if (stillToChoose(s, r)) add("A required choice is not made", `${s.rule.name}: ${s.chosen.length} of ${s.rule.number}`);
+    if (!s.options.length) add("A required choice has no options", `${titleOf(s)} [${s.rule.type}]`);
+    else if (stillToChoose(s, r)) add("A required choice is not made", `${titleOf(s)}: ${s.chosen.length} of ${s.rule.number}`);
     const takeOut = (id: string): FindingFix => ({
       label: `Take ${reg.get(id)?.name ?? "it"} out`,
       slot: s.key,
@@ -467,7 +471,7 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       remove: [id],
     });
     for (const id of s.chosen)
-      if (s.blocked.has(id)) add("A choice does not meet its requirements", `${s.rule.name}: ${reg.get(id)?.name}`, takeOut(id));
+      if (s.blocked.has(id)) add("A choice does not meet its requirements", `${titleOf(s)}: ${reg.get(id)?.name}`, takeOut(id));
     // The engine activates whatever a saved pick names. One the choice does not offer at all (an edited file, content
     // that changed since, a pick kept through a move to other content) is on the character against its choice's rules.
     // A choice asked again at later levels (a spellbook, spells known) is one list to the player, and the Magic tab
@@ -475,9 +479,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     if (s.rule.type !== "List")
       for (const id of s.chosen)
         if (reg.get(id) && !offeredBy(s).has(id))
-          add("A pick its choice does not offer", `${s.rule.name}: ${reg.get(id)?.name}`, takeOut(id));
+          add("A pick its choice does not offer", `${titleOf(s)}: ${reg.get(id)?.name}`, takeOut(id));
     for (const d of repeatedPicks(r, s)) {
-      const id = s.chosen.find((x) => d.startsWith(`${s.rule.name}: ${reg.get(x)?.name} (`));
+      const id = s.chosen.find((x) => d.startsWith(`${titleOf(s)}: ${reg.get(x)?.name} (`));
       add("A choice repeats something the character already has", d, id ? takeOut(id) : undefined);
     }
   }

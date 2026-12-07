@@ -174,12 +174,10 @@ export function explainUnmet(
   const say = (n: Node): string => {
     switch (n.t) {
       case "and":
-        return n.a
-          .filter((x) => !evalNode(x, ctx, false))
-          .map(say)
-          .join(" and ");
+        return [...new Set(n.a.filter((x) => !evalNode(x, ctx, false)).map(say))].join(" and ");
       case "or":
-        return n.a.map(say).join(" or ");
+        // One name once: three classes' Fighting Style features read "Fighting Style or Fighting Style or ...".
+        return [...new Set(n.a.map(say))].join(" or ");
       case "not":
         return n.n.t === "id" ? `not having ${name(n.n.id)}` : `not ${say(n.n)}`;
       case "id":

@@ -190,3 +190,33 @@ describe("a chosen spell's free cast", () => {
     expect(sheet.features.find((f) => /^Magic Initiate/.test(f.name))?.usage ?? "").toBe("");
   });
 });
+
+// Play-test, 2026-12-07: a random Lore Bard 7 chose Goodberry and Major Image with Magical Discoveries ("You always
+// have the chosen spells prepared") and neither was in Play's spell list: the data files the choice under "prepared",
+// and the choice lost that, so the spells were only known, and a class that prepares shows what is prepared.
+describe("a chosen spell that is always prepared", () => {
+  it("the converter keeps that the choice is filed under prepared", () => {
+    const { rules } = additionalSpellRules(
+      [
+        { prepared: { "6": [{ choose: "level=0;1;2;3|class=Cleric;Druid;Wizard" }] } },
+        { known: { "6": [{ choose: "level=0|class=Druid" }] } },
+      ],
+      "College of Lore",
+      "XPHB",
+    );
+    const picks = rules.filter((r) => r.kind === "select" && r.type === "Spell") as { prepared?: boolean }[];
+    expect(picks.map((p) => !!p.prepared)).toEqual([true, false]);
+  });
+  it("2024 College of Lore: the Magical Discoveries spells are on the Bard's line as always prepared, outside the count", () => {
+    const bard = reg.ofType("Class").find((x) => x.name === "Bard" && x.source.includes("2024"))!;
+    const goodberry = reg.ofType("Spell").find((x) => x.name === "Goodberry" && x.source.includes("2024"))!;
+    let ch = { ...newCharacter(), classes: [{ classId: bard.id, level: 6 }] };
+    const sub = resolve(ch, reg).slots.find((c) => c.rule.type === "Archetype")!;
+    ch = { ...ch, selections: { ...ch.selections, [sub.key]: [sub.options.find((o) => /Lore/.test(o.name))!.id] } };
+    const open = resolve(ch, reg).slots.find((c) => c.rule.type === "Spell" && /Lore/.test(c.rule.name))!;
+    ch = { ...ch, selections: { ...ch.selections, [open.key]: [goodberry.id] } };
+    const line = buildSheet(resolve(ch, reg)).casting.find((c) => c.name === "Bard")!;
+    expect(line.granted.some((p) => p.id === goodberry.id)).toBe(true);
+    expect(line.spells.some((p) => p.id === goodberry.id)).toBe(false);
+  });
+});

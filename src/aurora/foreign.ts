@@ -159,6 +159,30 @@ function grantedNames(reg: ARegistry, el: AElement, depth = 0, out = new Set<str
 /** A feature name to compare: the 2024 content writes "Level 1: Divine Order", sheets write "Divine Order". */
 const featureKey = (name: string) => normalize(name.replace(/^\s*level\s+\d+\s*:\s*/i, ""));
 
+/**
+ * The edition a sheet's traits speak for, when they do: each trait name only one edition's content has is a vote
+ * (2024's Luck and Magical Discoveries; 2014's Lucky and Song of Rest). Undefined on a tie or with no such name.
+ */
+function editionByTraits(reg: ARegistry, names: Set<string>): Edition | undefined {
+  if (!names.size) return undefined;
+  const seen = new Map<string, { modern: boolean; legacy: boolean }>();
+  for (const type of ["Class Feature", "Archetype Feature", "Racial Trait", "Feat", "Feat Feature", "Background Feature"])
+    for (const el of reg.ofType(type)) {
+      const k = featureKey(el.name);
+      if (!names.has(k)) continue;
+      const e = seen.get(k) ?? seen.set(k, { modern: false, legacy: false }).get(k)!;
+      if (isModern(el)) e.modern = true;
+      else e.legacy = true;
+    }
+  let modern = 0;
+  let legacy = 0;
+  for (const e of seen.values()) {
+    if (e.modern && !e.legacy) modern++;
+    if (e.legacy && !e.modern) legacy++;
+  }
+  return modern > legacy ? "2024" : legacy > modern ? "2014" : undefined;
+}
+
 /** Of the versions of a species, the one whose own traits the file lists (MPMM Orc: Adrenaline Rush; Volo's: Menacing). */
 function raceByTraits(reg: ARegistry, candidates: AElement[], traitNames: Set<string>, edition?: Edition): AElement | undefined {
   if (candidates.length < 2) return candidates[0];
@@ -1379,9 +1403,6 @@ class Importer {
       );
     };
     const filePrepared = this.prepared.has(normalize(el.name)) || !this.preparedKnown;
-    const fits2 = r.slots.filter(
-      (s) => s.chosen.length < s.rule.number && s.options.some((o) => o.id === el.id) && (filePrepared || !isPrepareChoice(s)),
-    );
     // A wizard's spellbook holds more than the level-up picks (copied spells): those are kept, as additions.
     const spellbookOf = (e: { name: string }) =>
       r.slots.some((s) => /spellbook/i.test(s.rule.name) && (s.rule.spellcasting ?? "").toLowerCase() === e.name.toLowerCase());
@@ -1403,6 +1424,15 @@ class Importer {
     // Only when the spell does end up prepared (the file marks it): a Roll20 sheet marks nothing, and its spells are
     // kept by hand as before.
     const markedPrepared = this.preparedKnown && this.prepared.has(normalize(el.name));
+    // A choice of spells that are always prepared (Magical Discoveries) is not where one of the class's own prepared
+    // spells goes: a Lore Bard's prepared Shatter filled it, and the spell the feature did give was left outside.
+    const fits2 = r.slots.filter(
+      (s) =>
+        s.chosen.length < s.rule.number &&
+        s.options.some((o) => o.id === el.id) &&
+        (filePrepared || !isPrepareChoice(s)) &&
+        !(s.rule.prepared && markedPrepared && onClassListByName),
+    );
     if (!fits2.length && ((onClassList && !filePrepared) || (onClassListByName && leveled && !this.deferring && markedPrepared))) {
       if (markedPrepared) this.leftToPrepare.set(normalize(el.name), el.id);
       this.matched.push(`${el.name} (on the class spell list)`);
@@ -2057,7 +2087,11 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
       .map((f) => featureKey(f.name ?? ""))
       .filter(Boolean),
   );
-  const cls = className ? classByFeatures(reg, className, featureNames, has2024Store ? "2024" : undefined) : undefined;
+  // The class's own features first; where they fit both editions' class alike, every trait on the sheet has a say.
+  const allTraits = new Set(traitRows.map((f) => featureKey(f.name ?? "")).filter(Boolean));
+  const cls = className
+    ? classByFeatures(reg, className, featureNames, has2024Store ? "2024" : editionByTraits(reg, allTraits))
+    : undefined;
   if (cls) b.edition = isModern(cls) ? "2024" : "2014";
   // Multiclass levels sit in multiclass1..3 with their own level; the main class level is what is left.
   const extraClasses: { name: string; level: number }[] = [];

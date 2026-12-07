@@ -17,6 +17,13 @@ describe("explaining unmet requirements", () => {
       "Needs Fighter",
     );
   });
+  // Play-test, 2026-12-07: Archery read "Needs Fighting Style or Fighting Style or Fighting Style" (three classes'
+  // features of one name).
+  it("names a thing once", () => {
+    expect(explainUnmet("ID_A||ID_B||ID_C", ctx({}), (id) => (id === "ID_C" ? "Pact Magic" : "Fighting Style"))).toBe(
+      "Needs Fighting Style or Pact Magic",
+    );
+  });
   it("says nothing when the requirement is met", () => {
     expect(explainUnmet("[str:13]", ctx({ strength: 13 }))).toBeUndefined();
     expect(explainUnmet(undefined, ctx({}))).toBeUndefined();

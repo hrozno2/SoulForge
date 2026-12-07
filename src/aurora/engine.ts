@@ -501,8 +501,9 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
             spellPicks.push({
               id,
               casting: rule.spellcasting ?? "",
-              granted: false,
-              prepared: false,
+              // Chosen and always prepared ("You always have the chosen spells prepared"): like a granted spell.
+              granted: !!rule.prepared,
+              prepared: !!rule.prepared,
               hint: rule.supports,
               from: el.id,
               ...(rule.uses ? { uses: rule.uses } : {}),

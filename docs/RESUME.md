@@ -30,6 +30,36 @@ Done, each with a test that failed first:
 - The standard array is first laid out for the character's class (a Wizard got 15 Strength); the 2014 Acolyte's "holy
   symbol (a gift...)" is the player's pick of a holy symbol again (it became an Amulet).
 
+Later the same evening, the click-test walk went on (a random 2024 Halfling Lore Bard 7, levelled to 8 from Play,
+conditions, exhaustion, notes, the sheet view, a Foundry and a Roll20 round trip). Found and fixed, each with a test:
+
+- **A later feature that changes an earlier one's rest** (`src/aurora/recoveryChange.test.ts`): Font of Inspiration
+  ("You now regain all your expended uses of Bardic Inspiration when you finish a Short or Long Rest") had a counter of
+  its own, "1 of 1, short rest", and Bardic Inspiration still came back on a long rest only. `recoveryOfAnother` reads
+  the feature named; `applyRecoveryChanges` gives the earlier feature a sheet line from that level with the short
+  rest. Both editions' Bard, the 2024 Light Cleric's Improved Warding Flare. A change under a condition (the EFA
+  Artificer's "if you have Attunement to at least one magic item") stays in the text only and gets no counter.
+  Persistent Rage keeps its own once a long rest. SRD bundle rebuilt.
+- **A chosen spell that is always prepared** (`poolUses.test.ts`): Magical Discoveries' two spells were never in Play
+  (only "known", and a class that prepares shows what is prepared). 5e.tools files such choices under "prepared";
+  the choice now carries `prepared` (`SelectRule.prepared`) and the pick counts as granted: on the line as always
+  prepared, outside the number. Also the Arcana Domain's Arcane Mastery, the 2024 Ritual Caster and Pact of the Tome
+  rituals, Aberrant Dragonmark (EFA), Boon of Siberys.
+- **A 2024 character through Roll20 and back came out 2014** (`roll20Edition.test.ts`): every class feature a Bard 8
+  has is a name both Bards have, and the tie went to the 2014 class (prepared spells became spells known, nothing
+  prepared). Every trait on the sheet now breaks such a tie (`editionByTraits`: names only one edition has). And a
+  prepared spell of the class's own list no longer fills an always-prepared choice on import.
+- Small: "Needs Fighting Style or Fighting Style or Fighting Style" names a thing once; Play's spell row wrote "touch"
+  beside "Self"; the sheet view listed a preparing class's spells twice ("Spellbook / known" and "Prepared").
+- Also in this commit (walked earlier in the evening): a subrace's choices and casting line read "High Elf", not
+  "High" (`src/aurora/titles.ts`); a multiclass's class line on the PDF sheets ("Cleric 3 / Fighter 1",
+  `src/sheets/classLine.test.ts`); a character opened at start no longer reads "Edited just now"
+  (`saveQueue.markStored`); one list of a spell card's facts for every card (`src/ui/spellFacts.ts`: components with
+  the material, "or ritual").
+
+Seen, not changed: Extras offers Wild Shape as a form to a character without it; a feature's text keeps the first
+level's die ("a d6") at later levels; the level-up dialog does not say that one more spell can be prepared.
+
 Checked and already done (off the list): the data-against-text gate (E2), Blindsight listed once, the fuzz on damaged
 content and import files with its time limits.
 

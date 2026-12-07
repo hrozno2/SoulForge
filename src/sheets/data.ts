@@ -40,6 +40,15 @@ export interface CompanionFill {
   languages: string;
 }
 
+/** The class as the sheets write it: its name, or for a multiclass every class with its level. */
+export function classLine(classes: { name: string; level: number }[]): string {
+  return classes.length > 1 ? classes.map((c) => `${c.name} ${c.level}`.trim()).join(" / ") : (classes[0]?.name ?? "");
+}
+/** Class and level in one box: "Wizard 4"; a multiclass's line holds its levels already. */
+export function classAndLevel(d: { className: string; level: number | string }): string {
+  return d.className.includes(" / ") ? d.className : [d.className, d.level].filter(Boolean).join(" ");
+}
+
 export interface FillData {
   name: string;
   background: string;
@@ -395,7 +404,9 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
   return {
     name: ch.name,
     background: head.background,
-    className: ch.classes.map((c) => r.reg.get(c.classId)?.name ?? "").join(" / "),
+    // A multiclass carries each class's level ("Cleric 3 / Fighter 1"): the sheets read "Cleric / Fighter" and, where
+    // class and level share a box, "Cleric / Fighter 4" (play-test, 2026-12-04).
+    className: classLine(ch.classes.map((c) => ({ name: r.reg.get(c.classId)?.name ?? "", level: c.level }))),
     species: head.species,
     subclass: head.subclass === "-" ? "" : head.subclass,
     level: sh.level,

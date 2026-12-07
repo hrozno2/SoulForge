@@ -1,3 +1,4 @@
+import { ownerTitle } from "../aurora/titles";
 import { contentFilters } from "../aurora/tableUses";
 import { addJournalNote, hasJournalNote } from "../aurora/journal";
 import { GuideCoach } from "./GuideCoach";
@@ -206,6 +207,7 @@ export function App() {
   const [resume, setResume] = useState<"loading" | "unread" | "ready">(needsLibrary ? "loading" : "ready");
   // Another character was opened meanwhile: the library's answer about the first one is no longer for the open one.
   const resumeOver = useRef(!needsLibrary);
+  const resumeOverByOpen = useRef(false);
   const readLibrary = useCallback(() => {
     setResume("loading");
     void listCharacters()
@@ -234,6 +236,20 @@ export function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (needsLibrary) readLibrary();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The whole copy was kept at the last quit: when the library holds the very same character, starting the app is no
+  // edit (every start saved it again, and its card read "Edited just now"). A library that cannot be read, or holds
+  // something else, changes nothing: the open copy is saved as before.
+  useEffect(() => {
+    if (needsLibrary) return;
+    const mine = character;
+    void listCharacters()
+      .then((all) => {
+        const rec = all.find((c) => c.id === initial.id);
+        if (!rec || resumeOverByOpen.current) return;
+        if (JSON.stringify(openCharacter(rec.data, "").character) === JSON.stringify(mine)) queue.markStored(initial.id, mine);
+      })
+      .catch(() => undefined);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [detail, setDetail] = useState<AElement | null>(null);
   const content = useContent();
@@ -375,6 +391,7 @@ export function App() {
     void queue.flush();
     // Whatever the library still owed the character open before this one, it is not for this one.
     resumeOver.current = true;
+    resumeOverByOpen.current = true;
     setResume("ready");
     if (stored && !repaired.length) queue.markStored(nid, n);
     setId(nid);
@@ -892,7 +909,15 @@ export function App() {
                 const options = slot.options
                   .filter((o) => !slot.blocked.has(o.id) && !slot.chosen.includes(o.id))
                   .sort((a, b) => a.name.localeCompare(b.name));
-                return <OpenPlace key={`open|${d.key}|${d.what}`} what={d.what} choice={slot.rule.name} options={options} take={decide} />;
+                return (
+                  <OpenPlace
+                    key={`open|${d.key}|${d.what}`}
+                    what={d.what}
+                    choice={ownerTitle(slot.rule.name, slot.owner)}
+                    options={options}
+                    take={decide}
+                  />
+                );
               }
               const older = content.reg.get(d.older),
                 newer = content.reg.get(d.newer);

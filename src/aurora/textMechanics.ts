@@ -274,6 +274,61 @@ export function recoveryFromText(text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * A feature that changes when another's uses come back: "You now regain all your expended uses of Bardic Inspiration
+ * when you finish a Short or Long Rest" (Font of Inspiration), "You regain all expended uses of your Warding Flare
+ * when you finish a Short or Long Rest". The feature named, the rest, and the sentence that says so; undefined when
+ * the text speaks of the feature's own uses ("of it") or of no short rest (Persistent Rage: on rolling Initiative).
+ */
+export function recoveryOfAnother(text: string, own: string): { feature: string; rest: string; sentence: string } | undefined {
+  for (const sentence of text.split(/(?<=\.)\s+/)) {
+    const m = /regain all (?:of )?(?:your )?expended uses of (?:your )?([A-Z][\w'’]*(?: (?:of|the|[A-Z][\w'’]*))*)/.exec(sentence);
+    if (!m || m[1].toLowerCase() === own.toLowerCase()) continue;
+    if (!/finish a short (?:or long )?rest/i.test(sentence)) continue;
+    return { feature: m[1], rest: "Short Rest", sentence };
+  }
+  return undefined;
+}
+
+/**
+ * Carries such a change to the feature it names: from the level the later feature comes at, the earlier one's uses
+ * return on the rest it states. A change under a condition ("if you have Attunement to at least one magic item")
+ * stays in the text only. Run after `applyTextUses`. Returns how many it carried.
+ */
+export function applyRecoveryChanges(out: AElement[]): number {
+  let n = 0;
+  const shared = (a: string, b: string) => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return i;
+  };
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    const other = recoveryOfAnother(plain(el.description ?? ""), el.name);
+    if (!other || /\bif you\b/i.test(other.sentence)) continue;
+    const giver = out.flatMap((o) => o.rules).find((r) => r.kind === "grant" && r.id === el.id && r.level !== undefined) as
+      { level?: number } | undefined;
+    const level = giver?.level ?? Number(/_(\d+)$/.exec(el.id)?.[1]);
+    if (!level) continue;
+    const target = out
+      .filter(
+        (o) =>
+          o !== el &&
+          o.origin === "5etools" &&
+          o.source === el.source &&
+          o.name.toLowerCase() === other.feature.toLowerCase() &&
+          /\/Long Rest$/.test(o.sheet?.usage ?? ""),
+      )
+      .sort((x, y) => shared(y.id, el.id) - shared(x.id, el.id))[0];
+    if (!target?.sheet || target.sheet.descriptions.some((d) => d.level !== undefined)) continue;
+    const usage = target.sheet.usage!.replace(/\/Long Rest$/, `/${other.rest}`);
+    const text = target.sheet.descriptions[0]?.text ?? target.description ?? "";
+    target.sheet = { ...target.sheet, descriptions: [...target.sheet.descriptions, { level, text, usage }] };
+    n++;
+  }
+  return n;
+}
+
 const RESERVED = new RegExp(`^(spellcasting|${ABILITY}|proficiency|level|ac|hp|speed|initiative)$`, "i");
 const USES_TYPES = new Set([
   "Class Feature",
@@ -311,7 +366,10 @@ export function applyTextUses(out: AElement[]): number {
         const { uses: _uses, ...kept } = r;
         return kept;
       });
-    const rest = recoveryFromText(text);
+    // What it says of another feature's uses is that feature's (Font of Inspiration: Bardic Inspiration's rest), not
+    // a count of its own.
+    const other = recoveryOfAnother(text, el.name);
+    const rest = recoveryFromText(other ? text.replace(other.sentence, "") : text);
     if (!rest) continue;
     if (hasUsage) {
       note("limited uses and their rest", el, false);

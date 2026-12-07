@@ -464,7 +464,7 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
 
         {sheet.casting.map((c) => (
           <section className="block" key={c.name}>
-            <h3>Spellcasting: {c.name}</h3>
+            <h3>Spellcasting: {c.title ?? c.name}</h3>
             <p>
               Save DC <b>{c.dc}</b> · Spell attack <b>{sign(c.attack)}</b> ·{" "}
               {c.ability ? `${ABILITY_SHORT[c.ability as keyof typeof ABILITY_SHORT] ?? c.ability}` : ""}
@@ -489,7 +489,8 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
               const known = nm(c.spells);
               return (
                 <>
-                  {known.length > 0 && (
+                  {/* A class that prepares from its whole list knows only what it prepared: the same names twice. */}
+                  {known.length > 0 && !(c.prepare && known.every((n) => picked.includes(n))) && (
                     <p>
                       <b>{c.prepare ? "Spellbook / known." : "Spells known."}</b> {known.join(", ")}
                     </p>

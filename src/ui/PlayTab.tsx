@@ -48,6 +48,7 @@ import { formStats } from "../aurora/forms";
 import type { SetCharacter } from "./Slots";
 import { skillName } from "../aurora/skillName";
 import { lineSlots } from "./lineSlots";
+import { capFirst } from "./spellFacts";
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
 const skillLabel = skillName;
@@ -815,7 +816,9 @@ function SpellRow({
     .filter(Boolean)
     .join("");
   // A feat's spell (its line has no slots of its own) is cast with the character's slots where the feat says so.
-  const giver = casting.slots.length ? undefined : r.active.find((a) => a.el.name === casting.name)?.el.description;
+  const giver = casting.slots.length
+    ? undefined
+    : r.active.find((a) => a.el.spellcasting?.name === casting.name || a.el.name === casting.name)?.el.description;
   const options = lineSlots(casting, sheet, giver).filter((x) => x.level >= level && x.used < x.total);
   const chosen = options.find((o) => o.level === slot) ?? options[0];
   const concentrates = s.isConcentration?.value === "true";
@@ -870,7 +873,7 @@ function SpellRow({
       <button className="feature-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <b>{el.name}</b>
         <small className="muted">
-          {[s.time?.value, s.range?.value, comps + (concentrates ? " · C" : "") + (s.isRitual?.value === "true" ? " · R" : "")]
+          {[s.time?.value, capFirst(s.range?.value), comps + (concentrates ? " · C" : "") + (s.isRitual?.value === "true" ? " · R" : "")]
             .filter(Boolean)
             .join(" · ")}
         </small>
@@ -934,7 +937,7 @@ function Spells({ r, sheet, set }: { r: Resolved; sheet: SheetData; set: SetChar
             <div className="spell-head">
               <div>
                 <small>Spellcasting</small>
-                <b>{c.name}</b>
+                <b>{c.title ?? c.name}</b>
               </div>
               <div>
                 <small>Save DC</small>
@@ -942,7 +945,7 @@ function Spells({ r, sheet, set }: { r: Resolved; sheet: SheetData; set: SetChar
               </div>
               <div>
                 <small>Spell attack</small>
-                <button className="roll-btn big" onClick={() => roll(`${c.name} spell attack`, c.attack, { kind: "attack" })}>
+                <button className="roll-btn big" onClick={() => roll(`${c.title ?? c.name} spell attack`, c.attack, { kind: "attack" })}>
                   {sign(c.attack)}
                 </button>
               </div>

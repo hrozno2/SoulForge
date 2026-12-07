@@ -15,6 +15,7 @@ import {
   applyTextAttacks,
   applyTextDc,
   applyTextStats,
+  applyRecoveryChanges,
   applyTextUseSteps,
   note,
   noteCount,
@@ -4074,6 +4075,7 @@ export function additionalSpellRules(
               level,
               spellcasting: owner,
               ...(uses[i] ? { uses: uses[i] } : {}),
+              ...(kind === "prepared" ? { prepared: true } : {}),
             } as ARule);
           } else if (r && typeof (r as J).choose === "string") {
             rules.push({
@@ -4085,6 +4087,7 @@ export function additionalSpellRules(
               level,
               spellcasting: owner,
               ...(uses[i] ? { uses: uses[i] } : {}),
+              ...(kind === "prepared" ? { prepared: true } : {}),
             } as ARule);
           }
         }
@@ -4537,6 +4540,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   for (const c of classes) applyTableMechanics(c, out);
   noteCount("a pool the text sizes elsewhere (default use taken back)", dropPoolDefaults(out));
   noteCount("uses a later feature adds to an earlier one", applyTextUseSteps(out));
+  noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
   applyTextAttacks(out);
   resolveSpellRefs(out, spellIds);
   // Expanded lists: each named spell carries the subclass's list tag ("sleep", "hex|xphb": by name, the book when

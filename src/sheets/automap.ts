@@ -3,7 +3,7 @@
  * then matched to a piece of the character: name, class, scores, skills, attacks, spells and so on. What cannot be matched
  * is left alone and reported, so the player knows what to type in by hand.
  */
-import { splitPersonality, type FillData } from "./data";
+import { classAndLevel, splitPersonality, type FillData } from "./data";
 import type { Sink, W } from "./forms";
 
 export interface AutoField extends W {
@@ -301,7 +301,7 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
   put("species", d.species);
   put("background", d.background);
   put("subclass", d.subclass);
-  put("classLevel", [d.className, d.level].filter(Boolean).join(" "));
+  put("classLevel", classAndLevel(d));
   put("level", d.level);
   put("alignment", d.alignment);
   put("xp", d.xp || "");

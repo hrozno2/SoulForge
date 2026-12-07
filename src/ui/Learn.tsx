@@ -1,3 +1,4 @@
+import { spellFacts } from "./spellFacts";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import type { AElement } from "../aurora/types";
 import type { ARegistry } from "../aurora/registry";
@@ -45,7 +46,6 @@ export function useUi(): Ui {
 /** What the Learn popup shows of an element; also the body of a floating window opened from the compendium (C4). */
 export function LearnBody({ el, books }: { el: AElement; books: BookIndex }) {
   const b = books.info(el.source);
-  const s = el.setters;
   return (
     <>
       <p className="muted">
@@ -55,20 +55,12 @@ export function LearnBody({ el, books }: { el: AElement; books: BookIndex }) {
       </p>
       {el.type === "Spell" && (
         <dl className="facts">
-          {[
-            ["Level", s.level?.value === "0" ? "Cantrip" : s.level?.value],
-            ["School", s.school?.value],
-            ["Casting time", s.time?.value],
-            ["Range", s.range?.value],
-            ["Duration", s.duration?.value],
-          ]
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
+          {spellFacts(el).map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
         </dl>
       )}
       <Html cap html={el.description || "<p>No description in the content file.</p>"} />

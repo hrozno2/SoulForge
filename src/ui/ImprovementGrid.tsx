@@ -1,3 +1,4 @@
+import { ownerTitle } from "../aurora/titles";
 import type { Resolved } from "../aurora/engine";
 import {
   ABILITY_ORDER,
@@ -105,7 +106,7 @@ export function ImprovementGrid({ grid, r, set }: { grid: Grid; r: Resolved; set
     <div className={`slot improvement-grid ${done ? "done" : "todo"}`}>
       <button className="slot-head" aria-expanded={isOpen} onClick={() => setFolded(isOpen)}>
         <span className="slot-title">
-          <span className="slot-name">{grid.anchor.rule.name}</span>
+          <span className="slot-name">{ownerTitle(grid.anchor.rule.name, grid.anchor.owner)}</span>
           <span className={`slot-count ${done ? "full" : ""}`}>{done ? "done" : "choose"}</span>
         </span>
         <span className="slot-chosen">

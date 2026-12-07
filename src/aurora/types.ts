@@ -55,6 +55,8 @@ export interface SelectRule {
   allowReplace?: boolean;
   /** A chosen spell the giver lets the character cast without a slot so often: "1/Long Rest" (Magic Initiate). */
   uses?: string;
+  /** A chosen spell that is always prepared and outside the count (Magical Discoveries: the data's "prepared"). */
+  prepared?: boolean;
   /** For type "List": plain text choices (personality traits, ideals and similar). */
   items?: { id: string; text: string }[];
 }

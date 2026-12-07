@@ -58,6 +58,14 @@ export class SaveQueue {
   /** The character as the library has it (just opened from there): nothing to save until it changes. */
   markStored(id: string, character: Character): void {
     this.stored = { id, character };
+    // The same object already waiting to be written is no edit after all (the copy open at the last quit, found to
+    // be what the library holds).
+    if (this.waiting?.id === id && this.waiting.character === character) {
+      this.waiting = undefined;
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      if (this.state === "pending") this.set("saved");
+    }
   }
 
   /**

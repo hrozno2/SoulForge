@@ -1,5 +1,6 @@
 import type { AElement } from "../aurora/types";
 import { Html } from "./Html";
+import { spellFacts } from "./spellFacts";
 import { openExternal } from "../store";
 
 export function DetailPanel({ el }: { el: AElement | null }) {
@@ -11,23 +12,13 @@ export function DetailPanel({ el }: { el: AElement | null }) {
     );
   const s = el.setters;
   const rows: [string, string | undefined][] = [
-    ["Level", el.type === "Spell" ? (s.level?.value === "0" ? "Cantrip" : s.level?.value) : undefined],
-    ["School", s.school?.value],
-    ["Casting time", s.time?.value],
-    ["Range", s.range?.value],
-    ["Duration", s.duration?.value],
-    [
-      "Components",
-      el.type === "Spell"
-        ? [
-            s.hasVerbalComponent?.value === "true" ? "V" : "",
-            s.hasSomaticComponent?.value === "true" ? "S" : "",
-            s.hasMaterialComponent?.value === "true" ? `M (${s.materialComponent?.value ?? ""})` : "",
-          ]
-            .filter(Boolean)
-            .join(", ")
-        : undefined,
-    ],
+    ...(el.type === "Spell"
+      ? spellFacts(el)
+      : ([
+          ["Casting time", s.time?.value],
+          ["Range", s.range?.value],
+          ["Duration", s.duration?.value],
+        ] as [string, string | undefined][])),
     ["Damage", s.damage ? `${s.damage.value} ${s.damage.attrs.type ?? ""}` : undefined],
     ["Armor class", s.armorClass?.value],
     ["Weight", s.weight?.value],

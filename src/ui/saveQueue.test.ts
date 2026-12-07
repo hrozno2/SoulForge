@@ -60,6 +60,25 @@ describe("saving the open character", () => {
     expect(written.length).toBe(1);
   });
 
+  // Play-test, 2026-12-04: a character read "Edited just now" after the app had only been started. The copy open at
+  // the last quit is scheduled as an edit; when the library then turns out to hold the very same, there is nothing to
+  // write, whichever of the two comes first.
+  it("drops a waiting save when the library is found to hold the same character", async () => {
+    const a = named("A");
+    q.schedule("a", a, label(a));
+    expect(q.state).toBe("pending");
+    q.markStored("a", a);
+    expect(q.state).toBe("saved");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(written).toEqual([]);
+    // A newer edit that is waiting is not what the library holds: it stays.
+    const a2 = { ...a, xp: 5 };
+    q.schedule("a", a2, label(a2));
+    q.markStored("a", a);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(written.map((w) => w.data)).toEqual([a2]);
+  });
+
   // The bug (S2): a failed write was swallowed and the bar still said "Saved".
   it("shows a failed write and writes it at the next try", async () => {
     fail = true;

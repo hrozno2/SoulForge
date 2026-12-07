@@ -1,3 +1,4 @@
+import { ownerTitle } from "../aurora/titles";
 import { useEffect, useRef, useState } from "react";
 import { findGrids } from "../aurora/improvements";
 import { ImprovementGrid } from "./ImprovementGrid";
@@ -29,7 +30,7 @@ export function ownership(r: Resolved, el: AElement, thisSlot: string | string[]
   const a = r.active.find((x) => x.el.id === el.id) ?? (c ? r.active.find((x) => conceptOf(x.el) === c) : undefined);
   if (!a) return undefined;
   const other = r.slots.find((s) => ![thisSlot].flat().includes(s.key) && (s.chosen.includes(el.id) || s.chosen.includes(a.el.id)));
-  if (other) return `You chose this for ${other.rule.name} (${other.owner.name}).`;
+  if (other) return `You chose this for ${ownerTitle(other.rule.name, other.owner)} (${other.owner.name}).`;
   const from = a?.from ? r.reg.get(a.from)?.name : undefined;
   const ch = r.character;
   const rootId = !a
@@ -229,7 +230,7 @@ export function Slot({ slot, r, set, onDetail }: { slot: MergedSlot; r: Resolved
       )}
       <button className="slot-head" onClick={() => !declined && setOpen(!open)}>
         <span className="slot-title">
-          <span className="slot-name">{rule.name}</span>
+          <span className="slot-name">{ownerTitle(rule.name, slot.owner)}</span>
           {!declined && (
             <span className={`slot-count ${full ? "full" : ""}`} title={`${chosen.length} of ${need} chosen`}>
               {chosen.length}/{need}

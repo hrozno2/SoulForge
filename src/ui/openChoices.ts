@@ -2,6 +2,7 @@
  * What is still open on a character: the one list behind the Build board's status panel and the top bar's Build badge,
  * so the two can never disagree (C7.21: the badge said 2 where the panel said 3, and could say 0 with spells unprepared).
  */
+import { ownerTitle } from "../aurora/titles";
 import { stillToChoose, type Resolved } from "../aurora/engine";
 import { hpConfigured, type Character } from "../aurora/character";
 import { prepareTarget, type SheetData } from "../aurora/sheet";
@@ -65,7 +66,11 @@ export function openChoices(r: Resolved, sheet: SheetData): OpenChoice[] {
     ...(!ch.background ? [{ kind: "background" as const, text: "Choose a background", list: true }] : []),
     ...r.slots
       .filter((sl) => stillToChoose(sl, r))
-      .map((sl) => ({ kind: kindOfSlot(sl), text: `${sl.rule.name}: ${sl.rule.number - sl.chosen.length} to choose`, list: false })),
+      .map((sl) => ({
+        kind: kindOfSlot(sl),
+        text: `${ownerTitle(sl.rule.name, sl.owner)}: ${sl.rule.number - sl.chosen.length} to choose`,
+        list: false,
+      })),
     // Spells to prepare: the build is not ready to play while a caster has none prepared (C7.18: "every choice is
     // made" stood beside a spellbook missing its prepared spells). The line opens the prepare list.
     ...(have < need

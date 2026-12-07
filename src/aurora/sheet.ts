@@ -1,3 +1,4 @@
+import { ownerTitle } from "./titles";
 import { senseLines } from "./senses";
 import { canonicalName, effectsOfKind } from "../engine/effects";
 import { conceptOf, conceptOfMarker } from "../engine/concepts";
@@ -44,6 +45,8 @@ export interface SpellSlotRow {
 
 export interface CastingLine {
   name: string;
+  /** The name to show, where it is not the line's own (a subrace's line is named "High"; it reads "High Elf"). */
+  title?: string;
   ability: string;
   dc: number;
   attack: number;
@@ -469,8 +472,10 @@ function buildCasting(r: Resolved): CastingLine[] {
       let ownLevel = 0;
       for (let n = 1; n <= 9; n++) if (r.stats.get(`${key}:spellcasting:slots:${n}`) > 0) ownLevel = n;
       if (isPact) ownLevel = Math.max(ownLevel, r.stats.get(`${key}:spellcasting:slot`));
+      const title = ownerTitle(e.name, r.active.find((a) => a.el.spellcasting?.name === e.name)?.el);
       return {
         name: e.name,
+        ...(title !== e.name ? { title } : {}),
         ability: e.ability,
         dc: r.stats.get(`${key}:spellcasting:dc`),
         attack: r.stats.get(`${key}:spellcasting:attack`),

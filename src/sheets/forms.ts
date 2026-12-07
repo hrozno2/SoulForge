@@ -16,7 +16,7 @@ import {
   type PDFPage,
   rgb,
 } from "pdf-lib";
-import { splitPersonality, type FillData } from "./data";
+import { classAndLevel, splitPersonality, type FillData } from "./data";
 import { readWidgets, type Widget } from "./widgets";
 import { attachLabels, autoFill, type AutoField } from "./automap";
 
@@ -309,7 +309,7 @@ export function fill2014(ws: W[], d: FillData, sink: Sink, overflow: SpellRow[] 
   s.set("CharacterName", d.name);
   s.set("CharacterName 2", d.name);
   s.set("PlayerName", d.body.player);
-  s.set("ClassLevel", [d.className, d.level].filter(Boolean).join(" "));
+  s.set("ClassLevel", classAndLevel(d));
   s.set("Background", d.background);
   s.set("Race", d.species);
   s.set("Alignment", d.alignment);

@@ -70,6 +70,18 @@ Then, from the two lists of what remained:
 - The free rules' options were tagged "Other: not an official book (third-party or homebrew)"; the SRD is official
   (`books.test.ts`).
 
+- **Options keep their prerequisites on 5e.tools content** (`src/aurora/optionPrerequisites.test.ts`): an invocation
+  or other optional feature read from 5e.tools had no requirements at all, so a Warlock 2 could take Lifedrinker or
+  Ascendant Step, and Agonizing Blast without Eldritch Blast. `prerequisiteOf` now reads `pact`, `optionalfeature`
+  and named `spell` prerequisites (`@option:`, `@spell:` tokens, resolved in `resolvePrerequisites`); the rules check
+  names what is missing. SRD bundle rebuilt (21 and 23 options carry requirements). Left to the text: the 2024
+  "a Warlock cantrip that deals damage".
+- **The move to 5e.tools: 1 of 400 changed** (was 7). An option whose old name holds the new one whole ("Fist of
+  Unbroken Air" is "Unbroken Air"); a grant from "Mark of Healing Halfling" counts as the original's "Mark of
+  Healing"; Common on a 2024 character is explained. The one left is the UA Medic feat, which has no 5e.tools
+  version. The count of rules findings rose 75 to 79: four old test characters hold invocations they were never
+  allowed, now named and marked "already before the move" (`migrate-count.json` retaken).
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.

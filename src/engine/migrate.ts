@@ -528,6 +528,16 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
     };
     const inName = n.length > 3 ? one(open.filter((o) => ` ${nameKey(o.name)} `.includes(` ${n} `))) : undefined;
     if (inName) return inName;
+    // The other way round: the original's name holds the option's whole name (Aurora's "Fist of Unbroken Air" is
+    // 5e.tools' "Unbroken Air"; unplaced, its place was filled with another discipline, 2026-12-07). Two words or
+    // more, and only one such option.
+    const holds = one(
+      open.filter((o) => {
+        const k = nameKey(o.name);
+        return k.includes(" ") && k.length > 6 && ` ${n} `.includes(` ${k} `);
+      }),
+    );
+    if (holds) return holds;
     // The distinctive words, when only one option has them all: Aurora's "Underdark Circle" (Circle Spells) is
     // 5e.tools' "Circle of the Land: Underdark"; words both owners' names and the choice's name share say nothing.
     const common = new Set([

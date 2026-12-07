@@ -4,6 +4,7 @@
  * characters to 5e.tools" action, so both say the same thing.
  */
 import type { Character } from "../aurora/character";
+import { isModern } from "../aurora/edition";
 import { resolve } from "../aurora/engine";
 import type { ARegistry } from "../aurora/registry";
 import { checkCharacter, type RefClass } from "../aurora/rulesCheck";
@@ -139,12 +140,18 @@ export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, re
   // Only where the feature that grants it was on the original too (by name): a grant from a choice the move made
   // itself (a Strixhaven college the auto-fill picked) is the move's doing and stays a change.
   const hadBefore = new Set(r0.active.map((x) => nameKey(x.el.name.replace(/^level \d+:\s*/i, ""))));
+  // The sub race the original had is a species of its own on 5e.tools ("Halfling (Mark of Healing)"): what that
+  // species grants (Healing Touch's Cure Wounds and Lesser Restoration) is the original's own sub race's.
+  if (migration.speciesSwitched) hadBefore.add(nameKey(to.get(migration.speciesSwitched.to)?.name ?? ""));
+  const species = r1.active.filter((x) => x.el.type === "Race").map((x) => x.el.name);
   const grantedNow = new Set(
     sh1.casting
       .flatMap((c) => [...c.granted, ...c.spells.filter((p) => p.granted)])
       .filter((p) => {
         const src = grantSource(r1, p);
-        return !!src && hadBefore.has(nameKey(src));
+        // A sub race is named with its species on 5e.tools ("Mark of Healing Halfling" for the original's "Mark of
+        // Healing"): the same sub race.
+        return !!src && (hadBefore.has(nameKey(src)) || species.some((sp) => hadBefore.has(nameKey(src.replace(sp, "").trim()))));
       })
       .map((p) => nameKey(to.get(p.id)?.name ?? p.id)),
   );
@@ -221,6 +228,19 @@ export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, re
         explained.push(`languages: ${got.join(", ")} (a choice the move filled; listed for the player)`);
         continue;
       }
+    }
+    // Every 2024 character knows Common ("Common plus two languages", PHB 2024, chapter 2). Aurora's 2024 copy asks
+    // three picks and lets Common go unpicked; 5e.tools gives it, and the three picks stay.
+    if (
+      k === "languages" &&
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      (b as string[]).filter((x) => !(a as string[]).includes(x)).join() === "common" &&
+      (a as string[]).every((x) => (b as string[]).includes(x)) &&
+      r1.active.some((x) => x.el.type === "Class" && isModern(x.el))
+    ) {
+      explained.push("languages: common (every 2024 character knows Common; the original's picks left it out)");
+      continue;
     }
     if (Array.isArray(a) && Array.isArray(b) && (typeof a[0] === "string" || typeof b[0] === "string")) {
       const lost = (a as string[]).filter((x) => !(b as string[]).includes(x));

@@ -1931,6 +1931,15 @@ function prerequisiteOf(list: J[] | undefined, out: AElement[]): string | undefi
       );
     if (p.background) all.push(any((p.background as J[]).map((x) => `@background:${slug(x.name)}`)));
     if (p.feature) all.push(any((p.feature as string[]).map((x) => `@feature:${slug(x)}`)));
+    // An option's own kinds (invocations, disciplines): a pact ("Blade"; in the 2024 rules the pact is an invocation
+    // itself, named in full), another option, a spell known ("eldritch blast#c"; "hex/curse#x" and a choice by
+    // description, "a Warlock cantrip that deals damage", are left to the text).
+    if (p.pact) all.push(`@option:${slug(`Pact of the ${p.pact}`)}`);
+    if (p.optionalfeature) all.push(any((p.optionalfeature as string[]).map((x) => `@option:${slug(String(x).split("|")[0])}`)));
+    if (Array.isArray(p.spell)) {
+      const named = (p.spell as unknown[]).filter((x): x is string => typeof x === "string" && !/#x$/.test(x) && !x.includes("/"));
+      if (named.length) all.push(any(named.map((x) => `@spell:${slug(x.split("#")[0].split("|")[0])}`)));
+    }
     if (p.spellcasting) all.push("[type:spell]");
     if (p.spellcasting2020 || p.spellcastingFeature) all.push("(@feature:SPELLCASTING||@feature:PACT_MAGIC)");
     if (p.proficiency) {
@@ -1973,6 +1982,8 @@ function resolvePrerequisites(out: AElement[]): void {
     }
     if (e.type === "Background") add("background", key, e.id);
     if (e.type === "Class Feature" || e.type === "Archetype Feature") add("feature", key, e.id);
+    if (e.type === "Optional Feature" || e.type === "Class Feature Option" || e.type === "Class Feature") add("option", slug(e.name), e.id);
+    if (e.type === "Spell") add("spell", slug(e.name), e.id);
   }
   // Condition immunities are granted as markers (Boon of Poison Mastery, Blackrazor), and had no element to point at.
   const made = new Set<string>();
@@ -1991,15 +2002,18 @@ function resolvePrerequisites(out: AElement[]): void {
     }
   for (const e of out) {
     if (!e.requirements?.includes("@")) continue;
-    e.requirements = e.requirements.replace(/@(feat|race|background|feature):([A-Z0-9_:]+)/g, (_, kind: string, key: string) => {
-      let ids = byKind.get(kind)?.get(key);
-      if (!ids && kind === "race" && key.includes(":")) {
-        const sub = key.split(":")[1];
-        ids = [...(byKind.get("subrace") ?? [])].filter(([k]) => k.includes(sub)).flatMap(([, v]) => v);
-      }
-      const unique = [...new Set(ids ?? [])];
-      return unique.length ? (unique.length > 1 ? `(${unique.join("||")})` : unique[0]) : "[level:0]";
-    });
+    e.requirements = e.requirements.replace(
+      /@(feat|race|background|feature|option|spell):([A-Z0-9_:]+)/g,
+      (_, kind: string, key: string) => {
+        let ids = byKind.get(kind)?.get(key);
+        if (!ids && kind === "race" && key.includes(":")) {
+          const sub = key.split(":")[1];
+          ids = [...(byKind.get("subrace") ?? [])].filter(([k]) => k.includes(sub)).flatMap(([, v]) => v);
+        }
+        const unique = [...new Set(ids ?? [])];
+        return unique.length ? (unique.length > 1 ? `(${unique.join("||")})` : unique[0]) : "[level:0]";
+      },
+    );
   }
 }
 
@@ -4176,6 +4190,9 @@ function convertOptionalFeature(o: J, ctx: Ctx): AElement {
   }
   return base(ftId("OPT", o.name, o.source), o.name, "Optional Feature", srcName(ctx, o.source), {
     supports: ["5et optional feature", ...types],
+    // What the option asks (a level in its class, a pact, a spell): it was kept only as a note of the level, and a
+    // Warlock 2 could take Lifedrinker, a Four Elements Monk 6 Breath of Winter (found 2026-12-07).
+    requirements: prerequisiteOf(pre, []),
     rules,
     description: html,
     sheet: { display: true, descriptions: [{ text: html }] },

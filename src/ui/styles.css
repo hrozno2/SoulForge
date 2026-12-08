@@ -6082,9 +6082,12 @@ body::after {
   margin: 0;
 }
 @media (max-width: 900px) {
-  .act-head,
   .act-row {
     grid-template-columns: minmax(0, 1fr) 90px 56px 100px;
+  }
+  /* The head keeps its arrow and title before the same three columns, or its cells wrap onto a second line. */
+  .act-head {
+    grid-template-columns: 16px auto minmax(0, 1fr) 90px 56px 100px;
   }
   .act-row > :nth-child(5),
   .act-row > :nth-child(6),
@@ -6365,6 +6368,12 @@ body::after {
   min-height: 320px;
   display: flex;
   flex-direction: column;
+}
+/* In one column (a narrow window) the favorites sit above the sheet: no tall empty box when little is pinned. */
+@media (max-width: 1000px) {
+  .play-side .fav-bar {
+    min-height: 0;
+  }
 }
 .play-side .fav-tiles {
   flex: 1;
@@ -11168,4 +11177,10 @@ button.spell-count.prep.on {
 .sheet-glance details p {
   margin: 4px 0 8px;
   white-space: pre-wrap;
+}
+
+/* "Sell · 15 gp" stays on one line in a narrow inventory. */
+.sell-btn {
+  white-space: nowrap;
+  flex: none;
 }

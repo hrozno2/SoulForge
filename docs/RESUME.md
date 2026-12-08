@@ -107,6 +107,13 @@ Then, from the two lists of what remained:
   must not be had reads "Needs to be without Mark of Storm". Left to the text, as they name no element: campaign,
   renown, the item an infusion goes into.
 
+- **Play in a narrow window** (900 px, the smallest the app allows): the action table's head kept the rows' four
+  columns for its six cells and wrapped onto two lines; the favorites box held 320 px empty above the sheet tabs in
+  the one-column layout; "Sell · 15 gp" wrapped in the inventory. All three in `styles.css`, checked in the app.
+- Off the list, found already done: the dead tabs-layout branches (no `buildLayout` left), the portraits store's
+  second step (`putCharacter` writes the picture to its own store), the card windows (end-to-end tests). The atlas,
+  re-run: the fields the converter does not read are Foundry's own (`activities`, `effects`, `migrationVersion`).
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.

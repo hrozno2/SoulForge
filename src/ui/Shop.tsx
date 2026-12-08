@@ -252,6 +252,7 @@ export function SellButton({ ch, set, uid, el }: { ch: Character; set: SetCharac
   const value = sellValue(ch, el);
   return (
     <button
+      className="sell-btn"
       title={`Sell one for ${formatCp(value)} (what it costs to buy)`}
       onClick={() =>
         set((c) => {

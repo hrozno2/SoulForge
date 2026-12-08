@@ -1949,6 +1949,14 @@ function prerequisiteOf(list: J[] | undefined, out: AElement[]): string | undefi
           all.push(`@cantrip:${slug(cls)}${/spell attack=/i.test(choose) ? ":ATTACK" : ""}`);
       }
     }
+    // A feat of a category (Potent Dragonmark), no other feat of a category (one dragonmark only), the 2019 wording
+    // of the same ("No other dragonmark": then the marks were species), and "hex/curse#x": the Hex spell or a Warlock
+    // feature that curses (Maddening Hex, Relentless Hex).
+    if (Array.isArray(p.featCategory)) all.push(any((p.featCategory as string[]).map((c) => `@featcat:${slug(c)}`)));
+    for (const c of (p.exclusiveFeatCategory as string[] | undefined) ?? []) all.push(`!@featcat:${slug(c)}`);
+    if (typeof p.other === "string" && /^no other dragonmark$/i.test(p.other)) all.push("!@dragonmark:ANY");
+    if (Array.isArray(p.spell) && (p.spell as unknown[]).some((x) => typeof x === "string" && /^hex\/curse#x$/i.test(x)))
+      all.push("@curse:ANY");
     if (p.spellcasting) all.push("[type:spell]");
     if (p.spellcasting2020 || p.spellcastingFeature) all.push("(@feature:SPELLCASTING||@feature:PACT_MAGIC)");
     if (p.proficiency) {
@@ -1993,6 +2001,19 @@ function resolvePrerequisites(out: AElement[]): void {
     if (e.type === "Class Feature" || e.type === "Archetype Feature") add("feature", key, e.id);
     if (e.type === "Optional Feature" || e.type === "Class Feature Option" || e.type === "Class Feature") add("option", slug(e.name), e.id);
     if (e.type === "Spell") add("spell", slug(e.name), e.id);
+    if (e.type === "Feat")
+      for (const t of e.supports) {
+        const c = /^category (.+)$/.exec(t)?.[1];
+        if (c) add("featcat", slug(c), e.id);
+        if (c === "D") add("dragonmark", "ANY", e.id);
+      }
+    if ((e.type === "Race" || e.type === "Sub Race") && /\bMark of\b/.test(e.name)) add("dragonmark", "ANY", e.id);
+    if (
+      (e.type === "Spell" && e.name === "Hex") ||
+      (e.type === "Archetype Feature" && /^Hexblade's Curse$/.test(e.name)) ||
+      (e.type === "Optional Feature" && e.name === "Sign of Ill Omen")
+    )
+      add("curse", "ANY", e.id);
     // A class's cantrips that deal damage, and those that deal it through a spell attack.
     if (
       e.type === "Spell" &&
@@ -2021,8 +2042,13 @@ function resolvePrerequisites(out: AElement[]): void {
     }
   for (const e of out) {
     if (!e.requirements?.includes("@")) continue;
+    // What must not be had: every other of the kind, never the element itself; nothing of the kind, nothing asked.
+    e.requirements = e.requirements.replace(/!@(featcat|dragonmark):([A-Z0-9_:]+)/g, (_, kind: string, key: string) => {
+      const ids = [...new Set(byKind.get(kind)?.get(key) ?? [])].filter((x) => x !== e.id);
+      return ids.length ? `!(${ids.join("||")})` : "[level:0]";
+    });
     e.requirements = e.requirements.replace(
-      /@(feat|race|background|feature|option|spell|cantrip):([A-Z0-9_:]+)/g,
+      /@(feat|race|background|feature|option|spell|cantrip|featcat|curse):([A-Z0-9_:]+)/g,
       (_, kind: string, key: string) => {
         let ids = byKind.get(kind)?.get(key);
         if (!ids && kind === "race" && key.includes(":")) {

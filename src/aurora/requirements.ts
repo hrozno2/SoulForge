@@ -184,6 +184,8 @@ export function explainUnmet(
         // names the first few and counts the rest.
         return shortList([...new Set(n.a.map(say))]);
       case "not":
+        // A list that must not be had (one dragonmark shuts out the others): what the character has of it.
+        if (n.n.t === "or") return `to be without ${shortList([...new Set(n.n.a.filter((x) => evalNode(x, ctx, false)).map(say))])}`;
         return n.n.t === "id" ? `not having ${name(n.n.id)}` : `not ${say(n.n)}`;
       case "id":
         return name(n.id);

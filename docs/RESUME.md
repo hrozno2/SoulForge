@@ -101,6 +101,12 @@ Then, from the two lists of what remained:
 - **A long rest rolls the die for charges** ("4/Dawn (regains 1d4)", `rest.test.ts`): the roll comes back, the rest
   stay spent.
 
+- **Every prerequisite kind in 5e.tools, swept** (`src/aurora/featPrerequisites.test.ts`, needs the cache): a feat of
+  a category (Potent Dragonmark), no other feat of a category (one dragonmark only, never shutting out itself), the
+  2019 "No other dragonmark" (the marked species), and "hex/curse" (Hex, Hexblade's Curse, Sign of Ill Omen). What
+  must not be had reads "Needs to be without Mark of Storm". Left to the text, as they name no element: campaign,
+  renown, the item an infusion goes into.
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.

@@ -29,6 +29,10 @@ describe("explaining unmet requirements", () => {
       "Needs A, B, C, D or one of 3 others",
     );
   });
+  it("what must not be had names what the character has of it", () => {
+    expect(explainUnmet("!(ID_A||ID_B||ID_C)", ctx({}, ["ID_B"]), (id) => `Mark ${id.slice(3)}`)).toBe("Needs to be without Mark B");
+    expect(explainUnmet("!ID_A", ctx({}, ["ID_A"]), () => "Heavy Armor")).toBe("Needs not having Heavy Armor");
+  });
   it("says nothing when the requirement is met", () => {
     expect(explainUnmet("[str:13]", ctx({ strength: 13 }))).toBeUndefined();
     expect(explainUnmet(undefined, ctx({}))).toBeUndefined();

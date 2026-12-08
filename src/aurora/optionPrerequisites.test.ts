@@ -50,6 +50,21 @@ describe("an option's prerequisites on the free rules", () => {
     const cantrips = resolve(ch, reg).slots.find((s) => s.rule.type === "Spell" && s.options.some((o) => o.id === blast.id))!;
     expect(state({ ...ch, selections: { ...ch.selections, [cantrips.key]: [blast.id] } }, "Agonizing Blast")).toBe("open");
   });
+  it("a kind of spell: 2024 Agonizing Blast asks a Warlock cantrip that deals damage", () => {
+    const ch = warlock("2024", 2);
+    expect(state(ch, "Agonizing Blast")).toBe("locked");
+    expect(state(ch, "Repelling Blast")).toBe("locked");
+    const of = (name: string) => reg.ofType("Spell").find((x) => x.name === name && x.source.includes("2024"))!;
+    const slot = resolve(ch, reg).slots.find((s) => s.rule.type === "Spell" && s.options.some((o) => o.id === of("Eldritch Blast").id))!;
+    const withCantrip = (name: string) => ({ ...ch, selections: { ...ch.selections, [slot.key]: [of(name).id] } });
+    // Mage Hand deals no damage. In the free rules every damaging Warlock cantrip rolls an attack (the 2024 Poison
+    // Spray too), so Repelling Blast's "via an attack roll" opens with the same three.
+    expect(state(withCantrip("Mage Hand"), "Agonizing Blast")).toBe("locked");
+    expect(state(withCantrip("Mage Hand"), "Repelling Blast")).toBe("locked");
+    expect(state(withCantrip("Eldritch Blast"), "Agonizing Blast")).toBe("open");
+    expect(state(withCantrip("Eldritch Blast"), "Repelling Blast")).toBe("open");
+    expect(state(withCantrip("Poison Spray"), "Agonizing Blast")).toBe("open");
+  });
   it("the rules check names an option taken too early", () => {
     const ch = warlock("2014", 2);
     const s = invocations(ch)[0];

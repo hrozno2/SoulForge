@@ -24,6 +24,11 @@ describe("explaining unmet requirements", () => {
       "Needs Fighting Style or Pact Magic",
     );
   });
+  it("a long list names the first few and counts the rest", () => {
+    expect(explainUnmet("ID_A||ID_B||ID_C||ID_D||ID_E||ID_F||ID_G", ctx({}), (id) => id.slice(3))).toBe(
+      "Needs A, B, C, D or one of 3 others",
+    );
+  });
   it("says nothing when the requirement is met", () => {
     expect(explainUnmet("[str:13]", ctx({ strength: 13 }))).toBeUndefined();
     expect(explainUnmet(undefined, ctx({}))).toBeUndefined();

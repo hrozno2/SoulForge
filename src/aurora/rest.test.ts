@@ -167,3 +167,26 @@ describe("Pact Magic slots are counted apart (the audit's R1)", () => {
     expect(restoreSlots(withPlay({ pactUsed: 1, slotsUsed: { "3": 1 } }).play)).toMatchObject({ pactUsed: 0, slotsUsed: {} });
   });
 });
+
+// The Artificer's Radiant Weapon: "The weapon has 4 charges. ... regains 1d4 expended charges daily at dawn."
+describe("charges that come back a die at a time", () => {
+  const sheet = sheetOf({ features: [{ id: "RW", name: "Radiant Weapon", usage: "4/Dawn (regains 1d4)" }] as SheetData["features"] });
+  it("a long rest returns the roll, not all of them", () => {
+    const ch = withPlay({ featureUses: { RW: 4, OTHER: 2 } });
+    expect(longRest(ch, sheet, "2014", () => 1).play.featureUses).toEqual({ RW: 3 });
+    expect(longRest(ch, sheet, "2014", () => 3).play.featureUses).toEqual({ RW: 1 });
+    expect(longRest(ch, sheet, "2014", () => 4).play.featureUses).toEqual({});
+  });
+  it("the roll is of the die the rule names", () => {
+    const asked: string[] = [];
+    longRest(withPlay({ featureUses: { RW: 2 } }), sheet, "2014", (d) => (asked.push(d), 2));
+    expect(asked).toEqual(["1d4"]);
+  });
+  it("without a roller it rolls within the die", () => {
+    for (let i = 0; i < 40; i++) {
+      const left = longRest(withPlay({ featureUses: { RW: 4 } }), sheet, "2014").play.featureUses.RW ?? 0;
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left).toBeLessThanOrEqual(3);
+    }
+  });
+});

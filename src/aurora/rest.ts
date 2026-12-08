@@ -142,7 +142,32 @@ export function shortRest(ch: Character, sheet: SheetData): Character {
   };
 }
 
-export function longRest(ch: Character, sheet: SheetData, rules: RestRules): Character {
+/** "2d4+1" rolled. */
+export function rollDice(dice: string): number {
+  const m = /^(\d+)d(\d+)(?:\+(\d+))?$/.exec(dice.replace(/\s+/g, ""));
+  if (!m) return 0;
+  let n = Number(m[3] ?? 0);
+  for (let i = 0; i < Number(m[1]); i++) n += 1 + Math.floor(Math.random() * Number(m[2]));
+  return n;
+}
+
+/**
+ * Uses still spent after a night for charges that come back a die at a time ("4/Dawn (regains 1d4)": the Radiant
+ * Weapon infusion). Everything else returns whole.
+ */
+function chargesStillSpent(ch: Character, sheet: SheetData, roll: (dice: string) => number): Record<string, number> {
+  const left: Record<string, number> = {};
+  for (const f of sheet.features) {
+    const dice = /\(regains (\d+d\d+(?:\+\d+)?)\)/i.exec(f.usage ?? "")?.[1];
+    const used = ch.play.featureUses[f.id] ?? 0;
+    if (!dice || used <= 0) continue;
+    const still = used - Math.max(0, roll(dice));
+    if (still > 0) left[f.id] = still;
+  }
+  return left;
+}
+
+export function longRest(ch: Character, sheet: SheetData, rules: RestRules, roll: (dice: string) => number = rollDice): Character {
   const pools = hitDicePools(sheet);
   const total = pools.reduce((n, p) => n + p.total, 0);
   const back = rules === "2024" ? total : Math.max(1, Math.floor(total / 2));
@@ -155,7 +180,7 @@ export function longRest(ch: Character, sheet: SheetData, rules: RestRules): Cha
       companionHp: undefined,
       slotsUsed: {},
       pactUsed: 0,
-      featureUses: {},
+      featureUses: chargesStillSpent(ch, sheet, roll),
       deathSaves: { success: 0, fail: 0 },
       exhaustion: Math.max(0, (ch.play.exhaustion ?? 0) - 1),
       concentration: undefined,

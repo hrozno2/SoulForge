@@ -158,6 +158,9 @@ const prettyId = (id: string) => {
   return tail.replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
+const shortList = (names: string[]): string =>
+  names.length > 5 ? `${names.slice(0, 4).join(", ")} or one of ${names.length - 4} others` : names.join(" or ");
+
 /**
  * What a character is missing for a requirement, in words: "Strength 13 or Dexterity 13" or "Level 4".
  * Only the parts that fail are named. Returns undefined when the requirement is met.
@@ -177,7 +180,9 @@ export function explainUnmet(
         return [...new Set(n.a.filter((x) => !evalNode(x, ctx, false)).map(say))].join(" and ");
       case "or":
         // One name once: three classes' Fighting Style features read "Fighting Style or Fighting Style or ...".
-        return [...new Set(n.a.map(say))].join(" or ");
+        // A long list (the 2024 Agonizing Blast: any Warlock cantrip that deals damage, 19 of them with every book)
+        // names the first few and counts the rest.
+        return shortList([...new Set(n.a.map(say))]);
       case "not":
         return n.n.t === "id" ? `not having ${name(n.n.id)}` : `not ${say(n.n)}`;
       case "id":

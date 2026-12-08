@@ -1934,12 +1934,20 @@ function prerequisiteOf(list: J[] | undefined, out: AElement[]): string | undefi
     if (p.feature) all.push(any((p.feature as string[]).map((x) => `@feature:${slug(x)}`)));
     // An option's own kinds (invocations, disciplines): a pact ("Blade"; in the 2024 rules the pact is an invocation
     // itself, named in full), another option, a spell known ("eldritch blast#c"; "hex/curse#x" and a choice by
-    // description, "a Warlock cantrip that deals damage", are left to the text).
+    // description are left to the text; "a Warlock cantrip that deals damage" is read below).
     if (p.pact) all.push(`@option:${slug(`Pact of the ${p.pact}`)}`);
     if (p.optionalfeature) all.push(any((p.optionalfeature as string[]).map((x) => `@option:${slug(String(x).split("|")[0])}`)));
     if (Array.isArray(p.spell)) {
       const named = (p.spell as unknown[]).filter((x): x is string => typeof x === "string" && !/#x$/.test(x) && !x.includes("/"));
       if (named.length) all.push(any(named.map((x) => `@spell:${slug(x.split("#")[0].split("|")[0])}`)));
+      // A kind of spell: {"choose": "level=0|class=Warlock"} is "a Warlock cantrip that deals damage" (2024 Agonizing
+      // Blast), with "spell attack=m;r;o" one that deals it through an attack roll (Repelling Blast).
+      for (const x of p.spell as unknown[]) {
+        const choose = typeof x === "object" && x ? String((x as J).choose ?? "") : "";
+        const cls = /(?:^|\|)class=([^|;]+)(?:\||$)/i.exec(choose)?.[1];
+        if (cls && /(?:^|\|)level=0(?:\||$)/.test(choose))
+          all.push(`@cantrip:${slug(cls)}${/spell attack=/i.test(choose) ? ":ATTACK" : ""}`);
+      }
     }
     if (p.spellcasting) all.push("[type:spell]");
     if (p.spellcasting2020 || p.spellcastingFeature) all.push("(@feature:SPELLCASTING||@feature:PACT_MAGIC)");
@@ -1985,6 +1993,16 @@ function resolvePrerequisites(out: AElement[]): void {
     if (e.type === "Class Feature" || e.type === "Archetype Feature") add("feature", key, e.id);
     if (e.type === "Optional Feature" || e.type === "Class Feature Option" || e.type === "Class Feature") add("option", slug(e.name), e.id);
     if (e.type === "Spell") add("spell", slug(e.name), e.id);
+    // A class's cantrips that deal damage, and those that deal it through a spell attack.
+    if (
+      e.type === "Spell" &&
+      e.setters.level?.value === "0" &&
+      /\d+d\d+[^.]{0,60}\bdamage\b/i.test((e.description ?? "").replace(/<[^>]+>/g, " "))
+    )
+      for (const c of e.supports) {
+        add("cantrip", slug(c), e.id);
+        if (/\bspell attack\b/i.test(e.description ?? "")) add("cantrip", `${slug(c)}:ATTACK`, e.id);
+      }
   }
   // Condition immunities are granted as markers (Boon of Poison Mastery, Blackrazor), and had no element to point at.
   const made = new Set<string>();
@@ -2004,7 +2022,7 @@ function resolvePrerequisites(out: AElement[]): void {
   for (const e of out) {
     if (!e.requirements?.includes("@")) continue;
     e.requirements = e.requirements.replace(
-      /@(feat|race|background|feature|option|spell):([A-Z0-9_:]+)/g,
+      /@(feat|race|background|feature|option|spell|cantrip):([A-Z0-9_:]+)/g,
       (_, kind: string, key: string) => {
         let ids = byKind.get(kind)?.get(key);
         if (!ids && kind === "race" && key.includes(":")) {

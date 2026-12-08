@@ -6,7 +6,7 @@ already held the same fact from data, 5e.tools' own fields or its Foundry side d
 
 | Reader (src/aurora/textMechanics.ts) | From the text | The data had it | Examples |
 | --- | ---: | ---: | --- |
-| limited uses and their rest | 714 | 35 | Aberrant Dragonmark (Feat); Aberrant Dragonmark (Feat); Adept of the Black Robes (Feat); Adept of the Red Robes (Feat) |
+| limited uses and their rest | 627 | 35 | Agent of Order (Feat); Arcane Artist (Feat); Arcane Infiltrator (Feat); Arcane Omens (Feat) |
 | speeds | 52 | 1 | Athlete (Feat); Mark of Passage (Feat); Transmuted Anatomy (Feat); Gift of the Depths (Optional Feature) |
 | a feature's save DC | 18 | 33 | Actor (Feat); Boon of Terror (Feat); Cult of the Dragon Initiate (Feat); Greater Mark of Handling (Feat) |
 | skill training | 38 | 4 | Beguiling Influence (Optional Feature); Menacing (Racial Trait); Keen Senses (Racial Trait); Hawkeyed (Racial Trait) |
@@ -26,6 +26,8 @@ already held the same fact from data, 5e.tools' own fields or its Foundry side d
 | half proficiency on checks | 4 | 0 | Kefnet's Blessing (Racial Trait); Jack of All Trades (Class Feature); Jack of All Trades (Class Feature); Remarkable Athlete (Archetype Feature) |
 | a bonus to armor class under a condition | 3 | 0 |  |
 | bonuses to checks | 2 | 1 | Elegant Courtier (Archetype Feature); Otherworldly Glamour (Archetype Feature) |
+| a later feature changes an earlier one's rest | 3 | 0 |  |
+| a count on a use limited per creature | 1 | 0 |  |
 | a companion's armor class bonus | 1 | 0 |  |
 | bonuses to passive scores | 1 | 0 | Observant (Feat) |
 

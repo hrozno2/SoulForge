@@ -6404,6 +6404,13 @@ body::after {
 .test-bar button {
   padding: 3px 10px;
   font-size: 12px;
+  /* The bar is dark blue in every theme: its buttons keep light text (Daylight's dark text could not be read). */
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.test-bar button:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
 }
 .test-bar b {
   margin-right: 4px;

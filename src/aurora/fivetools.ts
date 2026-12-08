@@ -1566,6 +1566,9 @@ function convertSpell(s: J, ctx: Ctx): AElement {
     isRitual: set(s.meta?.ritual ? "true" : "false"),
   };
   if (mat) setters.materialComponent = set(mat);
+  // The data's own tags, for what asks "a cantrip that deals damage" or one "via an attack roll" (2024 invocations).
+  if ((s.damageInflict as unknown[] | undefined)?.length) setters.dealsDamage = set("true");
+  if ((s.spellAttack as unknown[] | undefined)?.length) setters.spellAttack = set("true");
   return base(ftId("SPELL", s.name, s.source), s.name, "Spell", srcName(ctx, s.source), {
     supports: [...new Set<string>(classes)],
     setters,
@@ -2001,6 +2004,26 @@ function resolvePrerequisites(out: AElement[]): void {
     if (e.type === "Class Feature" || e.type === "Archetype Feature") add("feature", key, e.id);
     if (e.type === "Optional Feature" || e.type === "Class Feature Option" || e.type === "Class Feature") add("option", slug(e.name), e.id);
     if (e.type === "Spell") add("spell", slug(e.name), e.id);
+    if (e.type === "Feat")
+      for (const t of e.supports) {
+        const c = /^category (.+)$/.exec(t)?.[1];
+        if (c) add("featcat", slug(c), e.id);
+        if (c === "D") add("dragonmark", "ANY", e.id);
+      }
+    if ((e.type === "Race" || e.type === "Sub Race") && /\bMark of\b/.test(e.name)) add("dragonmark", "ANY", e.id);
+    if (
+      (e.type === "Spell" && e.name === "Hex") ||
+      (e.type === "Archetype Feature" && /^Hexblade's Curse$/.test(e.name)) ||
+      (e.type === "Optional Feature" && e.name === "Sign of Ill Omen")
+    )
+      add("curse", "ANY", e.id);
+    // A class's cantrips that deal damage, and those that deal it through a spell attack, as the data tags them
+    // (the text alone missed Magic Stone and the 2024 True Strike, and Booming Blade's attack).
+    if (e.type === "Spell" && e.setters.level?.value === "0" && e.setters.dealsDamage?.value === "true")
+      for (const c of e.supports) {
+        add("cantrip", slug(c), e.id);
+        if (e.setters.spellAttack?.value === "true") add("cantrip", `${slug(c)}:ATTACK`, e.id);
+      }
     if (e.type === "Feat")
       for (const t of e.supports) {
         const c = /^category (.+)$/.exec(t)?.[1];

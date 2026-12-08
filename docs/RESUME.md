@@ -114,6 +114,10 @@ Then, from the two lists of what remained:
   second step (`putCharacter` writes the picture to its own store), the card windows (end-to-end tests). The atlas,
   re-run: the fields the converter does not read are Foundry's own (`activities`, `effects`, `migrationVersion`).
 
+- The damaging-cantrip prerequisite reads the data's own tags (`damageInflict`, `spellAttack`, kept on the spell as
+  `dealsDamage` and `spellAttack`), not the text: the text missed Magic Stone and the 2024 True Strike, and Booming
+  Blade's attack. The test bar's buttons keep light text in every theme (Daylight; test build only).
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.

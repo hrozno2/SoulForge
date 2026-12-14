@@ -31,9 +31,15 @@ const CASES: Record<string, string[]> = {
   "armorer-artificer-20": [],
   // Circle Forms' Armor Class counts in Wild Shape only.
   "moon-druid-20": [],
-  // 5e.tools is right: the Mark of Healing lets its bearer cast these; Aurora's copy gave nothing.
-  "four-elements-monk": ["spells: lost [] gained [cure wounds, lesser restoration]"],
-  "folk-hero-warlock": ["spells: lost [] gained [cure wounds, lesser restoration]"],
+  // 5e.tools is right: the Mark of Healing lets its bearer cast Cure Wounds and Lesser Restoration; Aurora's copy
+  // gave nothing. Since 2026-12-07 the report explains them (a feature the character already had grants them), so
+  // they are no unexplained change; EXPLAINED below holds the report to saying so.
+  "four-elements-monk": [],
+  "folk-hero-warlock": [],
+};
+const EXPLAINED: Record<string, RegExp[]> = {
+  "four-elements-monk": [/^spells: cure wounds \(a feature/, /^spells: lesser restoration \(a feature/],
+  "folk-hero-warlock": [/^spells: cure wounds \(a feature/, /^spells: lesser restoration \(a feature/],
 };
 
 describe.skipIf(!CACHE)("the characters the move changed", () => {
@@ -57,7 +63,9 @@ describe.skipIf(!CACHE)("the characters the move changed", () => {
     "%s: one language too many is the player's to drop",
     (name) => {
       const m = moved(name);
-      expect(m.changed).toEqual(["languages: lost [] gained [common]"]);
+      // Common is gained, and the report says why (2026-12-07), so it is no unexplained change.
+      expect(m.changed).toEqual([]);
+      expect(m.explained).toContain("languages: common (every 2024 character knows Common; the original's picks left it out)");
       const drop = m.migration.decisions.filter((d) => d.kind === "drop");
       expect(drop).toHaveLength(1);
       const before = languages(resolve(m.migration.ch, five));
@@ -96,7 +104,13 @@ describe.skipIf(!CACHE)("the characters the move changed", () => {
   it.each(Object.keys(CASES))(
     "%s",
     (name) => {
-      expect(moved(name).changed).toEqual(CASES[name]);
+      const m = moved(name);
+      expect(m.changed).toEqual(CASES[name]);
+      for (const re of EXPLAINED[name] ?? [])
+        expect(
+          m.explained.some((x) => re.test(x)),
+          String(re),
+        ).toBe(true);
     },
     600_000,
   );

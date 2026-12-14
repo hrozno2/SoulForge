@@ -112,7 +112,9 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
               : true,
       ) ?? cands[0];
     // What the requirement names: the species, background or feat that comes before it.
-    const named = [...need.matchAll(/ID_[A-Z0-9_]+/g)].map((m) => reg.get(m[0])).filter((x): x is AElement => !!x);
+    // What it shuts out ("!(...)": one dragonmark only) is not something to give the holder.
+    const asked = need.replace(/!\([^()]*\)|![A-Z0-9_]+/g, "");
+    const named = [...asked.matchAll(/ID_[A-Z0-9_]+/g)].map((m) => reg.get(m[0])).filter((x): x is AElement => !!x);
     const race = named.find((x) => x.type === "Race");
     const background = named.find((x) => x.type === "Background");
     const before = named.find((x) => x.type === "Feat");

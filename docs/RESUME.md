@@ -118,6 +118,20 @@ Then, from the two lists of what remained:
   `dealsDamage` and `spellAttack`), not the text: the text missed Magic Stone and the 2024 True Strike, and Booming
   Blade's attack. The test bar's buttons keep light text in every theme (Daylight; test build only).
 
+- **2026-12-14/15, the three failed no-Aurora full checks (4, 8 and 11 December) worked through:**
+  - `moveCases.test.ts` (5 failures): the move's report now explains Common and the Mark of Healing's two spells
+    (2026-12-07), so they are no unexplained change; the cases now hold the report to explaining them.
+  - The sweep's "Feat requirements not met 30, Same feat twice 1": the test's holder gave each feat the first feat
+    its requirement names, also one it shuts out ("!(...)": one dragonmark only). Not a fault of the engine.
+  - The imported Warlock 10 (targon-birym, free rules): two invocations and one spell open, where it was one and
+    two. Right as it is now: its three SRD invocations are placed, two are not in the free rules, and Hold Monster
+    is a spell known (before, an invocation it could not take at level 10 stood in for it). Snapshot accepted.
+  - Why the gates let all three through: they skip the cache-only suites in the plain unit run and had no sweep and
+    no import check. `scripts/gates.sh` now runs the move's cases, the prerequisites on the full content, the sweep
+    on 5e.tools and the imported characters on both release sets (about six minutes more).
+  - Open from 8 December, seen once (seed 1394059863): a 2024 Ranger 4 with the Arcane Artist feat, whose spell
+    save DC 12 is not on the 2024 official sheet. The character is in ~/.soulforge-test/runs/2026-12-08T01-45-01-370Z.
+
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book
 they come from. A 2014 character may take any language with the DM's leave (PHB p. 123), so offering all is legal.

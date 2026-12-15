@@ -317,6 +317,7 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
   const spellbook: SpellRow[] = [];
   const seen = new Set<string>();
   const seenBook = new Set<string>();
+  const rowOf = new Map<string, SpellRow>();
   const main = sh.casting[0];
   // A line with its own DC (a feat's spells cast with another ability) says so on each of its spells.
   const ownDc = (c: (typeof sh.casting)[number]) =>
@@ -330,12 +331,23 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     const nameOf = (id: string) => (r.reg.get(id)?.name ?? id).toLowerCase().replace(/[’']/g, "'");
     const byGrantFirst = [...list].sort((a, b) => Number(!!b.granted) - Number(!!a.granted));
     for (const p of byGrantFirst) {
-      if (seen.has(nameOf(p.id))) continue;
+      if (seen.has(nameOf(p.id))) {
+        // The same spell from a second giver with another DC (a species' and a feat's Minor Illusion): the one row
+        // names both, "DC 9 or 12".
+        const had = rowOf.get(nameOf(p.id));
+        const dc = ownDc(c);
+        const m = had && dc ? /^DC ([\d or]+)/.exec(had.notes) : null;
+        if (had && dc && m && !m[1].split(" or ").includes(String(c.dc))) had.notes = had.notes.replace(m[0], `${m[0]} or ${c.dc}`);
+        continue;
+      }
       seen.add(nameOf(p.id));
       // The entire spellbook printed: every prepare box blank but the always-prepared ones, to mark each day (C7.9).
       const x = row(p, !!p.granted || !c.prepare || (!opts.allSpells && !!(p as { prepared?: boolean }).prepared));
       if (x && ownDc(c)) x.notes = [ownDc(c), x.notes].filter(Boolean).join(", ");
-      if (x) spells.push(x);
+      if (x) {
+        spells.push(x);
+        rowOf.set(nameOf(p.id), x);
+      }
     }
     // Everything the line can prepare from, every box blank, when the whole list is wanted.
     const pool = opts.allSpells && c.prepare ? preparePool(r, c).map((e) => ({ id: e.id, granted: false, prepared: false })) : [];

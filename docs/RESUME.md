@@ -129,8 +129,10 @@ Then, from the two lists of what remained:
   - Why the gates let all three through: they skip the cache-only suites in the plain unit run and had no sweep and
     no import check. `scripts/gates.sh` now runs the move's cases, the prerequisites on the full content, the sweep
     on 5e.tools and the imported characters on both release sets (about six minutes more).
-  - Open from 8 December, seen once (seed 1394059863): a 2024 Ranger 4 with the Arcane Artist feat, whose spell
-    save DC 12 is not on the 2024 official sheet. The character is in ~/.soulforge-test/runs/2026-12-08T01-45-01-370Z.
+  - From 8 December, seen once (seed 1394059863): a Forest Gnome Ranger with the Arcane Artist feat has Minor
+    Illusion from both, Intelligence DC 9 and Charisma DC 12. The sheets list a spell once and its row said "DC 9";
+    it says "DC 9 or 12" now (`src/sheets/sameSpellTwoLines.test.ts`). The Feats box, where the other casting lines
+    are written, was full and cut the feat's line off.
 
 Looked at and left (the engine is right, the label is what reads oddly): on the free rules a 2014 character's
 languages and skills are the 2024 SRD's entries, because these basics are one shared list; the chip shows the book

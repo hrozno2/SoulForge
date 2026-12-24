@@ -352,28 +352,46 @@ export async function restoreTrashed(id: string): Promise<void> {
   const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
   const hit = trash.find((x) => x.rec.id === id);
   if (hit) {
+    // A character of this id may be in the library again (a restore put an older copy back while this one was still
+    // here): the two change places, so putting the deleted one back never writes over the other with no way back.
+    const here = await takeCharacter(tx, id);
     await putCharacter(tx, hit.rec);
-    meta.put(
-      trash.filter((x) => x.rec.id !== id),
-      TRASH_KEY,
-    );
+    meta.put([...(here ? [{ rec: here, deleted: Date.now() }] : []), ...trash.filter((x) => x.rec.id !== id)], TRASH_KEY);
   }
+  await finished;
+}
+
+/**
+ * A character a restore put back in the library is no longer deleted: its entry leaves "Recently deleted". Not when
+ * the deleted copy is newer than the one put back (last saved after `updated`): it holds changes that one does not,
+ * so it stays where it can be restored from. What is kept for the character stays either way.
+ */
+export async function untrash(id: string, updated: number): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction("meta", "readwrite");
+  const finished = done(tx);
+  const meta = tx.objectStore("meta");
+  const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
+  const rest = trash.filter((x) => !(x.rec.id === id && x.rec.updated <= updated));
+  if (rest.length < trash.length) meta.put(rest, TRASH_KEY);
   await finished;
 }
 
 /** Forgets a deleted character for good. */
 export async function purgeTrashed(id: string): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction("meta", "readwrite");
+  const tx = db.transaction(["characters", "meta"], "readwrite");
+  const finished = done(tx);
   const meta = tx.objectStore("meta");
   const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
   meta.put(
     trash.filter((x) => x.rec.id !== id),
     TRASH_KEY,
   );
-  // Deleted for good: what was kept to read it goes with it.
-  meta.delete(KEPT + id);
-  await done(tx);
+  // Deleted for good: what was kept to read it goes with it. Unless a character of this id is in the library (one a
+  // restore put back while its deleted copy was still here, the audit of 2026-12-24): what is kept is that one's.
+  if (!(await wrap(tx.objectStore("characters").count(id)))) meta.delete(KEPT + id);
+  await finished;
 }
 
 /** A sheet PDF the player loaded. The file itself is kept on this computer only. */

@@ -1,8 +1,8 @@
 /** Backing up and restoring every character, by hand or automatically once a day. */
 import { keptCardFacts } from "./cardFacts";
-import { normalizeCharacter, type Character } from "./character";
+import { openCharacter, type Character } from "./character";
 import { isKeptContent } from "./keptContent";
-import { backupStore, keptStore, listCharacters, saveCharacterRecord, type CharacterRecord } from "./storage";
+import { backupStore, keptStore, listCharacters, saveCharacterRecord, untrash, type CharacterRecord } from "./storage";
 
 export interface BackupFile {
   app: "Soul Forge";
@@ -57,39 +57,96 @@ export interface RestoreResult {
   added: number;
   updated: number;
   kept: number;
+  /** Entries of the file that are no character (not an object, no id, nothing in it): left out. */
+  skipped: number;
+  /** The characters that had damaged parts, by name: each came back with its repair report (src/aurora/character.ts). */
+  repaired: string[];
+  /** The characters that could not be written here, by name, and why (the first error). Absent when all were. */
+  unwritten?: { names: string[]; why: string };
 }
+
+type Entry = { id: string; name?: unknown; summary?: unknown; updated?: unknown; data: object; card?: unknown };
+/** An entry of a backup that is a character: it says which (a text id) and holds something. */
+const isEntry = (c: unknown): c is Entry => {
+  const e = c as Entry | null;
+  return (
+    !!e && typeof e === "object" && typeof e.id === "string" && !!e.id && !!e.data && typeof e.data === "object" && !Array.isArray(e.data)
+  );
+};
 
 /**
  * Puts a backup's characters back. With "merge" a character already here is replaced only if the backup's copy is
  * newer; with "replace" every backed-up character overwrites its copy. Nothing is ever deleted.
+ *
+ * Every readable character is put back, whatever else is in the file (the audit of 2026-12-24: the first entry that
+ * was null, or had no id, stopped the restore, and the characters after it never came back): an entry that is no
+ * character is left out and counted, a character with damaged parts comes back repaired with its repair report, and
+ * one that cannot be written does not stop the ones after it. A library that cannot be read at all still stops it
+ * (the audit's S3), and so does a storage that takes nothing.
  */
 export async function restoreBackup(file: BackupFile, mode: "merge" | "replace" = "merge"): Promise<RestoreResult> {
   const here = new Map((await listCharacters()).map((c) => [c.id, c] as const));
-  const out: RestoreResult = { added: 0, updated: 0, kept: 0 };
-  for (const c of file.characters) {
+  const out: RestoreResult = { added: 0, updated: 0, kept: 0, skipped: 0, repaired: [] };
+  let failed: unknown;
+  for (const c of file.characters as unknown[]) {
+    if (!isEntry(c)) {
+      out.skipped++;
+      continue;
+    }
     const existing = here.get(c.id);
-    if (existing && mode === "merge" && existing.updated >= c.updated) {
+    const age = typeof c.updated === "number" && Number.isFinite(c.updated) ? c.updated : undefined;
+    // An entry whose age cannot be read is not known to be newer: the copy that is here stays.
+    if (existing && mode === "merge" && (age === undefined || existing.updated >= age)) {
       out.kept++;
       continue;
     }
+    const { character, repaired } = openCharacter(c.data, "a library backup");
     const rec: CharacterRecord = {
       id: c.id,
-      name: c.name,
-      summary: c.summary,
-      updated: mode === "replace" ? Date.now() : c.updated,
-      data: normalizeCharacter(c.data),
+      name: typeof c.name === "string" ? c.name : character.name,
+      summary: typeof c.summary === "string" ? c.summary : "",
+      updated: mode === "replace" || age === undefined ? Date.now() : age,
+      data: character,
       card: keptCardFacts(c.card) ?? undefined,
     };
-    await saveCharacterRecord(rec);
+    try {
+      await saveCharacterRecord(rec);
+    } catch (e) {
+      failed ??= e;
+      (out.unwritten ??= { names: [], why: ((e as Error)?.message || String(e)).replace(/\.$/, "") }).names.push(
+        rec.name || "an unnamed character",
+      );
+      continue;
+    }
     const k = file.kept?.of?.[c.id];
     if (k && Array.isArray(k.at) && Array.isArray(file.kept?.pool)) {
       const kept = { version: String(k.version ?? ""), elements: k.at.map((i) => file.kept!.pool[i]).filter(Boolean) };
       if (isKeptContent(kept) && kept.elements.length) await keptStore.put(c.id, kept);
     }
+    // Back in the library, it is no longer deleted (unless the deleted copy is the newer one: src/aurora/storage.ts).
+    if (age !== undefined) await untrash(c.id, age).catch(() => undefined);
+    if (repaired.length) out.repaired.push(rec.name || "an unnamed character");
     if (existing) out.updated++;
     else out.added++;
   }
+  // Nothing was written and a write failed: the storage itself is at fault, and says so in its own words.
+  if (failed !== undefined && !out.added && !out.updated) throw failed;
   return out;
+}
+
+/** What a restore did, for the player: the counts, and whatever of the file did not come back whole. */
+export function restoreMessage(r: RestoreResult): string {
+  const listed = (names: string[]) =>
+    names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+  const out = [`Library restored: ${r.added} added, ${r.updated} updated, ${r.kept} already newer here.`];
+  if (r.skipped)
+    out.push(
+      `${r.skipped} ${r.skipped === 1 ? "entry of the file could not be read and was" : "entries of the file could not be read and were"} left out.`,
+    );
+  if (r.unwritten) out.push(`Not written here: ${listed(r.unwritten.names)} (${r.unwritten.why}).`);
+  if (r.repaired.length)
+    out.push(`Parts of ${listed(r.repaired)} could not be read: the repair report on Build says what, and where to put it right.`);
+  return out.join(" ");
 }
 
 /** The local date: a backup made at half past midnight belongs to today, not to UTC's yesterday. */

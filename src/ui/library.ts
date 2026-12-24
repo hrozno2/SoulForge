@@ -2,7 +2,7 @@
  * The whole character library as one file (C5.8), to carry it to another device: the backup Settings always made,
  * now also on Home. A file of either kind can be opened from Home: a character opens, a library restores.
  */
-import { backupFileName, isBackup, makeBackup, restoreBackup } from "../aurora/backup";
+import { backupFileName, isBackup, makeBackup, restoreBackup, restoreMessage } from "../aurora/backup";
 import { saveFile } from "../store";
 import { allLayouts, restoreLayouts, type FloatWindow } from "./Floating";
 
@@ -21,7 +21,7 @@ export async function importLibrary(value: unknown): Promise<string> {
   if (!isBackup(value)) throw new Error("That is not a Soul Forge library file.");
   const r = await restoreBackup(value, "merge");
   restoreLayouts((value as { layouts?: Record<string, FloatWindow[]> }).layouts);
-  return `Library restored: ${r.added} added, ${r.updated} updated, ${r.kept} already newer here.`;
+  return restoreMessage(r);
 }
 
 export { isBackup };

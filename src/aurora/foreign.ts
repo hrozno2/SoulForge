@@ -749,6 +749,13 @@ class Importer {
     if (h.skills.has(n)) return h.expertise.has(n) ? 95 : 90;
     // "Strength +1, Dexterity +1" style options: favour the abilities the character is best at.
     const mentioned = ABILITY_IDS.filter((a) => n.includes(a));
+    // Resilient's own increase ("+1 Constitution" in "Resilient (+1)") is the ability of the saving throw it gives:
+    // the same rule as for "Resilient (Constitution)" above. By the highest score it took Dexterity for a Bard whose
+    // file has the Constitution save, and the saving throw, which follows the increase, was left to choose.
+    if (mentioned.length === 1 && /[+]\d/.test(n) && /resilient/i.test(slotName)) {
+      const total = scores[mentioned[0]] ?? 0;
+      return h.saves.has(mentioned[0]) ? 60 - total : -total;
+    }
     if (mentioned.length && /[+]\d/.test(n)) return 2 + mentioned.reduce((t, a) => t + (scores[a] ?? 0), 0) / 10;
     // Without data, a level choice takes the plain score improvement rather than an arbitrary feat, and Medium size.
     if (/^ability score improvement/.test(n) || n === "medium") return 1;
@@ -1048,6 +1055,10 @@ class Importer {
             this.resistScore(o, r.ids) +
             (own.has(o.source) ? 0.5 : 0),
         }))
+        // Of the file's spells that fit a choice equally, the highest level goes first: a low one fits the earlier
+        // levels' choices too, a high one only the later ones. An Evoker 17's Savant choices took the file's level 1
+        // spells, the level 2 spellbook stayed open and Cone of Cold found no place.
+        .map((c) => (c.o.type === "Spell" && c.sc > 0.5 ? { o: c.o, sc: c.sc + Number(c.o.setters.level?.value ?? 0) / 1000 } : c))
         .sort((a, b) => b.sc - a.sc);
       const best = candidates[0] ?? { o: open.options.find((o) => !taken.has(o.id)), sc: 0 };
       if (!best.o) break;
@@ -1439,8 +1450,13 @@ class Importer {
     // spell), also when the class's list has it (a Bard's from level 10 has the Wizard's): it is kept, not left to the
     // list.
     const alwaysHad = this.always.has(normalize(el.name));
+    // A spell of a spellbook's list (a Wizard's Cone of Cold) is in the book or it is not the character's: it is never
+    // "simply on the class list", whatever other list of the same name the character has (Magic Initiate's Wizard).
+    const inSpellbook =
+      el.type === "Spell" && [...r.spellcasting.values()].some((e) => spellbookOf(e) && e.lists.some((l) => el.supports.includes(l)));
     if (
       !fits2.length &&
+      !inSpellbook &&
       ((onClassList && !filePrepared && !alwaysHad) || (onClassListByName && leveled && !this.deferring && markedPrepared))
     ) {
       if (markedPrepared) this.leftToPrepare.set(normalize(el.name), el.id);
@@ -1501,6 +1517,33 @@ class Importer {
               [to.key]: [...to.chosen, moved],
             },
           };
+        }
+      }
+      // For a spell, the same over two or three choices: a Wizard 17's Cone of Cold fits the later levels' choices
+      // only, each full; the Fireball in one of them fits an earlier choice, whose level 1 spell fits the one still
+      // open. Without this the spell was added by hand while a choice it had a place through stayed open.
+      if (el.type === "Spell") {
+        type Step = { slot: (typeof r.slots)[number]; add: string; out?: string };
+        const fitsIn = (s: (typeof r.slots)[number], id: string) =>
+          !s.defaulted && s.rule.type === "Spell" && s.options.some((o) => o.id === id) && !s.blocked.has(id);
+        const path = (id: string, depth: number, used: Set<string>): Step[] | undefined => {
+          for (const s of r.slots) {
+            if (used.has(s.key) || !fitsIn(s, id) || (id === el.id && !takes(s, id))) continue;
+            if (s.chosen.length < s.rule.number) return [{ slot: s, add: id }];
+            if (depth <= 1) continue;
+            for (const out of s.chosen) {
+              const rest = path(out, depth - 1, new Set([...used, s.key]));
+              if (rest) return [{ slot: s, add: id, out }, ...rest];
+            }
+          }
+          return undefined;
+        };
+        const steps = path(el.id, 3, new Set()) ?? path(el.id, 4, new Set());
+        if (steps) {
+          const selections = { ...ch.selections };
+          for (const st of steps) selections[st.slot.key] = [...st.slot.chosen.filter((x) => x !== st.out), st.add];
+          this.matched.push(`${el.name} (${w.label})`);
+          return { ...ch, selections };
         }
       }
     }

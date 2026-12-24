@@ -17,7 +17,7 @@ import { randomCharacter } from "../aurora/randomCharacter";
 import { planLegal } from "../aurora/makeLegal";
 import { checkStartingEquipment } from "../aurora/equipmentCheck";
 import { loadContentSet } from "./testContent";
-import { mutate, seeded, workMs, type Json } from "./fuzzKit";
+import { mutate, seeded, withEveryPart, workMs, type Json } from "./fuzzKit";
 
 describe("the engine never breaks on a damaged character", () => {
   const reg = loadContentSet("", "srd");
@@ -37,32 +37,44 @@ describe("the engine never breaks on a damaged character", () => {
     return character;
   };
 
-  it(`opens, resolves, checks and exports ${N} damaged characters without a throw or a hang`, () => {
-    const rng = seeded(20261123);
-    const broke: string[] = [];
-    let slowest = 0;
-    for (let i = 0; i < N; i++) {
-      const base = randomCharacter(reg, 1 + (i % 20), { legacy: true, playtest: false, unusual: false, scifi: false }, rng);
-      // One to four changes: damage is rarely alone.
-      let raw = JSON.parse(JSON.stringify(base)) as Json;
-      const hits = 1 + Math.floor(rng() * 4);
-      for (let h = 0; h < hits; h++) raw = mutate(raw, rng);
-      const t0 = workMs();
-      try {
-        run(raw);
-      } catch (e) {
-        // A file from a newer Soul Forge is refused in words, on purpose: that is an answer, not a break.
-        if (/saved by a newer Soul Forge/.test((e as Error).message)) continue;
-        if (broke.length < 12)
-          broke.push(`#${i}: ${(e as Error).message.slice(0, 160)} @ ${((e as Error).stack ?? "").split("\n")[1]?.trim().slice(0, 120)}`);
-        else broke.push(`#${i}`);
+  // A random character has none of the optional parts (edits to an attack, house rules for point buy, a roll log,
+  // decisions a move left, favorites, a journal, a form, a companion), so damage inside them was never met here: an
+  // attack edit whose name was a number broke the sheet and both exports (the audit of 2026-12-24). Every fourth
+  // round's worth of characters has them all.
+  it.each([
+    [N, "damaged characters", 20261123, false],
+    [Math.ceil(N / 4), "damaged characters with every optional part in use", 20261224, true],
+  ] as const)(
+    "opens, resolves, checks and exports %i %s without a throw or a hang",
+    (rounds, _what, seed, everyPart) => {
+      const rng = seeded(seed);
+      const broke: string[] = [];
+      let slowest = 0;
+      for (let i = 0; i < rounds; i++) {
+        const made = randomCharacter(reg, 1 + (i % 20), { legacy: true, playtest: false, unusual: false, scifi: false }, rng);
+        const base = everyPart ? withEveryPart(made) : made;
+        // One to four changes: damage is rarely alone.
+        let raw = JSON.parse(JSON.stringify(base)) as Json;
+        const hits = 1 + Math.floor(rng() * 4);
+        for (let h = 0; h < hits; h++) raw = mutate(raw, rng);
+        const t0 = workMs();
+        try {
+          run(raw);
+        } catch (e) {
+          // A file from a newer Soul Forge is refused in words, on purpose: that is an answer, not a break.
+          if (/saved by a newer Soul Forge/.test((e as Error).message)) continue;
+          if (broke.length < 12)
+            broke.push(`#${i}: ${(e as Error).message.slice(0, 160)} @ ${((e as Error).stack ?? "").split("\n")[1]?.trim().slice(0, 120)}`);
+          else broke.push(`#${i}`);
+        }
+        slowest = Math.max(slowest, workMs() - t0);
       }
-      slowest = Math.max(slowest, workMs() - t0);
-    }
-    expect(broke.slice(0, 12)).toEqual([]);
-    // A damaged character costs no more than a few seconds (a level of a million must not be walked).
-    expect(slowest).toBeLessThan(15000);
-  }, 3600000);
+      expect(broke.slice(0, 12)).toEqual([]);
+      // A damaged character costs no more than a few seconds (a level of a million must not be walked).
+      expect(slowest).toBeLessThan(15000);
+    },
+    3600000,
+  );
 
   it("opens what is not a character at all", () => {
     for (const raw of [

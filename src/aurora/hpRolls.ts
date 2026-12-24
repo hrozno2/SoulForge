@@ -101,7 +101,7 @@ export function rollAudit(chars: Character[]): RollAudit {
   const faces: Record<number, number[]> = {};
   for (const ch of chars)
     for (const r of Object.values(ch.hpRollLog ?? {})) {
-      if (r.by !== "app" || !r.die) continue;
+      if (r?.by !== "app" || !r.die) continue;
       count++;
       sum += r.value;
       exp += (r.die + 1) / 2;

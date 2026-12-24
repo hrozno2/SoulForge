@@ -31,11 +31,13 @@ export function normalizeRules(raw?: Partial<PointBuyRules>): PointBuyRules {
   const min = clamp(raw?.min, SCORE_FLOOR, SCORE_CEILING, 8);
   const max = Math.max(min, clamp(raw?.max, SCORE_FLOOR, SCORE_CEILING, 15));
   const budget = clamp(raw?.budget, 0, 999, 27);
+  // Costs that are not a table (null, from a damaged file, threw here) are no costs: the standard ones apply.
+  const table = raw?.costs && typeof raw.costs === "object" ? raw.costs : undefined;
   const costs: Record<number, number> = {};
   // Build upward from the lowest score and downward below 8 so suggestions chain.
   const get = (s: number) => costs[s];
   for (let s = min; s <= max; s++) {
-    const given = raw?.costs?.[s];
+    const given = table?.[s];
     costs[s] =
       Number.isFinite(Number(given)) && given !== undefined
         ? Math.round(Number(given))
@@ -45,10 +47,10 @@ export function normalizeRules(raw?: Partial<PointBuyRules>): PointBuyRules {
             ? 0
             : suggested(s, get);
   }
-  if (raw?.costs === undefined || raw.costs[min] === undefined) {
+  if (table === undefined || table[min] === undefined) {
     // Below 8 the suggestion is a refund relative to the standard 8: work down from 8 if it is in range.
-    for (let s = Math.min(7, max); s >= min; s--) if (raw?.costs?.[s] === undefined) costs[s] = (costs[s + 1] ?? 0) - 1;
-    if (min > 8 && raw?.costs?.[min] === undefined) costs[min] = 0;
+    for (let s = Math.min(7, max); s >= min; s--) if (table?.[s] === undefined) costs[s] = (costs[s + 1] ?? 0) - 1;
+    if (min > 8 && table?.[min] === undefined) costs[min] = 0;
   }
   return { budget, min, max, costs };
 }

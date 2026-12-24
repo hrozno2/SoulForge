@@ -41,6 +41,13 @@ describe("point buy", () => {
     expect(clampBase(normalizeRules({ min: 10, max: 14 }), { ...all(8), strength: 15 }).strength).toBe(14);
     expect(clampBase(normalizeRules({ min: 10, max: 14 }), all(8)).dexterity).toBe(10);
   });
+  // The audit of 2026-12-24: costs of null, from a damaged file, threw "Cannot read properties of null (reading '8')"
+  // in the rules check and on the ability board.
+  it("reads costs that are not a table as the standard costs", () => {
+    for (const costs of [null, "x", 5, [null], true] as unknown as Record<number, number>[])
+      expect(normalizeRules({ costs })).toEqual(STANDARD_RULES);
+    expect(normalizeRules({ budget: 30, costs: null as unknown as Record<number, number> }).budget).toBe(30);
+  });
 });
 
 // Chris, 2026-11-23: point buy with points left over gets a notice (legal, but probably not meant).

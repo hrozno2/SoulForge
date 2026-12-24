@@ -43,6 +43,14 @@ describe("hit point rolls", () => {
     for (const n of a.faces[10]) expect(Math.abs(n - 600)).toBeLessThan(110);
   });
 
+  // The audit of 2026-12-24: a log entry of null, from a damaged file, threw "reading 'by'" in the hit point dialog.
+  it("passes over a log entry that is not a record of a roll", () => {
+    const log = { "2": null, "3": "x", "4": { value: 3, die: 8, by: "app" } } as unknown as NonNullable<
+      ReturnType<typeof newCharacter>["hpRollLog"]
+    >;
+    expect(rollAudit([{ ...newCharacter(), hpRollLog: log }]).count).toBe(1);
+  });
+
   // The audit's R4: "add the total (minimum of 1) to your hit point maximum".
   it("a level never gives less than 1 hit point", () => {
     const reg = { get: () => ({ setters: { hd: { value: "d6", attrs: {} } } }) } as unknown as Parameters<typeof baseHitPoints>[1];

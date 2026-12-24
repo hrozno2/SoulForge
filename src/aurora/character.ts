@@ -431,6 +431,25 @@ const PART: Record<string, string> = {
   hpRollLog: "hit point roll log",
   equipmentLedger: "starting equipment",
   attackEdits: "attack edits",
+  moveDecisions: "decisions left by the move",
+  hpChosen: "hit point method",
+  rarityPrices: "prices by rarity",
+  favoritesHidden: "favorites",
+};
+/** The parts inside an entry, as a player would say them (a part with no word here goes by its own name). */
+const WORD: Record<string, string> = {
+  damageType: "damage type",
+  bonusAdjust: "bonus adjustment",
+  hidden: "hidden mark",
+  ammoUid: "ammunition",
+  creatureId: "creature",
+  ownHp: "own hit points mark",
+  hp: "hit points",
+  at: "time",
+  budget: "budget",
+  min: "lowest score",
+  max: "highest score",
+  options: "options",
 };
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -548,6 +567,33 @@ export function sanitizeCharacter(
     return o[key];
   };
 
+  /** Yes or no. Anything else is read the way the app would act on it (nothing, zero and empty are no), and named. */
+  const yes = (v: unknown, what: string, label = what) => {
+    if (v !== undefined && typeof v !== "boolean") fix(what, `${label} was ${show(v)}, not yes or no; read as ${v ? "yes" : "no"}`);
+    return !!v;
+  };
+  /**
+   * The optional parts inside an entry, each of its own kind (the audit of 2026-12-24: only the entry was looked at,
+   * so an attack edit whose name was a number opened unrepaired and broke the sheet and both exports). A part that is
+   * not of its kind is taken out and named; the rest of the entry, and parts this version does not know, stay.
+   */
+  const partsOf = (x: Obj, what: string, label: string, kinds: Record<string, "text" | "number" | "yes or no">): Obj => {
+    const out = { ...x };
+    for (const [k, kind] of Object.entries(kinds)) {
+      const v = out[k];
+      if (v === undefined || (kind === "text" ? typeof v === "string" : kind === "number" ? isNum(v) : typeof v === "boolean")) continue;
+      fix(what, `${label}: its ${WORD[k] ?? k} was ${show(v)}, not ${kind === "number" ? "a number" : kind}; removed`);
+      delete out[k];
+    }
+    return out;
+  };
+  /** An entry's own number: kept when it is text, a new one otherwise; one that was there and could not be read is named. */
+  const entryId = (v: unknown, what: string, label: string, empty = true) => {
+    if (typeof v === "string" && (empty || v)) return v;
+    if (v !== undefined) fix(what, `${label}: its entry number was ${show(v)}; given a new one`);
+    return uid();
+  };
+
   const kept = (list: Obj[], ok: (x: Obj) => boolean, what: string) => {
     const out = list.filter(ok);
     if (out.length < list.length)
@@ -597,13 +643,20 @@ export function sanitizeCharacter(
     : (o.abilityBase !== undefined &&
         fix("ability scores", `were ${show(o.abilityBase)}; all six are back at ${base.abilityBase.strength}`),
       {});
-  const abilityBase = { ...base.abilityBase };
-  for (const a of ABILITY_IDS) abilityBase[a] = Math.round(num(abilityIn[a], base.abilityBase[a], "ability scores", 1, 30, cap(a)));
+  const abilityBase = { ...abilityIn, ...base.abilityBase } as Record<AbilityId, number>;
+  for (const a of ABILITY_IDS) {
+    const score = num(abilityIn[a], base.abilityBase[a], "ability scores", 1, 30, cap(a));
+    abilityBase[a] = Math.round(score);
+    // A score is a whole number. One that was not is rounded, and said so (until 2026-12-24 without a word).
+    if (abilityBase[a] !== score) fix("ability scores", `${cap(a)} was ${score}; set to ${abilityBase[a]}`);
+  }
 
   const playIn: Obj = isObj(o.play)
     ? o.play
     : (o.play !== undefined && fix("play state", `was ${show(o.play)}; hit points, slots and uses spent are back at full`), {});
-  const deathIn: Obj = isObj(playIn.deathSaves) ? playIn.deathSaves : {};
+  const deathIn: Obj = isObj(playIn.deathSaves)
+    ? playIn.deathSaves
+    : (playIn.deathSaves !== undefined && fix("death saves", `were ${show(playIn.deathSaves)}; none are marked`), {});
   const play: PlayState = {
     ...base.play,
     ...playIn,
@@ -614,17 +667,32 @@ export function sanitizeCharacter(
           ? playIn.hp
           : (fix("hit points", `current hit points were ${show(playIn.hp)}; back at full`), null),
     tempHp: num(playIn.tempHp, 0, "temporary hit points", 0),
-    inspiration: !!playIn.inspiration,
+    inspiration: yes(playIn.inspiration, "inspiration"),
     slotsUsed: record(playIn.slotsUsed, "spell slots used", finite, (k) => `level ${k}`),
     hitDiceUsed: num(playIn.hitDiceUsed, 0, "hit dice used", 0),
     conditions: strings(playIn.conditions, "conditions"),
-    deathSaves: { success: num(deathIn.success, 0, "death saves", 0, 3), fail: num(deathIn.fail, 0, "death saves", 0, 3) },
+    deathSaves: { ...deathIn, success: num(deathIn.success, 0, "death saves", 0, 3), fail: num(deathIn.fail, 0, "death saves", 0, 3) },
     featureUses: record(playIn.featureUses, "feature uses", finite, nm),
   };
   if (playIn.exhaustion !== undefined) play.exhaustion = num(playIn.exhaustion, 0, "exhaustion", 0, 10);
-  if (playIn.wildShape !== undefined && !isObj(playIn.wildShape)) {
-    fix("wild shape");
-    delete play.wildShape;
+  if (playIn.wildShape !== undefined) {
+    // A form is its name and its hit points: without them there is no form to be in. Its other parts are optional.
+    const form = playIn.wildShape;
+    if (!isObj(form)) {
+      fix("wild shape");
+      delete play.wildShape;
+    } else if (typeof form.name !== "string" || !isNum(form.hp) || !isNum(form.maxHp)) {
+      fix(
+        "wild shape",
+        `the form's name and hit points (${show(form.name)}, ${show(form.hp)} of ${show(form.maxHp)}) could not be read; the character is in their own shape`,
+      );
+      delete play.wildShape;
+    } else
+      play.wildShape = partsOf(form, "wild shape", form.name || "the form", {
+        kind: "text",
+        creatureId: "text",
+        ownHp: "yes or no",
+      }) as unknown as PlayState["wildShape"];
   }
   if (playIn.pactUsed !== undefined) play.pactUsed = num(playIn.pactUsed, 0, "pact slots used", 0);
   if (playIn.hitDiceByDie !== undefined) play.hitDiceByDie = record(playIn.hitDiceByDie, "hit dice used", finite);
@@ -639,47 +707,51 @@ export function sanitizeCharacter(
   for (const k of Object.keys(base.info) as (keyof CharacterInfo)[]) info[k] = str(infoIn[k], "", "details", String(k));
 
   const coinsIn: Obj = isObj(o.coins) ? o.coins : (o.coins !== undefined && fix("coins", `were ${show(o.coins)}; now none`), {});
-  const coins = { ...base.coins };
+  const coins = { ...coinsIn, ...base.coins } as Coinage;
   for (const k of Object.keys(base.coins) as (keyof Coinage)[]) coins[k] = num(coinsIn[k], 0, "coins", 0, Infinity, String(k));
 
   // A custom item's own details, each in its own kind: its name and notes text, its weight a number.
-  const customOf = (c: unknown): InvItem["custom"] => {
-    if (!c || typeof c !== "object" || Array.isArray(c)) return undefined;
-    const x = c as Obj;
-    const text = (k: string) => (typeof x[k] === "string" ? (x[k] as string) : undefined);
-    return {
-      ...x,
-      name: text("name") || "Item",
-      description: text("description"),
-      cost: text("cost"),
-      weight: isNum(x.weight) ? x.weight : undefined,
-    } as InvItem["custom"];
+  const customOf = (c: unknown, of: string): InvItem["custom"] => {
+    if (!isObj(c)) return undefined;
+    const x = partsOf(c, "inventory", `${of}, its own details`, {
+      type: "text",
+      description: "text",
+      cost: "text",
+      damage: "text",
+      weight: "number",
+      ac: "number",
+    });
+    if (x.name !== undefined && (typeof x.name !== "string" || !x.name))
+      fix("inventory", `${of}: the name given to it was ${show(x.name)}; now "Item"`);
+    return { ...x, name: (typeof x.name === "string" && x.name) || "Item" } as InvItem["custom"];
   };
-  const inventory = objects(o.inventory, "inventory").map((it) => ({
-    ...it,
-    uid: typeof it.uid === "string" && it.uid ? it.uid : (fix("inventory", `${itemName(it)}: had no entry number; given a new one`), uid()),
-    id:
-      typeof it.id === "string"
-        ? it.id
-        : (fix("inventory", `${itemName(it)}: what item it is (${show(it.id)}) could not be read; it is kept as a nameless entry`), ""),
-    qty: num(it.qty, 1, "inventory", 0, Infinity, `${itemName(it)}: quantity`),
-    equipped: !!it.equipped,
-    attuned: !!it.attuned,
+  /** The inventory's readable entries, with nothing said: what is wrong with the list is named once, where it is read. */
+  const itemsIn: Obj[] = Array.isArray(o.inventory) ? o.inventory.filter(isObj) : [];
+  const inventory = objects(o.inventory, "inventory").map((it) => {
+    const name = itemName(it);
     // The rest of an entry, each in its own kind or not at all: a label that is not text broke the exports, found by
-    // the engine fuzz (2026-11-23).
-    label: typeof it.label === "string" ? it.label : undefined,
-    container: typeof it.container === "string" ? it.container : undefined,
-    magic: isNum(it.magic) ? it.magic : undefined,
-    twoHanded: it.twoHanded === undefined ? undefined : !!it.twoHanded,
-    custom: customOf(it.custom),
-  })) as InvItem[];
-  if (
-    objects(o.inventory, "").some(
-      (it) =>
-        (it.label !== undefined && typeof it.label !== "string") ||
-        (it.custom !== undefined && (typeof it.custom !== "object" || it.custom === null)),
-    )
-  )
+    // the engine fuzz (2026-11-23). Each part left out is named (its container, bonus and notes were not).
+    const rest = partsOf(it, "inventory", name, { container: "text", magic: "number", pending: "text", notes: "text" });
+    return {
+      ...rest,
+      uid: typeof it.uid === "string" && it.uid ? it.uid : (fix("inventory", `${name}: had no entry number; given a new one`), uid()),
+      id:
+        typeof it.id === "string"
+          ? it.id
+          : (fix("inventory", `${name}: what item it is (${show(it.id)}) could not be read; it is kept as a nameless entry`), ""),
+      qty: num(it.qty, 1, "inventory", 0, Infinity, `${name}: quantity`),
+      equipped: yes(it.equipped, "inventory", `${name}: whether it is equipped`),
+      attuned: yes(it.attuned, "inventory", `${name}: whether it is attuned`),
+      label: typeof it.label === "string" ? it.label : undefined,
+      container: rest.container,
+      magic: rest.magic,
+      twoHanded: it.twoHanded === undefined ? undefined : yes(it.twoHanded, "inventory", `${name}: whether it is held in two hands`),
+      custom: customOf(it.custom, name),
+    };
+  }) as InvItem[];
+  // (Asked of the list read with a name of "" until 2026-12-24, so a damaged list was reported twice, once as a part
+  // with no name.)
+  if (itemsIn.some((it) => (it.label !== undefined && typeof it.label !== "string") || (it.custom !== undefined && !isObj(it.custom))))
     fix("inventory", "an item's own name or details could not be read; the item is kept without them");
 
   const character: Character = {
@@ -707,9 +779,16 @@ export function sanitizeCharacter(
     extras: strings(o.extras, "added content"),
     sources: strings(o.sources, "books"),
     customStats: kept(objects(o.customStats, "custom bonuses"), (c) => typeof c.stat === "string" && isNum(c.value), "custom bonuses").map(
-      (c) => ({ ...c, id: typeof c.id === "string" ? c.id : uid() }),
+      (c) => ({
+        ...partsOf(c, "custom bonuses", `the bonus to ${String(c.stat)}`, { note: "text" }),
+        id: entryId(c.id, "custom bonuses", `the bonus to ${String(c.stat)}`),
+      }),
     ) as Character["customStats"],
-    hpMode: o.hpMode === "roll" ? "roll" : "average",
+    hpMode:
+      o.hpMode === "roll"
+        ? "roll"
+        : (o.hpMode !== undefined && o.hpMode !== "average" && fix("hit point method", `was ${show(o.hpMode)}; set to the fixed average`),
+          "average"),
     hpRolls: record(
       o.hpRolls,
       "hit point rolls",
@@ -719,20 +798,47 @@ export function sanitizeCharacter(
     prepared: record(o.prepared, "prepared spells", idList),
     inventory,
     coins,
-    attacks: objects(o.attacks, "attacks") as unknown as CustomAttack[],
+    // An attack added by hand is the player's own, so it stays whatever is wrong with it: each part that could not be
+    // read is put at its default and named (only the list was looked at; a name that was a number went to the sheet).
+    attacks: objects(o.attacks, "attacks").map((a) => {
+      const name = str(a.name, "Attack", "attacks", "an attack's name");
+      return {
+        ...partsOf(a, "attacks", name, { notes: "text" }),
+        uid: entryId(a.uid, "attacks", name),
+        name,
+        ability: (ABILITY_IDS as readonly unknown[]).includes(a.ability)
+          ? a.ability
+          : (a.ability !== undefined && fix("attacks", `${name}: its ability was ${show(a.ability)}; set to Strength`), "strength"),
+        proficient: yes(a.proficient, "attacks", `${name}: whether you are proficient`),
+        damage: str(a.damage, "", "attacks", `${name}: its damage`),
+        damageType: str(a.damageType, "", "attacks", `${name}: its damage type`),
+        bonus: num(a.bonus, 0, "attacks", -Infinity, Infinity, `${name}: its bonus`),
+      };
+    }) as unknown as CustomAttack[],
     companions: kept(objects(o.companions, "companions"), (c) => typeof c.name === "string", "companions").map((c) => ({
-      ...c,
-      uid: typeof c.uid === "string" ? c.uid : uid(),
-      id: typeof c.id === "string" ? c.id : "",
+      ...partsOf(c, "companions", String(c.name), { hp: "number", notes: "text" }),
+      uid: entryId(c.uid, "companions", String(c.name)),
+      id:
+        typeof c.id === "string"
+          ? c.id
+          : (c.id !== undefined && fix("companions", `${String(c.name)}: what it is was ${show(c.id)}; kept as one of your own`), ""),
     })) as CompanionEntry[],
     resources: kept(
       objects(o.resources, "counters"),
       (x) => typeof x.name === "string" && isNum(x.current) && isNum(x.max),
       "counters",
-    ) as unknown as Resource[],
+    ).map((x) => ({
+      ...x,
+      id: entryId(x.id, "counters", String(x.name)),
+      // A counter with no word for when it comes back acted as one that comes back after a long rest (src/aurora/rest.ts).
+      refresh: str(x.refresh, "long", "counters", `${String(x.name)}: when it comes back`),
+    })) as unknown as Resource[],
     info,
     play,
   };
+  // A roll is a whole number too: one that was not is rounded, and said so.
+  for (const [k, x] of Object.entries(isObj(o.hpRolls) ? o.hpRolls : {}))
+    if (isNum(x) && x >= 1 && Math.round(x) !== x) fix("hit point rolls", `level ${k}: was ${x}; set to ${Math.round(x)}`);
   // Optional fields: kept when well formed, dropped (and named) when not.
   for (const key of ["declined", "taken", "acceptedFindings", "equipmentAdded", "grantedItemsAdded"] as const) {
     const v = optStrings(key);
@@ -744,16 +850,104 @@ export function sanitizeCharacter(
     if (v === undefined) delete character[key];
     else character[key] = v;
   }
+  for (const [key, label] of [
+    ["hpChosen", "whether the hit points were chosen"],
+    ["rarityPrices", "whether magic items cost their rarity's value"],
+    ["favoritesHidden", "whether the favorites row is hidden"],
+  ] as const)
+    if (o[key] !== undefined && typeof o[key] !== "boolean") character[key] = yes(o[key], PART[key], label);
   for (const key of ["abilityBases", "pointBuy", "hpRollLog", "equipmentLedger", "attackEdits"] as const)
     if (optObj(key) === undefined) delete character[key];
+  // What is inside each of them, entry by entry (the audit of 2026-12-24: they were only checked to be an object, so
+  // an edit, a cost or a log entry of the wrong kind opened with nothing repaired and broke the sheet, the exports,
+  // the rules check or the hit point dialog). What cannot be read goes, named; the rest of the part stays.
+  const entries = (key: "abilityBases" | "pointBuy" | "hpRollLog" | "attackEdits") => Object.entries((character[key] ?? {}) as Obj);
+  if (character.abilityBases) {
+    const bases: Obj = {};
+    for (const [method, scores] of entries("abilityBases"))
+      if (isObj(scores) && ABILITY_IDS.every((a) => isNum(scores[a]))) bases[method] = scores;
+      else fix(PART.abilityBases, `the scores kept for the "${method}" method were ${show(scores)}; removed`);
+    character.abilityBases = bases as Character["abilityBases"];
+  }
+  if (character.pointBuy) {
+    // House rules: a part that cannot be read falls back to the standard rule for it (src/aurora/pointBuy.ts).
+    const rules = partsOf(character.pointBuy as unknown as Obj, PART.pointBuy, "the house rules", {
+      budget: "number",
+      min: "number",
+      max: "number",
+    });
+    if (rules.costs !== undefined) {
+      if (!isObj(rules.costs)) {
+        fix(PART.pointBuy, `the costs were ${show(rules.costs)}; the standard costs apply`);
+        delete rules.costs;
+      } else {
+        const costs: Obj = {};
+        for (const [score, cost] of Object.entries(rules.costs))
+          if (isNum(cost)) costs[score] = cost;
+          else fix(PART.pointBuy, `the cost of a score of ${score} was ${show(cost)}; the standard cost applies`);
+        rules.costs = costs;
+      }
+    }
+    character.pointBuy = rules as unknown as Character["pointBuy"];
+  }
+  if (character.hpRollLog) {
+    const log: Obj = {};
+    for (const [level, roll] of entries("hpRollLog"))
+      if (isObj(roll) && isNum(roll.value) && isNum(roll.die) && typeof roll.by === "string")
+        log[level] = partsOf(roll, PART.hpRollLog, `level ${level}`, { at: "number" });
+      else fix(PART.hpRollLog, `level ${level}: the record of who rolled was ${show(roll)}; removed (the roll itself stays)`);
+    character.hpRollLog = log as Character["hpRollLog"];
+  }
+  if (character.attackEdits) {
+    const edits: Obj = {};
+    for (const [item, edit] of entries("attackEdits")) {
+      const of = `the edit of ${itemName(itemsIn.find((it) => it.uid === item) ?? {})}'s attack`;
+      if (isObj(edit))
+        edits[item] = partsOf(edit, PART.attackEdits, of, {
+          name: "text",
+          damage: "text",
+          damageType: "text",
+          notes: "text",
+          ammoUid: "text",
+          bonusAdjust: "number",
+          hidden: "yes or no",
+        });
+      else fix(PART.attackEdits, `${of} was ${show(edit)}; removed (the attack is as calculated)`);
+    }
+    character.attackEdits = edits as Character["attackEdits"];
+  }
+  // A decision the move left is a question to show: its place, both picks and what it is about, all text. One that is
+  // not cannot be asked (a list that was not one took the whole app down, outside any tab), so it goes, named.
+  if (o.moveDecisions !== undefined) {
+    const asked: Obj[] = [];
+    for (const d of objects(o.moveDecisions, PART.moveDecisions)) {
+      const options = d.options === undefined ? undefined : idList(d.options);
+      if (
+        [d.key, d.older, d.newer, d.what].every((x) => typeof x === "string") &&
+        (d.kind === undefined || typeof d.kind === "string") &&
+        (d.options === undefined || (options && options.length === (d.options as unknown[]).length))
+      )
+        asked.push(d);
+      else fix(PART.moveDecisions, `a decision (${show(d.what ?? d.key)}) could not be read and was removed`);
+    }
+    if (asked.length) character.moveDecisions = asked as unknown as MoveDecision[];
+    else delete character.moveDecisions;
+  }
   for (const key of ["journal", "favorites"] as const) if (o[key] !== undefined) (character as unknown as Obj)[key] = objects(o[key], key);
   // A journal entry is text throughout (the Journal sorts by date); a ledger entry is a list of items and an amount.
   if (character.journal)
     character.journal = character.journal.map((e) => {
       const j = e as unknown as Obj;
-      const text = (k: string, d: string) => (typeof j[k] === "string" ? (j[k] as string) : d);
-      return { uid: text("uid", "") || uid(), date: text("date", ""), title: text("title", ""), text: text("text", "") };
+      const text = (k: string) => str(j[k], "", "journal", `an entry's ${k}`);
+      return { ...j, uid: entryId(j.uid, "journal", "an entry", false), date: text("date"), title: text("title"), text: text("text") };
     });
+  // A favorite is a kind and what it points at.
+  if (character.favorites)
+    character.favorites = kept(
+      character.favorites as unknown as Obj[],
+      (f) => typeof f.kind === "string" && typeof f.ref === "string",
+      "favorites",
+    ).map((f) => ({ ...f, uid: entryId(f.uid, "favorites", "a favorite") })) as unknown as Favorite[];
   if (character.equipmentLedger) {
     const ledger: NonNullable<Character["equipmentLedger"]> = {};
     for (const [label, raw] of Object.entries(character.equipmentLedger as unknown as Obj)) {
@@ -762,15 +956,22 @@ export function sanitizeCharacter(
         fix("starting equipment", `the record of "${label}" could not be read and is dropped (the items stay in the inventory)`);
         continue;
       }
+      const of = `the record of "${label}"`;
+      const items = (e.items as unknown[]).filter(isObj);
+      if (items.length < e.items.length)
+        fix(
+          "starting equipment",
+          `${of}: ${e.items.length - items.length} of ${e.items.length} entries could not be read and were removed`,
+        );
       ledger[label] = {
-        items: (e.items as unknown[])
-          .filter((i): i is Obj => !!i && typeof i === "object" && !Array.isArray(i))
-          .map((i) => ({
-            id: typeof i.id === "string" ? i.id : "",
-            name: typeof i.name === "string" ? i.name : "",
-            qty: isNum(i.qty) ? i.qty : 1,
-          })),
-        gp: isNum(e.gp) ? e.gp : 0,
+        ...e,
+        items: items.map((i) => ({
+          ...i,
+          id: str(i.id, "", "starting equipment", `${of}: an item's id`),
+          name: str(i.name, "", "starting equipment", `${of}: an item's name`),
+          qty: num(i.qty, 1, "starting equipment", -Infinity, Infinity, `${of}: an item's quantity`),
+        })),
+        gp: num(e.gp, 0, "starting equipment", -Infinity, Infinity, `${of}: its gold`),
       };
     }
     character.equipmentLedger = ledger;
@@ -793,18 +994,25 @@ const REDO: [RegExp, string][] = [
     /^(ability scores|ability score method|ability scores by method|point buy rules)$/,
     "Set your ability scores again on Build, Abilities.",
   ],
-  [/^(hit point rolls|hit point roll log)$/, "Enter your hit point rolls again in the hit point dialog (click the hit points)."],
+  [
+    /^(hit point rolls|hit point roll log|hit point method)$/,
+    "Enter your hit point rolls again in the hit point dialog (click the hit points).",
+  ],
   [/^prepared spells$/, "Prepare your spells again on Magic."],
   [
-    /^(inventory|coins|starting equipment|items from features|attack edits|attacks|price multiplier)$/,
+    /^(inventory|coins|starting equipment|items from features|attack edits|attacks|price multiplier|prices by rarity)$/,
     "Check your gear, coins and attacks on Equipment.",
   ],
   [
-    /^(play state|hit points|temporary hit points|spell slots used|pact slots used|hit dice used|conditions|death saves|feature uses|exhaustion|wild shape|companion hit points|concentration)$/,
+    /^(play state|hit points|temporary hit points|spell slots used|pact slots used|hit dice used|conditions|death saves|feature uses|exhaustion|wild shape|companion hit points|concentration|inspiration)$/,
     "Set what is spent again on Play.",
   ],
   [/^(name|player name|notes|details|portrait|journal|experience)$/, "Fill these in again in the character's details."],
   [/^(added content|custom bonuses|companions|counters|books|favorites)$/, "Add these again on Manage."],
+  [
+    /^decisions left by the move$/,
+    "Look over the subclass and the choices on Build: a question the move to the current rules left for you is no longer asked.",
+  ],
 ];
 
 /**

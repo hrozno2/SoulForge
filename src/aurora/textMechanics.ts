@@ -157,15 +157,18 @@ export function applyCompanionBonus(out: AElement[]): number {
 
 /** How many uses the text gives, as a stat formula; undefined when it names none. */
 export function usesFromText(text: string): string | undefined {
-  let m = new RegExp(
-    `a number of times equal to (?:(twice|three times) )?your (${ABILITY}) modifier(?: \\(minimum of (once|one|twice|two|\\d+)\\))?`,
+  // "a number of times equal to 1 + your Charisma modifier" (the 2014 Divine Sense): the number goes with the modifier.
+  let m = new RegExp(`a (?:total )?number of times equal to (\\d+) (?:\\+|plus) your (${ABILITY}) modifier`, "i").exec(text);
+  if (m) return `max(0, ${m[1]} + {${m[2].toLowerCase()}:modifier})`;
+  m = new RegExp(
+    `a (?:total )?number of times equal to (?:(twice|three times) )?your (${ABILITY}) modifier(?: \\(minimum of (once|one|twice|two|\\d+)\\))?`,
     "i",
   ).exec(text);
   if (m) {
     const mod = `{${m[2].toLowerCase()}:modifier}${m[1] ? ` * ${count(m[1])}` : ""}`;
     return `max(${m[3] ? count(m[3]) : 1}, ${mod})`;
   }
-  m = /a number of times equal to (?:(twice|three times) )?your proficiency bonus/i.exec(text);
+  m = /a (?:total )?number of times equal to (?:(twice|three times) )?your proficiency bonus/i.exec(text);
   if (m) return `{proficiency}${m[1] ? ` * ${count(m[1])}` : ""}`;
   // A pool of dice sized the same way: "You have a number of these dice equal to twice your proficiency bonus" (the
   // Psi Warrior's and Soulknife's Psionic Energy dice, Tasha's).
@@ -179,15 +182,58 @@ export function usesFromText(text: string): string | undefined {
   // A number of dice of the feature's own: "You have four superiority dice, which are d8s."
   m = /\byou have (two|three|four|five|six|\d+) (?:[\w'’-]+ ){1,2}dice\b/i.exec(text);
   if (m) return String(count(m[1]));
-  // A pool sized by a class level: "equal to your paladin level × 5" (2014), "five times your Paladin level" (2024).
-  m = /equal to (?:your )?(\w+) level (?:×|x|\*|times) (\d+|five|ten)\b/i.exec(text);
-  if (m) return `{level:${m[1].toLowerCase()}} * ${count(m[2])}`;
-  m = /\b(\d+|two|three|four|five|ten) times your (\w+) level\b/i.exec(text);
-  if (m) return `{level:${m[2].toLowerCase()}} * ${count(m[1])}`;
+  // Rolls made ahead and spent one by one: "When you finish a long rest, roll two d20s and record the numbers rolled"
+  // (Portent: one use showed for two foretelling rolls).
+  m = /\broll (two|three|four|\d+) d20s and record\b/i.exec(text);
+  if (m) return String(count(m[1]));
+  // A pool of dice sized by a class level: "The number of dice in the pool equals 1 + your warlock level" (Healing
+  // Light, Xanathar's; "1 plus your Warlock level" in 2024).
+  m = /\bnumber of (?:dice|points) in the pool equals (\d+) (?:\+|plus) your (\w+) level\b/i.exec(text);
+  if (m) return `${m[1]} + {level:${m[2].toLowerCase()}}`;
+  // A pool sized by a class level: "With that pool, you can restore a total number of hit points equal to your paladin
+  // level × 5" (2014), "... equal to five times your Paladin level" (2024). Only where the sentence speaks of the
+  // feature's pool: the same words also size what a feature makes or heals once (an Eldritch Cannon's hit points,
+  // "five times your artificer level", were its uses: 100 a long rest at level 20; Wholeness of Body's healing, the
+  // gp value of a Performance of Creation, the 2024 Undying Sentinel's hit points).
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    if (!/\bpool\b/i.test(sentence)) continue;
+    m = /equal to (?:your )?(\w+) level (?:×|x|\*|times) (\d+|five|ten)\b/i.exec(sentence);
+    if (m) return `{level:${m[1].toLowerCase()}} * ${count(m[2])}`;
+    m = /\b(\d+|two|three|four|five|ten) times your (\w+) level\b/i.exec(sentence);
+    if (m) return `{level:${m[2].toLowerCase()}} * ${count(m[1])}`;
+  }
   // A thing the feature makes that holds charges: "The weapon has 4 charges" (the Radiant Weapon infusion).
   m = /\b(?:the|this) [\w'’-]+(?: [\w'’-]+)? has (\d+|two|three|four|five|six|seven|ten) charges\b/i.exec(text);
   if (m) return String(count(m[1]));
   return undefined;
+}
+
+const AT_LEVEL = "(?:(\\d+)(?:st|nd|rd|th) level|level (\\d+))";
+const BETWEEN_RESTS = "(?:between|before) (?:a |an )?(?:(?:short|long) )?rests?";
+const TIMES = "once|twice|thrice|(?:two|three|four|five|\\d+) times";
+
+/**
+ * Uses that grow with the class level, stated in the feature's own text: the count it starts with and the levels that
+ * raise it. "You can use this feature twice between long rests starting at 13th level and three times between long
+ * rests starting at 17th level" (Indomitable, both Player's Handbooks: read as a flat two before, and never three),
+ * "Starting at 17th level, you can use it twice before a rest" (Action Surge), "2nd level, once; 6th level, twice; and
+ * 18th level, thrice" (Harness Divine Power, Tasha's). Undefined when the text states no such steps.
+ */
+export function stepsOfUsesFromText(text: string): { base: string; steps: [number, number][] } | undefined {
+  const list = [...text.matchAll(new RegExp(`\\b(\\d+)(?:st|nd|rd|th) level, (${TIMES})(?=[;,.]|$)`, "gi"))];
+  if (list.length > 1 && /\bnumber of times you can use\b/i.test(text)) {
+    const all = list.map((x) => [Number(x[1]), count(x[2])] as [number, number]).sort((a, b) => a[0] - b[0]);
+    return { base: String(all[0][1]), steps: all.slice(1) };
+  }
+  const steps: [number, number][] = [];
+  for (const x of text.matchAll(new RegExp(`\\b(${TIMES}) ${BETWEEN_RESTS},? starting at ${AT_LEVEL}`, "gi")))
+    steps.push([Number(x[2] ?? x[3]), count(x[1])]);
+  for (const x of text.matchAll(
+    new RegExp(`\\bstarting at ${AT_LEVEL}, (?:you|it|the \\w+) can use (?:it|this feature) (${TIMES}) ${BETWEEN_RESTS}`, "gi"),
+  ))
+    steps.push([Number(x[1] ?? x[2]), count(x[3])]);
+  if (!steps.length) return undefined;
+  return { base: "1", steps: steps.sort((a, b) => a[0] - b[0]) };
 }
 
 /**
@@ -221,6 +267,15 @@ export function tableUsesFromHtml(html: string): [number, number][] | undefined 
 const POOL = /regain(?:s)? all (?:of (?:your|the) )?(?:your )?expended (?!uses?\b)[\w'’ ]*?(?:slots?|points?|dice|die)\b|\bpool of\b/i;
 
 /**
+ * A feature used once that refills such a pool is still used once: "Once you regain spell slots with this feature,
+ * you must finish a long rest before you can do so again" (the 2014 Eldritch Master), "Once you use this feature, you
+ * can't use it again until you finish a Long Rest" (Uncanny Metabolism, which regains all Focus Points). Both lost
+ * their one use to the pool's wording.
+ */
+const ONCE_THEN_REST =
+  /\bonce you\b[^.]*\b(?:can't|cannot|must finish)\b[^.]*\b(?:long|short) rest\b|\byou can't (?:do so|use (?:it|this feature|this benefit)) again until you finish\b/i;
+
+/**
  * Takes back the single use `applyTextUses` gives by default where the text describes a pool and nothing sized it
  * (the class table's column, a count in the text): Spellcasting was "1 use a long rest" on the sheet, because its text
  * says spell slots return on a long rest. Run after the class tables are read. Returns how many it took back.
@@ -238,7 +293,7 @@ export function dropPoolDefaults(out: AElement[]): number {
     )
       continue;
     const text = plain(el.description ?? "");
-    if (!POOL.test(text) || usesFromText(text)) continue;
+    if (!POOL.test(text) || usesFromText(text) || ONCE_THEN_REST.test(text)) continue;
     el.rules = el.rules.filter((r) => r !== mine[0]);
     if (el.sheet?.usage?.startsWith(`{{${name}}}`)) {
       const { usage: _gone, ...rest } = el.sheet;
@@ -266,7 +321,10 @@ export function recoveryFromText(text: string): string | undefined {
     )
   )
     return "Long Rest (one on a Short Rest)";
-  if (/regain all (?:of )?(?:your )?expended [\w'’ ]*?dic?e when you finish a long rest/i.test(text)) return "Long Rest";
+  if (/regains? all (?:of )?(?:your )?expended [\w'’ ]*?dic?e when you finish a long rest/i.test(text)) return "Long Rest";
+  // "You have a pool of healing power that replenishes when you take a long rest" (the 2014 Lay on Hands, which had no
+  // counter at all; the 2024 one says "when you finish a Long Rest").
+  if (/\bpool\b[^.]*\breplenishes when you (?:take|finish|complete) a long rest/i.test(text)) return "Long Rest";
   if (/when(?:ever)? you finish a short rest, .* can't do so again until you finish a long rest/i.test(text)) return "Long Rest";
   // "Once per day when you finish a short rest, you can..." (Arcane Recovery): the short rest is when it is used.
   if (/\bonce per day\b/i.test(text)) return "Long Rest";
@@ -277,9 +335,10 @@ export function recoveryFromText(text: string): string | undefined {
   // One thing made at a long rest and spent when used is once a long rest ("When you finish a long rest, you can
   // choose one spell ... and imbue that spell into a card. ... The card then immediately loses its magic": Cartomancer).
   if (/when you finish a long rest, you can\b/i.test(text) && /\bthen immediately loses its magic\b/i.test(text)) return "Long Rest";
-  const t = NOT_A_RECOVERY.reduce((x, re) => x.replace(re, " "), text);
-  if (/(?<!whenever you )(?:finish|complete) a short (?:or long )?rest(?! the \w+ resets)/i.test(t)) return "Short Rest";
-  if (/(?<!whenever you )(?:finish|complete) a long rest(?! the \w+ resets)/i.test(t)) return "Long Rest";
+  const t = NOT_A_RECOVERY.reduce((x, re) => x.replace(re, " "), text.trim());
+  // "... until he or she finishes a long rest" (the Dungeon Master's Guide's Oathbreaker, a sidekick's features).
+  if (/(?<!whenever you )(?:finish(?:es)?|complete) a short (?:or long )?rest(?! the \w+ resets)/i.test(t)) return "Short Rest";
+  if (/(?<!whenever you )(?:finish(?:es)?|complete) a long rest(?! the \w+ resets)/i.test(t)) return "Long Rest";
   // Charges that come back a die at a time: "regains 1d4 expended charges daily at dawn".
   const dice = /regains? (\d+d\d+(?: ?\+ ?\d+)?) (?:of (?:its|the) )?expended charges (?:daily|each day) at dawn/i.exec(t);
   if (dice) return `Dawn (regains ${dice[1].replace(/\s+/g, "")})`;
@@ -290,11 +349,48 @@ export function recoveryFromText(text: string): string | undefined {
 const REST = "(?:short or long|short|long) rest";
 /** "You must finish a long rest before you can use this invocation on the same creature again." */
 const PER_CREATURE = new RegExp(`[^.]*\\bfinish a ${REST} before you can use [^.]*\\bon the same creature again\\.`, "gi");
+/** A heading run into its sentence, as 5e.tools' entries read once flattened: "Bolstering Performance When you finish ...". */
+const HEADING = "(?:[A-Z][\\w'’-]*(?: (?:of|the|and|from|to|in|a|an|[A-Z][\\w'’-]*))* )?";
+/** No limit is stated where the sentence itself says the feature cannot or must not be used again. */
+const NO_LIMIT = "(?![^.]*\\b(?:can't|cannot|must)\\b)";
 const NOT_A_RECOVERY = [
-  new RegExp(`(?:^|(?<=[.:!] ))(?:When|As|After) you finish a ${REST}, you can [^.]*\\.`, "gi"),
+  // A rest that is when the thing is done or chosen, with or without a heading before it (the 2024 feats' benefits).
+  new RegExp(
+    `(?:^|(?<=[.:!] ))${HEADING}(?:When|Whenever|As|After) you finish a ${REST}, (?:you can|you gain|choose) ${NO_LIMIT}[^.]*\\.`,
+    "gi",
+  ),
   new RegExp(`[^.]*\\byou can finish a ${REST} in\\b[^.]*\\.`, "gi"),
   new RegExp(`[^.]*\\byou can (?:choose|change|replace)\\b[^.]*\\bwhen you finish a ${REST}\\.`, "gi"),
   PER_CREATURE,
+  // A limit on one target, not on the feature: "If the creature succeeds on the saving throw, you can't use this
+  // feature on it again until you finish a long rest" (Read Thoughts, Hypnotic Gaze, Instinctive Charm), "neither
+  // benefit works against that creature until you finish a long rest" (Emissary of Redemption).
+  new RegExp(
+    `[^.]*\\b(?:on|against) (?:it|them|that creature|that target|the attacker|the same creature|that portal)(?: again)? until you finish a ${REST}[^.]*\\.`,
+    "gi",
+  ),
+  // A limit on each creature it is used on: "The creature can't regain hit points from this feat again until it
+  // finishes a short or long rest" (the 2014 Healer).
+  new RegExp(`[^.]*\\b(?:the|that|a) (?:creature|target)\\b[^.]*\\buntil (?:it|the creature|the target) finishes a ${REST}[^.]*\\.`, "gi"),
+  // How long what the feature made lasts: "This benefit lasts until you finish a short or long rest" (Slayer's Prey),
+  // "You retain the tale in mind until you bestow the tale's effect or you finish a short or long rest" (Tales from
+  // Beyond), "The ward lasts until you finish a long rest or until you use this feature again" (Bastion of Law), "the
+  // familiar is Fey and disappears when you finish a Long Rest" (Wild Companion).
+  new RegExp(
+    `(?:^|(?<=[.:!] ))${NO_LIMIT}[^.]*\\b(?:lasts?|remains?|retains?|persists?|disappears?|vanish(?:es)?|is imbued with magic|falls apart)\\b[^.]*\\b(?:until|when|or) (?:(?:you|he or she|it|the \\w+) )?(?:start|finish|use)[^.]*\\.`,
+    "gi",
+  ),
+  // A number that starts over on a rest: "When you finish a short or long rest, the DC resets to 10" (Relentless Rage).
+  new RegExp(`[^.]*\\bfinish a ${REST},? [^.]*\\bresets\\b[^.]*\\.`, "gi"),
+  // Something gained on a rest and on other occasions: "You gain Temporary Hit Points whenever you use your Magical
+  // Cunning feature or finish a Short or Long Rest" (Celestial Resilience).
+  new RegExp(`(?:^|(?<=[.:!] ))${NO_LIMIT}[^.]*\\bwhenever you\\b[^.]*\\bor finish a ${REST}[^.]*\\.`, "gi"),
+  // One use of another feature coming back: "When you finish a Short Rest, you regain one expended use of your Flash
+  // of Genius feature" (Advanced Artifice), "You regain one expended use of Bloodthirst when you finish a Short Rest".
+  new RegExp(
+    `[^.]*\\bregain one expended use of (?:your )?[A-Z][\\w'’]*(?: (?:of|the|[A-Z][\\w'’]*))*(?: feature)?(?: when you finish a ${REST})?\\.`,
+    "g",
+  ),
 ];
 
 /**
@@ -396,11 +492,28 @@ function spellsCarryUses(el: AElement, out: AElement[]): boolean {
 /** Gives each 5e.tools feature without a usage line the one its text states. Returns how many it gave. */
 export function applyTextUses(out: AElement[]): number {
   let n = 0;
+  // A feature the class table lists again at a later level with the same text (the 2024 Indomitable at 9, 13 and 17,
+  // Action Surge at 2 and 17; a sidekick's "Indomitable Improvement"): the first one holds the count and its steps.
+  // Each copy had a counter of its own, so a Fighter 17 had three Indomitables to spend separately.
+  const giverOf = new Map<string, string>();
+  for (const o of out) for (const r of o.rules) if (r.kind === "grant" && r.id && !giverOf.has(r.id)) giverOf.set(r.id, o.id);
+  const firstWith = new Map<string, AElement>();
+  // Without the line that only says when it comes ("18th-level Warrior feature", Tasha's).
+  const sameAs = (el: AElement) =>
+    `${giverOf.get(el.id)}|${plain(el.description ?? "")
+      .trim()
+      .replace(/^\d+(?:st|nd|rd|th)-level [\w' ]+? feature\s+/i, "")}`;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type) || !giverOf.has(el.id)) continue;
+    const first = firstWith.get(sameAs(el));
+    if (!first || levelOf(el, out) < levelOf(first, out)) firstWith.set(sameAs(el), el);
+  }
   for (const el of out) {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
     const hasUsage = !!el.sheet?.usage || !!el.sheet?.descriptions?.some((d) => d.usage);
     if (hasUsage && !textTally.on) continue;
     const text = plain(el.description ?? "");
+    if (giverOf.has(el.id) && firstWith.get(sameAs(el)) !== el) continue;
     // "You can cast compulsion once using a warlock spell slot" (the 2014 invocations): once a long rest, and it
     // costs a slot. The data files it with the casts that need none; here the feature keeps the count and the spell
     // is cast with slots like any other.
@@ -431,7 +544,9 @@ export function applyTextUses(out: AElement[]): number {
       continue;
     // The feature's own table of numbers by level comes first: the text beside it only points at the table.
     const table = tableUsesFromHtml(el.description ?? "");
-    const max = table ? String(table[0][1]) : (usesFromText(text) ?? "1");
+    // Then a count that grows by level in the text itself; then a plain count; with neither, one use.
+    const grows = table ? undefined : stepsOfUsesFromText(text);
+    const max = table ? String(table[0][1]) : (grows?.base ?? usesFromText(text) ?? "1");
     const shared = `${el.name.toLowerCase()}:uses`;
     if (el.rules.some((r) => r.kind === "stat" && r.name.toLowerCase() === shared)) {
       note("limited uses and their rest", el, false);
@@ -447,13 +562,53 @@ export function applyTextUses(out: AElement[]): number {
     const steps = [...text.matchAll(/\b(\d+) \((\w+) (?:dice|uses) total\)/gi)].map(
       (x) => ({ kind: "stat", name, value: String(count(x[2])), bonus: "text uses", level: Number(x[1]) }) as ARule,
     );
-    for (const [level, n] of (table ?? []).slice(1))
+    for (const [level, n] of [...(table ?? []).slice(1), ...(grows?.steps ?? [])])
       steps.push({ kind: "stat", name, value: String(n), bonus: "text uses", level } as ARule);
     el.rules = [...el.rules, { kind: "stat", name, value: max, bonus: "text uses" } as ARule, ...steps];
     el.sheet = { ...(el.sheet ?? { display: true, descriptions: [] }), usage: `{{${name}}}/${rest}` };
     n++;
   }
   return n;
+}
+
+/** The level a feature comes at: its giver's grant, or the number its id ends with. */
+const GRANT_LEVELS = new WeakMap<AElement[], Map<string, number>>();
+function levelOf(el: AElement, out: AElement[]): number {
+  let levels = GRANT_LEVELS.get(out);
+  if (!levels) {
+    levels = new Map();
+    for (const o of out)
+      for (const r of o.rules) if (r.kind === "grant" && r.id && r.level !== undefined && !levels.has(r.id)) levels.set(r.id, r.level);
+    GRANT_LEVELS.set(out, levels);
+  }
+  return levels.get(el.id) ?? (Number(/_(\d+)$/.exec(el.id)?.[1]) || 0);
+}
+
+/** The one of `list` whose id shares the longest start with `el`'s: the same class's or subclass's feature. */
+function nearest(list: AElement[], el: AElement): AElement | undefined {
+  const shared = (a: string, b: string) => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return i;
+  };
+  return [...list].sort((x, y) => shared(y.id, el.id) - shared(x.id, el.id))[0];
+}
+
+/** What the sheet shows in place of a count for a feature with no limit. */
+export const UNLIMITED = "Unlimited";
+
+/**
+ * From `level` on, the feature has no count: its usage line reads "Unlimited" (Play shows the word and no counter).
+ * The 2014 Barbarian's Rages column at level 20, the 2014 Archdruid's Wild Shape. False when it already says so.
+ */
+export function setUnlimited(target: AElement, level: number): boolean {
+  const sheet = target.sheet ?? { display: true, descriptions: [] };
+  if (sheet.descriptions.some((d) => d.level === level && d.usage === UNLIMITED)) return false;
+  const text = sheet.descriptions.find((d) => d.level === undefined)?.text ?? target.description ?? "";
+  // The text below that level stays the feature's own: a sheet with only a levelled text shows none before it.
+  const base = sheet.descriptions.some((d) => d.level === undefined) ? [] : [{ text }];
+  target.sheet = { ...sheet, descriptions: [...base, ...sheet.descriptions, { level, text, usage: UNLIMITED }] };
+  return true;
 }
 
 /**
@@ -471,7 +626,11 @@ export function applyTextUseSteps(out: AElement[]): number {
   for (const el of out) {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
     const text = plain(el.description ?? "");
-    const between = /you can use (?:your )?([A-Z][\w'’ ]+?) (twice|three times|four times|\d+ times) between rests/.exec(text);
+    // "... twice between rests" (Channel Divinity), "At 13th level, you can use Indomitable twice between long rests",
+    // "At 17th level, you can use Action Surge twice before a rest" (the 2014 Fighter's later rows).
+    const between = new RegExp(`you can use (?:your )?([A-Z][\\w'’ ]+?) (twice|three times|four times|\\d+ times) ${BETWEEN_RESTS}`).exec(
+      text,
+    );
     if (between) {
       const stat = `${between[1].toLowerCase()}:uses`;
       // The feature it speaks of is one of the same book (a Cleric's and a Paladin's Channel Divinity share the name).
@@ -479,6 +638,24 @@ export function applyTextUseSteps(out: AElement[]): number {
         el.rules = [...el.rules, { kind: "stat", name: stat, value: String(count(between[2])), bonus: "text uses" } as ARule];
         n++;
       }
+    }
+    // "You roll three d20s for your Portent feature, rather than two" (Greater Portent).
+    const rolls = /\broll (three|four|five|\d+) d20s for your ([A-Z][\w'’ ]+?) feature,? rather than\b/i.exec(text);
+    if (rolls) {
+      const stat = `${rolls[2].toLowerCase()}:uses`;
+      if (counted.get(stat)?.some((o) => o.source === el.source) && !el.rules.some((r) => r.kind === "stat" && r.name === stat)) {
+        el.rules = [...el.rules, { kind: "stat", name: stat, value: String(count(rolls[1])), bonus: "text uses" } as ARule];
+        n++;
+      }
+    }
+    // "You can use your Wild Shape an unlimited number of times" (the 2014 Archdruid): from the level this feature
+    // comes at, the feature it names has no count (a Druid 20 stayed at two uses a short rest).
+    const unlimited = /\byou can use (?:your )?([A-Z][\w'’ ]+?) an unlimited number of times\b/.exec(text);
+    if (unlimited) {
+      const stat = `${unlimited[1].toLowerCase()}:uses`;
+      const level = levelOf(el, out);
+      const target = nearest(counted.get(stat)?.filter((o) => o !== el && o.source === el.source) ?? [], el);
+      if (level && target && setUnlimited(target, level)) n++;
     }
     const another = /\byou gain another ([a-z]+(?: [a-z]+)?) die\b/i.exec(text);
     if (another) {
@@ -599,6 +776,39 @@ export function attackFromText(name: string, text: string): NonNullable<AElement
   const die = dmg[1];
   if (spell) return { name, die, damageType: dmg[3].toLowerCase(), ability: "spellcasting", ranged: spell[1].toLowerCase() === "ranged" };
   return { name, die, damageType: dmg[3].toLowerCase(), ability: dmg[2] ? ABBR[dmg[2].toLowerCase()] : "", ranged: false };
+}
+
+/**
+ * A later feature that makes an earlier one's attack roll more dice: "The 1d8 of the Archer and the Chalice becomes
+ * 2d8" (Twinkling Constellations, Circle of Stars: the Archer's attack stayed 1d8 at every level). The attack's count
+ * of dice becomes a statistic that the later feature raises once the character has it. Run after `applyTextAttacks`.
+ */
+export function applyTextDiceSteps(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    const m =
+      /\bThe (\d+)d(\d+) of the ([A-Z][\w'’]*(?: [A-Z][\w'’]*)*)(?: and the ([A-Z][\w'’]*(?: [A-Z][\w'’]*)*))? becomes (\d+)d(\d+)\b/.exec(
+        plain(el.description ?? ""),
+      );
+    if (!m || m[2] !== m[6]) continue;
+    const die = `${m[1]}d${m[2]}`;
+    for (const name of [m[3], m[4]].filter(Boolean)) {
+      const target = nearest(
+        out.filter(
+          (o) => o !== el && o.origin === "5etools" && o.source === el.source && o.name === name && o.attacks?.some((a) => a.die === die),
+        ),
+        el,
+      );
+      if (!target) continue;
+      const dice = `${target.id.toLowerCase()}:dice`;
+      target.attacks = target.attacks!.map((a) => (a.die === die ? { ...a, die: "", dieFormula: { count: `{${dice}}`, faces: m[2] } } : a));
+      target.rules = [...target.rules, stat(dice, m[1], { bonus: "attack dice" })];
+      el.rules = [...el.rules, stat(dice, m[5], { bonus: "attack dice" })];
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Gives each 5e.tools feature without an attack the one its text states. Returns how many it gave. */

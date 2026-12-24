@@ -656,6 +656,10 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
     spellAbility[key] = entry.ability;
     stats.clearCache();
   }
+  // Casts without a slot counted by a statistic ("{{proficiency}}/Long Rest": as many as the proficiency bonus).
+  for (const p of spellPicks)
+    if (p.uses?.includes("{{"))
+      p.uses = p.uses.replace(/\{\{([^}]+)\}\}/g, (_m, name: string) => String(stats.get(name.trim().toLowerCase())));
   return { ids, active, stats, spellcasting, spellPicks, rawSlots, warnings, signature, gained, via };
 }
 

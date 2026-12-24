@@ -995,9 +995,17 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     [/^wild shape$/, /^wild shape$/],
     [/^second wind$/, /^second wind$/],
     [/^favored enemy$/, /^favored enemy$/],
+    // Numbers the table gives that are no count of uses: the Sneak Attack dice, the items an Artificer keeps infused.
+    [/^sneak attack$/, /^sneak attack$/],
+    [/^infused items$/, /^infuse item$/],
+    [/^magic items$/, /^replicate magic item$/],
   ];
+  /** The columns above whose number is shown beside the feature and not counted down. */
+  const SHOWN = /^(?:sneak attack|infused items|magic items)$/;
   const usesOf = (name: RegExp) =>
-    sh.features.filter((f) => name.test(norm(f.name).trim())).map((f) => Number(/^(\d+)\s*\//.exec(f.usage ?? "")?.[1] ?? NaN));
+    sh.features
+      .filter((f) => name.test(norm(f.name).trim()))
+      .map((f) => Number(/^(\d+)(?:\s*\/|\s+[a-z])/i.exec(f.usage ?? "")?.[1] ?? NaN));
   const fromClasses = new Map<RegExp, number>();
   for (const x of refs)
     for (const [col, feat] of USES)
@@ -1008,9 +1016,28 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     for (const [label, values] of Object.entries(x.ref.counters)) {
       const pair = USES.find(([col]) => col.test(lc(label)));
       const want = values[x.c.level - 1];
-      if (!pair || typeof want !== "number" || want <= 0 || (fromClasses.get(pair[1]) ?? 0) > 1) continue;
+      if (!pair || (fromClasses.get(pair[1]) ?? 0) > 1) continue;
+      // A cell in words or dice: "Unlimited" (the 2014 Barbarian's Rages at level 20: PHB 2014, the Barbarian table)
+      // must show as no count; dice ("6d6", the Sneak Attack column) must be the dice the sheet shows.
+      if (typeof want === "string") {
+        const mine = sh.features.filter((f) => pair[1].test(norm(f.name).trim()));
+        const shows = (f: (typeof mine)[number]) =>
+          /^unlimited$/i.test(want)
+            ? /^unlimited/i.test(f.usage ?? "")
+            : lc(f.usage ?? "").startsWith(lc(want)) || lc(f.text).includes(lc(want));
+        if (mine.length && (/^unlimited$/i.test(want) || /^\d+d\d+$/.test(want)) && !mine.some(shows))
+          add(
+            "Feature uses by level",
+            `${x.el.name} ${x.c.level}: ${label} ${mine.map((f) => f.usage || "no count").join(" / ")} (class table: ${want})`,
+          );
+        continue;
+      }
+      if (typeof want !== "number" || want <= 0) continue;
       const have = usesOf(pair[1]);
       if (!have.length) continue;
+      // A number shown, not counted: right too where the feature's text carries it (content that words it there).
+      if (SHOWN.test(lc(label)) && sh.features.some((f) => pair[1].test(norm(f.name).trim()) && new RegExp(`\\b${want}\\b`).test(f.text)))
+        continue;
       // More than the table is right when a feat adds to the pool (Metamagic Adept: two sorcery points); fewer never is.
       const word = lc(label).replace(/s$/, "");
       const topped = r.active.some((a) => a.el.type === "Feat" && lc(a.el.description ?? "").includes(word));
@@ -1019,6 +1046,42 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
           "Feature uses by level",
           `${x.el.name} ${x.c.level}: ${label} ${have.map((n) => (Number.isNaN(n) ? "no count" : n)).join(" / ")} (class table: ${want})`,
         );
+    }
+  }
+
+  // Uses the class text gives by level and no table column holds, written out here from the books. Fighter (PHB 2014
+  // p.72 and PHB 2024, the same numbers): Indomitable once a long rest at level 9, twice from 13, three times from 17;
+  // Action Surge once a rest at level 2, twice from 17. Only a count the sheet shows is judged (found 2026-12-24: the
+  // sheet had 2 Indomitables at every level and never a second Action Surge, and nothing reported it).
+  const TEXT_USES: [RegExp, RegExp, string, [number, number][]][] = [
+    [
+      /^fighter$/,
+      /^indomitable$/,
+      "Indomitable",
+      [
+        [9, 1],
+        [13, 2],
+        [17, 3],
+      ],
+    ],
+    [
+      /^fighter$/,
+      /^action surge$/,
+      "Action Surge",
+      [
+        [2, 1],
+        [17, 2],
+      ],
+    ],
+  ];
+  for (const x of refs) {
+    if (!x.ref || isPlaytest(x.el)) continue;
+    for (const [cls, feat, label, steps] of TEXT_USES) {
+      if (!cls.test(lc(x.el.name))) continue;
+      const want = steps.filter(([lv]) => lv <= x.c.level).pop()?.[1];
+      const have = usesOf(feat).filter((n) => !Number.isNaN(n));
+      if (want && have.length && !have.includes(want))
+        add("Feature uses by level", `${x.el.name} ${x.c.level}: ${label} ${have.join(" / ")} (the rules give ${want})`);
     }
   }
 

@@ -520,7 +520,11 @@ export function applyFoundry(
               const base = {
                 name: a.name || e.name,
                 damageType: ((part?.types as string[]) ?? [])[0] ?? "",
-                ability: a.attack?.ability ? String(a.attack.ability) : "",
+                // No ability named for the attack: the one its damage adds ("@scale.circle-of-the-stars.die +
+                // @abilities.wis.mod", the 2024 Archer of the Circle of the Stars, which rolled with Dexterity).
+                ability: a.attack?.ability
+                  ? String(a.attack.ability)
+                  : (/@abilities\.(str|dex|con|int|wis|cha)\.mod\b/.exec(String(part?.custom?.formula ?? ""))?.[1] ?? ""),
                 ranged: a.attack?.type?.value === "ranged",
               };
               if (part?.denomination) {

@@ -21,6 +21,8 @@ import {
   noteCount,
   textTally,
   applyTextUses,
+  applyTextDiceSteps,
+  setUnlimited,
   dropPerCreatureCounts,
   dropPoolDefaults,
 } from "./textMechanics";
@@ -2656,7 +2658,7 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
       }
       const vSpells =
         spellsVary || JSON.stringify(v.additionalSpells) !== JSON.stringify(r.additionalSpells)
-          ? additionalSpellRules(v.additionalSpells, vname, v.source ?? r.source, out)
+          ? additionalSpellRules(fixSpellLevels(v.additionalSpells, String(v.name), v.source ?? r.source), vname, v.source ?? r.source, out)
           : { rules: [] as ARule[], ability: undefined };
       vrules.push(...vSpells.rules);
       const changed = ((v.entries as J[]) ?? []).filter((e) => !baseTraits.has(JSON.stringify(e)));
@@ -3171,6 +3173,43 @@ function applyTableMechanics(c: J, out: AElement[]): void {
               ({ kind: "stat", name: uses, value: String(v), bonus: "text uses", ...(level > 1 ? { level } : {}) }) as ARule,
           ),
         ];
+        // "Unlimited" in the column (the 2014 Barbarian's Rages at level 20): no count from that level on. Read as a
+        // number it was 0, so a Barbarian 20 kept the six rages of level 17.
+        const free = (g.rows as J[]).findIndex((r) => /^unlimited$/i.test(stripTags(String(r[col] ?? ""))));
+        if (free >= 0) setUnlimited(el, free + 1);
+      }
+      // A column the feature's own text points at for a number that is no count of uses: "as shown in the Sneak
+      // Attack column of the Rogue table" (dice), "the Infused Items column of the Artificer table", "the Magic Items
+      // column of the Artificer Features table". The text states only the first level's number, so the sheet had
+      // "1d6" for a Rogue 11. Shown beside the feature's name, level by level.
+      const shown = stripTags(label);
+      // Dice, and the numbers of things made; a count of choices (cantrips, plans or invocations known, weapon
+      // masteries) is the choice's own.
+      const isDice = !!(g.rows as J[])[0]?.[col]?.toRoll;
+      if (!isDice && !/^(?:infused items|magic items)$/i.test(shown)) return;
+      const points = new RegExp(`\\b${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} column of the\\b`, "i");
+      const owner = feats.find((e) => points.test(e.description.replace(/<[^>]+>/g, " ")));
+      const stat = owner ? `${owner.name.toLowerCase()}:table` : "";
+      if (
+        owner &&
+        !owner.sheet?.usage &&
+        !owner.sheet?.descriptions?.some((d) => d.usage) &&
+        !owner.rules.some((r) => r.kind === "stat" && (r.name === stat || r.name === `${owner.name.toLowerCase()}:uses`))
+      ) {
+        const cells = g.rows as J[];
+        const faces = Number(cells[0]?.[col]?.toRoll?.[0]?.faces ?? 0);
+        const numbers = cells.map((r) => (faces ? Number(r[col]?.toRoll?.[0]?.number ?? 0) : cellNumber(r[col])));
+        if (numbers.some((v) => v > 0)) {
+          owner.rules = [
+            ...owner.rules,
+            ...steps(numbers).map(
+              ({ v, level }) =>
+                ({ kind: "stat", name: stat, value: String(v), bonus: "class table", ...(level > 1 ? { level } : {}) }) as ARule,
+            ),
+          ];
+          const unit = faces ? `d${faces}` : ` ${shown.toLowerCase()}`;
+          owner.sheet = { ...(owner.sheet ?? { display: true, descriptions: [] }), usage: `{{${stat}}}${unit}` };
+        }
       }
     });
   }
@@ -4113,6 +4152,26 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
 
 // ---------------------------------------------------------------- additional spells and optional features
 
+/**
+ * Level gates in 5e.tools' spell data that the book's text does not have, by owner and book: the level as the data
+ * has it, and the level the text gives. The 2024 Forest Gnome "always [has] the Speak with Animals spell prepared"
+ * (PHB 2024, Gnomish Lineage) with no level named; the data files it under character level 3.
+ */
+const SPELL_LEVEL_FIXES: Record<string, Record<string, string>> = {
+  "Gnome; Forest Gnome Lineage|XPHB": { "3": "1" },
+};
+function fixSpellLevels(adds: J[] | undefined, name: string, source: string): J[] | undefined {
+  const fix = SPELL_LEVEL_FIXES[`${name}|${source}`];
+  if (!fix || !adds) return adds;
+  return adds.map((a) => {
+    const mended: J = { ...a };
+    for (const kind of ["innate", "known", "prepared"])
+      if (a[kind] && typeof a[kind] === "object")
+        mended[kind] = Object.fromEntries(Object.entries(a[kind] as J).map(([k, v]) => [fix[k] && !(fix[k] in a[kind]) ? fix[k] : k, v]));
+    return mended;
+  });
+}
+
 /** Collects the spell references under one additionalSpells section (innate/known/prepared), keyed by character level. */
 function spellRefs(section: J | undefined): { level?: number; refs: unknown[]; uses: (string | undefined)[] }[] {
   const out: { level?: number; refs: unknown[]; uses: (string | undefined)[] }[] = [];
@@ -4126,7 +4185,8 @@ function spellRefs(section: J | undefined): { level?: number; refs: unknown[]; u
       if (Array.isArray(x))
         for (const r of x) {
           refs.push(r);
-          uses.push(period && times ? `${parseInt(times, 10) || 1}/${period}` : undefined);
+          // "pb": as many times as the proficiency bonus (the 2024 Forest Gnome's Speak with Animals, read as once).
+          uses.push(period && times ? `${times === "pb" ? "{{proficiency}}" : parseInt(times, 10) || 1}/${period}` : undefined);
         }
       else if (x && typeof x === "object")
         for (const [key, y] of Object.entries(x as J)) {
@@ -4716,6 +4776,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("uses a later feature adds to an earlier one", applyTextUseSteps(out));
   noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
   applyTextAttacks(out);
+  noteCount("a later feature changes an attack's dice", applyTextDiceSteps(out));
   resolveSpellRefs(out, spellIds, modernBook, ctx.copiedFor);
   // Expanded lists: each named spell carries the subclass's list tag ("sleep", "hex|xphb": by name, the book when
   // given; every edition's copy otherwise, and the choice's edition rule offers the right one).

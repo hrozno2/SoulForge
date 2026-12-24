@@ -1308,12 +1308,14 @@ describe("a feat's prerequisites", () => {
     expect(feats([{ proficiency: [{ armor: "medium" }] }])).toBe("ID_5ET_PROF_ARMOR_MEDIUM");
     expect(feats([{ spellcasting: true }])).toBe("[type:spell]");
   });
-  it("what names another element finds it, and what names nothing here stops nobody", () => {
+  // What names nothing was read as met ("[level:0]"), which opened Vampiric Exultation to every species and the
+  // giants' feats without Strike of the Giants (audit 2026-12, finding 49): nobody can have what no book holds.
+  it("what names another element finds it, and what names nothing here is not met", () => {
     const withRace = feats([{ race: [{ name: "halfling" }] }], {
       "races.json": { race: [{ name: "Halfling", source: "PHB", entries: [] }] },
     });
     expect(withRace).toMatch(/^ID_5ET_RACE/);
-    expect(feats([{ race: [{ name: "halfling" }] }])).toBe("[level:0]");
+    expect(feats([{ race: [{ name: "halfling" }] }])).toBe("ID_5ET_UNMET_HALFLING");
     expect(feats([{ campaign: ["Eberron"] }])).toBeUndefined();
   });
 });

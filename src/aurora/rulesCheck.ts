@@ -7,6 +7,8 @@
  */
 import { BACKGROUND_ASI_MARKER } from "../engine/backgroundOptions";
 import { conceptOf } from "../engine/concepts";
+import { ONCE_EACH } from "../engine/replace";
+import { abilityKey, increaseGroups } from "../engine/timeline";
 import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engine/editionPolicy";
 import { bookKey } from "./books";
 import type { Resolved } from "./engine";
@@ -15,7 +17,7 @@ import type { AElement } from "./types";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
 import { meets } from "./requirements";
-import { reqCtx, resolve, stillToChoose } from "./engine";
+import { hitDieOf, reqCtx, resolve, stillToChoose } from "./engine";
 import { isModern } from "./edition";
 import { ownerTitle } from "./titles";
 import { checkStartingEquipment } from "./equipmentCheck";
@@ -371,6 +373,30 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
         );
     }
   }
+  // An option of a feature taken in an earlier choice (a Fighting Style at level 1 and again from the Champion's
+  // Additional Fighting Style, a maneuver, invocation, metamagic or infusion): an element is had once, so the later
+  // pick gives nothing and the character knows one option fewer than its table says. PHB 2014 p.72: "You can't take
+  // a Fighting Style option more than once, even if you later get to choose again"; TCE p.20: "you can't learn an
+  // infusion more than once"; the Known columns count different options. What the content lets a character take
+  // again comes as numbered copies with ids of their own (Replicate Magic Item), or says so ("allow duplicate").
+  if (ONCE_EACH.test(s.rule.type) && hasOther) {
+    const at = r.slots.indexOf(s);
+    for (const id of new Set(s.chosen)) {
+      if (r.reg.get(id)?.setters["allow duplicate"]?.value === "true") continue;
+      const earlier = r.slots.slice(0, at).find((o) => ONCE_EACH.test(o.rule.type) && o.key !== s.key && o.chosen.includes(id));
+      if (earlier)
+        out.push(
+          `${titleOf(s)}: ${r.reg.get(id)?.name} (already chosen in ${titleOf(earlier)}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
+        );
+    }
+  }
+  // The same thing twice in one choice (a file can hold it; the pickers toggle): it counts once.
+  if (s.rule.type !== "List" && s.rule.type !== "Ability Score Improvement") {
+    const twice = s.chosen.filter((id, i) => s.chosen.indexOf(id) !== i);
+    for (const id of new Set(twice))
+      if (!out.some((t) => t.startsWith(`${titleOf(s)}: ${r.reg.get(id)?.name} (`)))
+        out.push(`${titleOf(s)}: ${r.reg.get(id)?.name} (twice in this choice); choose another`);
+  }
   return out;
 }
 
@@ -418,6 +444,21 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     if (want.length >= 8 && [...short].some((n) => n.includes(want) || n === `${want} feature replacement`)) return true;
     return false;
   };
+  // A feature an optional one replaced (Tasha's Nature's Veil "replaces the Hide in Plain Sight feature"): the content
+  // gives the replaced feature the requirement "not with the replacement", so a feature of that name which the
+  // character lacks because something it has shuts it out is not missing. Names alone passed three of the Ranger's
+  // four replacements by accident and reported the fourth.
+  const replaced = (want: string) =>
+    reg
+      .all()
+      .some(
+        (e) =>
+          /^(Class Feature|Archetype Feature)$/.test(e.type) &&
+          !r.ids.has(e.id) &&
+          !!e.requirements &&
+          norm(e.name) === want &&
+          [...e.requirements.matchAll(/!\(?([A-Z0-9_|]+)\)?/g)].some((m) => m[1].split(/\|+/).some((id) => r.ids.has(id))),
+      );
   const level = ch.classes.reduce((n, c) => n + c.level, 0);
   const score = (a: AbilityId) => sh.abilities.find((x) => x.id === a)!;
   // An ability the sheet does not know (content naming a spellcasting ability another way) is NaN, not a crash.
@@ -480,10 +521,43 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       for (const id of s.chosen)
         if (reg.get(id) && !offeredBy(s).has(id))
           add("A pick its choice does not offer", `${titleOf(s)}: ${reg.get(id)?.name}`, takeOut(id));
+    // One of each kind (a Kensei's first two weapons, XGE p.34: "one melee weapon and one ranged weapon").
+    if (s.rule.oneOfEach) {
+      const kinds = Object.entries(s.rule.oneOfEach);
+      for (const [tag, label] of kinds) {
+        const same = s.chosen.filter((id) => reg.get(id)?.supports.includes(tag));
+        if (same.length > 1)
+          add(
+            "A choice needs one of each kind",
+            `${titleOf(s)}: ${same.map((id) => reg.get(id)?.name).join(" and ")} are both a ${label}; one each of ${kinds.map(([, l]) => l).join(" and ")}`,
+            takeOut(same[same.length - 1]),
+          );
+      }
+    }
     for (const d of repeatedPicks(r, s)) {
       const id = s.chosen.find((x) => d.startsWith(`${titleOf(s)}: ${reg.get(x)?.name} (`));
       add("A choice repeats something the character already has", d, id ? takeOut(id) : undefined);
     }
+  }
+  // Increases that are one improvement together each raise a different ability: a species' "two different ability
+  // scores" (PHB 2014 p.31 and p.39, the Variant Human's and the Half-Elf's +1s), and with Tasha's customized origin
+  // every increase of the species and its subrace (TCE p.8). The pickers close an ability once taken; a file can hold
+  // it twice, and the two then stacked.
+  for (const group of increaseGroups(r.slots, r.ids)) {
+    const seen = new Map<string, { s: (typeof r.slots)[number]; id: string }>();
+    for (const s of group)
+      for (const id of s.chosen) {
+        const k = abilityKey(id);
+        if (!k) continue;
+        const first = seen.get(k);
+        if (!first) seen.set(k, { s, id });
+        else
+          add(
+            "Increases of one choice on the same ability",
+            `${titleOf(first.s)}${first.s === s ? "" : ` and ${titleOf(s)}`}: ${reg.get(first.id)?.name} and ${reg.get(id)?.name}; each increase goes to a different score`,
+            { label: `Take ${reg.get(id)?.name ?? "it"} out`, slot: s.key, picks: [...s.chosen], remove: [id] },
+          );
+      }
   }
   for (const w of r.warnings) add("Content refers to something missing", w);
   // Origins: the 2024 rules raise ability scores in the background, the 2014 rules in the species. A 2024 species
@@ -533,7 +607,15 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       add("Hit dice", `${x.el.name}: ${hd.count}d${hd.die}, should be ${x.c.level}d${die}`);
     for (let i = 0; i < x.c.level; i++) {
       n++;
-      const roll = ch.hpMode === "roll" ? ch.hpRolls[String(n)] : undefined;
+      const rolled = ch.hpMode === "roll" && n > 1 ? ch.hpRolls[String(n)] : undefined;
+      // A roll is one throw of that level's Hit Die (both Player's Handbooks, gaining a level): a whole number from 1
+      // to the die. A file can hold any number (40 on a d6 gave a Wizard 5 hit points 176), and a roll made on a
+      // larger die stays when the level's class changes. The die is the reference's, or the content's without one.
+      const rollDie = die || hitDieOf(x.el);
+      const legal = rolled === undefined || !rollDie || (Number.isInteger(rolled) && rolled >= 1 && rolled <= rollDie);
+      if (!legal)
+        add("Hit point roll", `level ${n} (${x.el?.name ?? x.c.classId}): ${rolled} rolled on a d${rollDie}, which gives 1 to ${rollDie}`);
+      const roll = rolled === undefined || legal ? rolled : Math.min(rollDie, Math.max(1, Math.round(rolled)));
       // Each level adds at least 1 (the books' "minimum of 1"), written here apart from the engine's own count.
       const gained = (n === 1 ? die : (roll ?? Math.floor(die / 2) + 1)) + con;
       hp += gained < 1 ? 1 : gained;
@@ -1140,7 +1222,7 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     if (!x.ref) continue;
     for (const f of x.ref.features) {
       if (f.level > x.c.level || f.optional || skip.test(f.name)) continue;
-      if (!near(norm(f.name))) add("Class feature missing", `${x.el.name} ${f.level}: ${f.name}`);
+      if (!near(norm(f.name)) && !replaced(norm(f.name))) add("Class feature missing", `${x.el.name} ${f.level}: ${f.name}`);
     }
     const sub = r.active.find((a) => a.el.type === "Archetype" && a.root === `class:${x.c.classId}`)?.el;
     if (!sub) continue;
@@ -1170,7 +1252,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
             skip.test(f.name) ||
             norm(f.name) === norm(refSub.name) ||
             norm(f.name) === norm(refSub.shortName)
-          ) && !near(norm(f.name)),
+          ) &&
+          !near(norm(f.name)) &&
+          !replaced(norm(f.name)),
       ),
     );
     const fewest = missing.reduce((a, b) => (b.length < a.length ? b : a));
@@ -1214,6 +1298,28 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   // Repeatable: the content says so ("allow duplicate"), the text does ("you can take this feat more than once", the
   // 2024 Magic Initiate with another spell list), or the content gives repeat copies (Aurora's Magic Initiate_2).
   for (const [name, count] of seenFeats) if (count > 1 && !featRepeatable(r.reg, name)) add("Same feat twice", name);
+  // One feat held by two choices (a file can hold it; the picker closes a feat once taken): an element is had once, so
+  // the later choice gave nothing (Tough at levels 4 and 8: hit points for one). PHB 2014 p.165: "You can take each
+  // feat only once, unless the feat's description says otherwise"; one that may be taken again is a numbered copy
+  // with an id of its own in 5e.tools content, so the same id twice is a wasted choice either way.
+  {
+    const heldBy = new Map<string, (typeof r.slots)[number][]>();
+    for (const s of r.slots)
+      if (s.rule.type === "Feat")
+        for (const id of s.chosen) if (reg.get(id)?.type === "Feat") heldBy.set(id, [...(heldBy.get(id) ?? []), s]);
+    for (const [id, at] of heldBy) {
+      if (at.length < 2) continue;
+      // Aurora's own repeatable feats without copies are left to its content.
+      if (!/^ID_5ET_/.test(id) && featRepeatFrom(reg.get(id)!)) continue;
+      const last = at[at.length - 1];
+      add("Same feat twice", `${reg.get(id)!.name}: chosen in ${[...new Set(at.map(titleOf))].join(" and ")}; it counts once`, {
+        label: `Take ${reg.get(id)!.name} out`,
+        slot: last.key,
+        picks: [...last.chosen],
+        remove: [id],
+      });
+    }
+  }
 
   // Spellcasting: slots by the class tables or the multiclass table; cantrips and prepared spells by the class table;
   // spell levels within what the class can cast; DC and attack bonus by the formula.
@@ -1465,6 +1571,20 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     if (kind && !/shield/.test(kind) && !trained.includes(kind) && !trained.includes("all armor"))
       add("Wearing armor without training", `${body.el.name} (${kind})`);
   }
+  // A shield is armor training too (PHB 2014 p.144: without it, disadvantage on Strength and Dexterity rolls and no
+  // spellcasting; PHB 2024: no armor class from it at all). A Wizard behind a shield passed in silence.
+  if (shield && !/shield/i.test(sh.proficiencies.armor.join(" "))) add("Wearing armor without training", `${shield.el.name} (shield)`);
+
+  // Attunement: no more items than the character can be attuned to (three, both Dungeon Master's Guides; an Artificer
+  // four, five and six from levels 10, 14 and 18, which the sheet's own count holds).
+  if (sh.attunement.current > sh.attunement.max)
+    add(
+      "Attuned to more items than allowed",
+      `${sh.attunement.current} of ${sh.attunement.max}: ${ch.inventory
+        .filter((i) => i.attuned)
+        .map((i) => i.label || reg.get(i.id)?.name || i.custom?.name || i.id)
+        .join(", ")}; end the attunement to ${sh.attunement.current - sh.attunement.max}`,
+    );
 
   // Attunement: an item only some may attune to (a wizard, any spellcaster).
   for (const it of ch.inventory.filter((i) => i.attuned && i.id)) {

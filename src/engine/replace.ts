@@ -20,3 +20,10 @@ export function replaceable(s: Pick<SelectSlot, "rule">): boolean {
   if (r.type === "Spell") return !/spellbook/i.test(r.name);
   return CHANGEABLE.test(`${r.name} ${r.supports}`);
 }
+
+/**
+ * Choices of a feature's options, each of which a character has once: fighting styles, maneuvers, invocations,
+ * metamagic, infusions, weapon masteries. One picked in a choice is not offered in another, and the rules check
+ * reports one that is held twice.
+ */
+export const ONCE_EACH = /^(Optional Feature|Class Feature|Archetype Feature)$/;

@@ -59,6 +59,16 @@ export interface SelectRule {
   prepared?: boolean;
   /** For type "List": plain text choices (personality traits, ideals and similar). */
   items?: { id: string; text: string }[];
+  /**
+   * Kinds the picks must be one each of, by the options' tag, with the kind's name for the player: a Kensei's first
+   * two weapons are "one melee weapon and one ranged weapon" ({"5et kensei melee": "melee weapon", ...}).
+   */
+  oneOfEach?: Record<string, string>;
+  /**
+   * The name of the feature's choice of an ability score increase whose ability this choice's pick must share
+   * (Resilient: the saving throw of the ability raised).
+   */
+  sameAbilityAs?: string;
 }
 
 export interface StatRule {

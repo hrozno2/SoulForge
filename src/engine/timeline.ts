@@ -16,7 +16,7 @@ import { explainUnmet, meets } from "../aurora/requirements";
 import { totalLevel, type Character } from "../aurora/character";
 import type { ARegistry } from "../aurora/registry";
 import type { AElement } from "../aurora/types";
-import { replaceable } from "./replace";
+import { ONCE_EACH, replaceable } from "./replace";
 import { byEdition, choiceEdition } from "./editionPolicy";
 import { bookKey } from "../aurora/books";
 
@@ -148,6 +148,33 @@ function optionsFor(
   return hit;
 }
 
+/** The ability an option names, as three letters: "+1 Wisdom" (ID_5ET_ASIONE_1_wis), a saving throw's (ID_5ET_SAVE_WISDOM). */
+export const abilityKey = (id: string): string | undefined =>
+  (/^ID_5ET_ASIONE_\d_(\w+)$/.exec(id)?.[1] ?? /^ID_5ET_SAVE_(\w+)$/.exec(id)?.[1])?.slice(0, 3).toLowerCase();
+
+/** Tasha's "Customized Ability Score Increases" (5e.tools content): the species' increases go where the player says. */
+const CUSTOM_ORIGIN_ASI = "ID_5ET_OPTION_TCE_CUSTOMIZED_ABILITY_SCORE_INCREASES";
+
+/**
+ * The choices of single increases that are one improvement together, so each raises a different ability: the slots
+ * of one owner at one level (+2 to one score and +1 to another), and, with Tasha's customized origin, every increase
+ * of the species and its subrace together (TCE p.8: "If you gain more than one increase, you can't apply those
+ * increases to the same ability score"; a mountain dwarf's two +2 both went to Strength).
+ */
+export function increaseGroups<T extends Pick<SelectSlot, "rule" | "owner" | "root" | "ownerLevel">>(slots: T[], ids: Set<string>): T[][] {
+  const groups = new Map<string, T[]>();
+  const origin = ids.has(CUSTOM_ORIGIN_ASI);
+  for (const s of slots)
+    if (s.rule.type === "Ability Score Improvement" && /^5et asi one\b/i.test(s.rule.supports)) {
+      const k =
+        origin && s.root === "race" && /^(Race|Sub Race|Race Variant)$/.test(s.owner.type)
+          ? "species"
+          : `${s.owner.id}|${s.root}|${s.ownerLevel}`;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(s);
+    }
+  return [...groups.values()];
+}
+
 export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved {
   const findings: string[] = [];
   const total = totalLevel(ch);
@@ -177,6 +204,11 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
   const hadAsTwin = (e: { type: string; name: string; source: string; origin?: string }) =>
     featsHad.get(twinKey(e))?.has(e.origin !== "5etools") ?? false;
   const shared = sharedSlotLevel(final);
+  // Where each option of a feature is picked: one taken in another choice is not offered again (ONCE_EACH).
+  const pickedBy = new Map<string, Set<string>>();
+  for (const s of final.rawSlots)
+    if (ONCE_EACH.test(s.rule.type)) for (const id of s.chosen) (pickedBy.get(id) ?? pickedBy.set(id, new Set()).get(id)!).add(s.key);
+  const pickedIn = (id: string, notKey: string) => [...(pickedBy.get(id) ?? [])].some((k) => k !== notKey);
   const slots: SelectSlot[] = final.rawSlots.map((s) => {
     if (s.rule.type === "List") return { ...s, options: [], blocked: new Set<string>(), filter: "", listItems: s.rule.items ?? [] };
     const st = openedAt.get(s.key) ?? timeline[timeline.length - 1];
@@ -241,6 +273,29 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
           blocked.add(e.id);
           why.set(e.id, "you already have this");
         }
+    // An option of a feature already taken in another choice (a Fighting Style, a maneuver, an invocation, metamagic,
+    // an infusion) is not offered again: an element is had once, so the second pick would give nothing (PHB 2014 p.72,
+    // "You can't take a Fighting Style option more than once, even if you later get to choose again"). What may be
+    // taken again has numbered copies with their own ids, or says so.
+    if (ONCE_EACH.test(s.rule.type))
+      for (const e of options)
+        if (!s.chosen.includes(e.id) && e.setters["allow duplicate"]?.value !== "true" && pickedIn(e.id, s.key)) {
+          blocked.add(e.id);
+          why.set(e.id, "you already have this");
+        }
+    // One of each kind (a Kensei's first two weapons: one melee, one ranged): a kind already picked is closed.
+    if (s.rule.oneOfEach) {
+      const kinds = Object.keys(s.rule.oneOfEach);
+      const kindOf = (e: AElement | undefined) => kinds.find((k) => e?.supports.includes(k));
+      const taken = new Set(s.chosen.map((id) => kindOf(reg.get(id))).filter(Boolean));
+      for (const e of options) {
+        const k = kindOf(e);
+        if (k && taken.has(k) && !s.chosen.includes(e.id) && !blocked.has(e.id)) {
+          blocked.add(e.id);
+          why.set(e.id, `this choice already has its ${s.rule.oneOfEach[k]}`);
+        }
+      }
+    }
     // Repeat copies (Aurora's Skilled and Skilled_2, its several Replicate Magic Item infusions, one name each): one
     // copy is offered at a time, the first the character can take and does not have; chosen ones stay.
     const byKey = new Map<string, typeof options>();
@@ -255,7 +310,10 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
       // Artificer learns Replicate Magic Item more than once in one choice). A copy already picked stays as well.
       const room = s.chosen.length < s.rule.number;
       const pickedHere = sameProvider.some((e) => s.chosen.includes(e.id));
-      const keep = !pickedHere || room ? free[0] : undefined;
+      // With none free (a caster's feat for a character who casts nothing), the next one not had is shown, closed,
+      // with its reason, as an option without copies is.
+      const next = free[0] ?? sameProvider.find((e) => !s.chosen.includes(e.id) && !final.ids.has(e.id));
+      const keep = !pickedHere || room ? next : undefined;
       for (const e of sameProvider) if (!s.chosen.includes(e.id) && e !== keep) dropped.add(e.id);
     }
     if (dropped.size) options = options.filter((e) => !dropped.has(e.id));
@@ -268,14 +326,8 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
 
   // One improvement is one choice with several slots (+2 to one ability, +1 to another): an ability taken in one slot
   // is not offered in its sibling slots, so the increases land on different abilities (the check-box grid's rule).
-  const asiGroups = new Map<string, typeof slots>();
-  for (const s of slots)
-    if (s.rule.type === "Ability Score Improvement" && /^5et asi one\b/i.test(s.rule.supports)) {
-      const k = `${s.owner.id}|${s.root}|${s.ownerLevel}`;
-      (asiGroups.get(k) ?? asiGroups.set(k, []).get(k)!).push(s);
-    }
   const abilityOf = (id: string) => /^ID_5ET_ASIONE_\d_(\w+)$/.exec(id)?.[1];
-  for (const group of asiGroups.values()) {
+  for (const group of increaseGroups(slots, final.ids)) {
     if (group.length < 2) continue;
     for (const s of group) {
       const taken = new Set(
@@ -289,6 +341,29 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
       for (const o of s.options) if (taken.has(abilityOf(o.id)) && !s.chosen.includes(o.id)) s.blocked.add(o.id);
       s.whyBlocked = (id) =>
         taken.has(abilityOf(id)) && !s.chosen.includes(id) ? "already raised by the other increase of this choice" : prev?.(id);
+    }
+  }
+
+  // A choice that shares its ability with the feature's increase (Resilient's saving throw): with the increase picked,
+  // only that ability's option is open, and a pick of another is against the feat (the rules check reports it); with
+  // the saving throw picked first, the increase is offered for that ability only.
+  for (const s of slots) {
+    if (!s.rule.sameAbilityAs) continue;
+    const lead = slots.find((o) => o !== s && o.owner.id === s.owner.id && o.root === s.root && o.rule.name === s.rule.sameAbilityAs);
+    if (!lead) continue;
+    const raised = lead.chosen.map(abilityKey).find(Boolean);
+    const saved = s.chosen.map(abilityKey).find(Boolean);
+    if (raised) {
+      const prev = s.whyBlocked;
+      const off = (id: string) => abilityKey(id) !== raised;
+      for (const o of s.options) if (off(o.id)) s.blocked.add(o.id);
+      s.whyBlocked = (id) =>
+        off(id) ? `goes with the ability this feature raises (${reg.get(lead.chosen[0])?.name ?? raised})` : prev?.(id);
+    } else if (saved) {
+      const prev = lead.whyBlocked;
+      const off = (id: string) => abilityKey(id) !== saved && !lead.chosen.includes(id);
+      for (const o of lead.options) if (off(o.id)) lead.blocked.add(o.id);
+      lead.whyBlocked = (id) => (off(id) ? `the increase goes to the ability chosen for ${s.rule.name}` : prev?.(id));
     }
   }
 

@@ -297,11 +297,19 @@ export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, re
   // through what 5e.tools' rules do not, such as a feat taken without its prerequisite).
   // "Class not in the rules reference" is about the reference (not loaded, or a class it lacks), not the character.
   const about = (f: { rule: string }) => !/Class not in the rules reference/.test(f.rule);
-  const was = new Set(
-    checkCharacter(r0, buildSheet(r0), ref)
-      .filter(about)
-      .map((f) => f.rule),
-  );
+  const foundBefore = checkCharacter(r0, buildSheet(r0), ref).filter(about);
+  const was = new Set(foundBefore.map((f) => f.rule));
+  // The spells whose pick was against the rules on the original ("Spell (Bard): False Life", a 2014 spell in a 2024
+  // class's choice). Where 5e.tools has the class prepare from its list, that pick is a prepared spell now, and the
+  // rules check names it as one ("Prepared spell from the other edition's rules"): the same fault, not a new one.
+  const wrongPickBefore = foundBefore
+    .filter((f) => /does not offer|does not meet its requirements/.test(f.rule))
+    .map((f) => nameKey(f.detail.slice(f.detail.lastIndexOf(": ") + 2)));
+  const samePickBefore = (f: { rule: string; detail: string }) => {
+    if (!/^Prepared spell /.test(f.rule)) return false;
+    const spell = nameKey(f.detail.slice(f.detail.indexOf(": ") + 2));
+    return wrongPickBefore.some((n) => n && (spell === n || spell.startsWith(`${n} `)));
+  };
   const found = checkCharacter(r1, buildSheet(r1), ref).filter(about);
   let newRules = 0;
   // A subclass kept as built for the player's decision is against the newer rules until they decide: said as such,
@@ -311,7 +319,7 @@ export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, re
     const pendingHere = [...pending].some((p) => p && ` ${nameKey(f.detail)} `.includes(` ${p} `));
     if (/does not offer|does not meet its requirements|repeats something/.test(f.rule) && pendingHere)
       return `${f.rule}: ${f.detail} (kept as built: the player's decision on Build)`;
-    const isNew = !was.has(f.rule);
+    const isNew = !was.has(f.rule) && !samePickBefore(f);
     // Findings that are not the move's doing, said as such (and not counted as brought by it): content 5e.tools does
     // not have; a choice left open because the original's pick there has no 5e.tools version; the player's own pick
     // against a rule 5e.tools states and Aurora's data did not (the move keeps picks as built; the auto-fill never

@@ -10,7 +10,7 @@ import { conceptOf } from "../engine/concepts";
 import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engine/editionPolicy";
 import { bookKey } from "./books";
 import type { Resolved } from "./engine";
-import { preparePool, weaponAbilityFits, weaponAbilityOptions, type SheetData } from "./sheet";
+import { preparePool, strayPrepared, weaponAbilityFits, weaponAbilityOptions, type SheetData } from "./sheet";
 import type { AElement } from "./types";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
@@ -1267,6 +1267,53 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       const lv = levelOf(p.id);
       if (lv > maxLv && !arcanum.includes(lv))
         add("Spell above the level the class can cast", `${x.el.name} ${x.c.level}: ${reg.get(p.id)?.name} (level ${lv}, max ${maxLv})`);
+    }
+  }
+  // "The spells' spellcasting ability is the ability increased by this feat" (Fey Touched, Shadow Touched, Telepathic,
+  // the 2024 Ritual Caster): the line's ability is one the feat itself raised, read here from the feat's own rules and
+  // the picks made under it, apart from the engine's reading.
+  for (const e of r.spellcasting.values()) {
+    if (!e.inherits || !e.giver) continue;
+    const giver = e.giver;
+    const own = new Set<string>();
+    const count = (id: string) => {
+      for (const rule of reg.get(id)?.rules ?? [])
+        if (rule.kind === "stat" && ABILITY_IDS.includes(lc(rule.name) as AbilityId) && Number(rule.value) > 0) own.add(lc(rule.name));
+    };
+    count(giver);
+    for (const s of r.slots)
+      if (s.owner.id === giver || (r.via.get(s.owner.id) ?? []).some((chain) => chain.includes(giver))) s.chosen.forEach(count);
+    if (own.size && !own.has(e.ability))
+      add(
+        "Spellcasting ability not the one its feat raised",
+        `${e.name}: casts with ${e.ability}, ${reg.get(giver)?.name ?? "the feat"} raised ${[...own].join(", ")}`,
+      );
+  }
+  // The prepared spells themselves, for every class that prepares, with or without a reference table (the 2014
+  // Cleric, Druid, Paladin and Wizard have none): how many, and each one on what the class may prepare from (its list in
+  // its own edition, the spellbook, up to the level it casts). Nothing judged them: twelve spells on a Cleric 1, Magic
+  // Missile on a Cleric and a spell outside the spellbook all passed (audit 2026-12, finding 39). They stay on the
+  // character; Magic lists them to be taken off.
+  for (const line of sh.casting) {
+    if (!line.prepare) continue;
+    const always = new Set(line.granted.map((g) => g.id));
+    const lvOf = (id: string) => Number(reg.get(id)?.setters.level?.value ?? 0);
+    const ticked = [...new Set(ch.prepared[line.name] ?? [])].filter((id) => reg.get(id) && lvOf(id) > 0 && !always.has(id));
+    if (ticked.length > line.prepareMax)
+      add("More spells prepared than the class allows", `${line.name}: ${ticked.length} prepared, ${line.prepareMax} allowed`);
+    const entry = r.spellcasting.get(lc(line.name));
+    const owner = entry ? reg.get(entry.owner) : undefined;
+    const book = r.slots.some((s) => s.rule.type === "Spell" && /spellbook/i.test(s.rule.name) && lc(s.rule.name).includes(lc(line.name)));
+    const onList = new Set(entry ? reg.find("Spell", `(${entry.lists.join("||")})`).map((e) => e.id) : []);
+    for (const el of strayPrepared(r, line)) {
+      const lv = lvOf(el.id);
+      if (lv > line.maxSpellLevel) {
+        if (!out.some((f) => f.rule === "Spell above the level the class can cast" && f.detail.includes(`: ${el.name} (level ${lv},`)))
+          add("Spell above the level the class can cast", `${line.name}: ${el.name} (level ${lv}, max ${line.maxSpellLevel})`);
+      } else if (book) add("Prepared spell not in the spellbook", `${line.name}: ${el.name}`);
+      else if (onList.has(el.id) && owner && editionOfElement(el) !== editionOfElement(owner))
+        add("Prepared spell from the other edition's rules", `${line.name}: ${el.name} (${el.source})`);
+      else add("Prepared spell not on the class's list", `${line.name}: ${el.name}`);
     }
   }
   for (const line of sh.casting) {

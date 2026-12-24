@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Fold } from "./Fold";
 import type { AElement } from "../aurora/types";
 import type { Resolved } from "../aurora/engine";
-import { buildSheet, grantSource, preparePool, type CastingLine } from "../aurora/sheet";
+import { buildSheet, grantSource, preparePool, strayPrepared, type CastingLine } from "../aurora/sheet";
 import type { SpellSlotRow } from "../aurora/sheet";
 import { restoreSlots, withSlotUsed } from "../aurora/rest";
 import type { Character } from "../aurora/character";
@@ -85,7 +85,10 @@ function Prepared({
   set: SetCharacter;
   onDetail: (e: AElement) => void;
 }) {
-  const pool = useMemo<AElement[]>(() => preparePool(r, line), [r, line]);
+  // What the class may prepare from, and after it the spells ticked that it may not (off its list, outside the
+  // spellbook, of the other edition's rules, above its level): still shown and counted, so they can be taken off.
+  const stray = useMemo<AElement[]>(() => strayPrepared(r, line), [r, line]);
+  const pool = useMemo<AElement[]>(() => [...preparePool(r, line), ...stray], [r, line, stray]);
   const chosen = ch.prepared[line.name] ?? [];
   const valid = chosen.filter((id) => pool.some((p) => p.id === id));
   const toggle = (id: string) =>
@@ -96,7 +99,8 @@ function Prepared({
     });
   // Folds to one line once every spell this class prepares is picked, so the next class's list underneath is seen
   // (Chris 2026-10-29: a multiclass Cleric's list sat unseen below the Artificer's); a click opens it to change.
-  const target = Math.min(line.prepareMax, pool.length);
+  const legal = pool.length - stray.length;
+  const target = Math.min(line.prepareMax, legal);
   const done = valid.length >= target && target > 0;
   const [open, setOpen] = useState(!done);
   const wasDone = useRef(done);
@@ -123,9 +127,16 @@ function Prepared({
         </button>
       </h3>
       <Fold open={open}>
-        {pool.length < line.prepareMax && (
+        {stray.length > 0 && (
+          <p className="warn small-text">
+            Not {/spellbook/i.test(line.name) || line.name === "Wizard" ? "in the spellbook or " : ""}on what this class can prepare:{" "}
+            {stray.map((e) => e.name).join(", ")}. Untick {stray.length === 1 ? "it" : "them"} to take {stray.length === 1 ? "it" : "them"}{" "}
+            off.
+          </p>
+        )}
+        {legal < line.prepareMax && (
           <p className="muted small-text">
-            You may prepare {line.prepareMax}, but only {pool.length} {pool.length === 1 ? "spell is" : "spells are"} there to prepare from
+            You may prepare {line.prepareMax}, but only {legal} {legal === 1 ? "spell is" : "spells are"} there to prepare from
             {/spellbook/i.test(line.name) || line.name === "Wizard" ? ": add spells to your spellbook" : ""}.
           </p>
         )}

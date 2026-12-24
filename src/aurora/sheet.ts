@@ -15,6 +15,7 @@ import {
 } from "./engine";
 import { ABILITY_IDS, SKILL_ABILITY, itemLabel, type AbilityId } from "./character";
 import { isModern as modern } from "./edition";
+import { byEdition, editionOfElement } from "../engine/editionPolicy";
 
 const lc = (s: string) => s.toLowerCase();
 const signed = (n: number) => (n >= 0 ? `+${n}` : String(n));
@@ -212,16 +213,21 @@ function sheetText(a: ActiveElement, r: Resolved): { text: string; usage?: strin
 }
 
 /**
- * The one casting ability a feature's text names for its spells. Both ways the books write it: "your spellcasting
- * ability for it is Charisma" and "Charisma is your spellcasting ability for it" (the 2024 Player's Handbook).
+ * The one casting ability a feature's text names for its spells. The ways the books write it: "your spellcasting
+ * ability for it is Charisma", "your spellcasting ability for the spell is Intelligence" (Tasha's Telekinetic Master),
+ * "Charisma is your spellcasting ability for it" (the 2024 Player's Handbook), "using Wisdom as your spellcasting
+ * ability for them" (Volo's Firbolg), and a save DC spelled out for the spell: "The saving throw DC for the spell
+ * equals 8 + your Wisdom modifier + your proficiency bonus" (the Open Hand's Tranquility).
  * One ability named, not a choice among them: "Intelligence, Wisdom, or Charisma is your spellcasting ability
  * (choose when you select this feat)" names none, and the choice made is the ability element under the giver. With
  * no choice recorded the text is no answer (it read as the first or the last of the three).
  */
 export function castingAbilityInText(t: string): string | undefined {
   const m =
-    /spellcasting ability for (?:th(?:is|ese)[^.]*?|it)\s+is\s+(intelligence|wisdom|charisma)(?!\s*,|\s+or\b)/i.exec(t) ??
-    /(?<!,\s|\bor\s)(intelligence|wisdom|charisma) is your spellcasting ability/i.exec(t);
+    /spellcasting ability for (?:th(?:is|ese)[^.]*?|it|the spells?|them)\s+is\s+(intelligence|wisdom|charisma)(?!\s*,|\s+or\b)/i.exec(t) ??
+    /(?<!,\s|\bor\s)(intelligence|wisdom|charisma) is your spellcasting ability/i.exec(t) ??
+    /\busing (intelligence|wisdom|charisma) as your spellcasting ability/i.exec(t) ??
+    /saving throw DC for (?:the|this|these|those) spells? (?:equals|is) 8 \+ your (intelligence|wisdom|charisma) modifier/i.exec(t);
   return m ? m[1].toLowerCase() : undefined;
 }
 
@@ -300,7 +306,7 @@ function castingOf(r: Resolved, p: SpellPick): string | undefined {
   const tokens = hintTokens(p.hint);
   for (const e of r.spellcasting.values()) if (e.lists.some((l) => tokens.includes(lc(l)))) return lc(e.name);
   // A spell a feature grants without naming the spellcasting: a class whose list has it (a domain spell), or none.
-  if (p.granted && !p.casting) {
+  if (p.granted && !(p.casting && r.spellcasting.has(lc(p.casting)))) {
     const supports = (r.reg.get(p.id)?.supports ?? []).map(lc);
     for (const e of r.spellcasting.values()) if (e.lists.some((l) => supports.includes(lc(l)))) return lc(e.name);
   }
@@ -318,7 +324,12 @@ function buildCasting(r: Resolved): CastingLine[] {
   );
   const nonPact = entries.filter((e) => !(r.stats.get(`${lc(e.name)}:spellcasting:slots:count`) > 0));
   const mcLevel = multiclassCasterLevel(r, r.reg);
-  const useShared = nonPact.length > 1 && mcLevel > 0;
+  // The multiclass table's slots are the classes' (PHB, Multiclassing: "Spell Slots"). A feat's or a species' line is
+  // not on it: it kept the shared row, so the 2014 Magic Initiate's and Drow Magic's once-a-day spells were offered
+  // every slot of a Wizard/Cleric (audit 2026-12, finding 43; lineSlots.ts gives a line the character's slots where
+  // its giver says so).
+  const ofClasses = (e: (typeof entries)[number]) => e.fromClass !== false;
+  const useShared = nonPact.filter(ofClasses).length > 1 && mcLevel > 0;
   const sharedRow = useShared ? (FULL_CASTER_SLOTS[Math.min(20, mcLevel)] ?? []) : [];
 
   // Spells from a feat or a species trait whose source says which ability casts them ("Magic Initiate (Wizard)"
@@ -337,61 +348,98 @@ function buildCasting(r: Resolved): CastingLine[] {
     return undefined;
   };
   // Whose a granted spell is: the class's own things lead up to the class; a species trait, a feat or a background on
-  // the way means the spell is theirs.
+  // the way means the spell is theirs. `owned` without an entry: a class that does not cast (a Monk's, a Fighter's
+  // or a Barbarian's subclass spell).
   const OF_A_CLASS = /^(Class|Archetype|Class Feature|Archetype Feature|Class Feature Option|Optional Feature)$/;
-  const classOf = (fromId: string | undefined) => {
+  const ofClass = (fromId: string | undefined): { owned: boolean; classId?: string; entry?: (typeof entries)[number] } => {
     let id = fromId;
     for (let step = 0; id && step < 8; step++) {
       const el = r.reg.get(id);
-      if (!el || !OF_A_CLASS.test(el.type)) return undefined;
-      const entry = entries.find((e) => e.owner === id);
-      if (entry) return entry;
+      if (!el || !OF_A_CLASS.test(el.type)) return { owned: false };
+      // The class's own spellcasting: a feat taken at one of its levels is filed under the class too.
+      const entry = entries.find((e) => e.owner === id && e.fromClass !== false);
+      if (entry) return { owned: true, classId: id, entry };
+      if (el.type === "Class") return { owned: true, classId: id };
       id = r.active.find((x) => x.el.id === id)?.from;
     }
-    return undefined;
+    return { owned: false };
   };
+  // A spell given under a spellcasting the character has ("Cleric" for a domain spell) is that one's. Named after
+  // something that does not cast (a Psi Warrior's Telekinesis is filed under "Fighter"), it is its giver's.
+  const named = (p: SpellPick) => !!p.casting && r.spellcasting.has(lc(p.casting));
   /**
-   * The casting entry a pick belongs to (castingOf), except that a spell from outside the class is not taken onto a
-   * class's line by being on its list when its giver names another ability: a Tiefling's Chill Touch cast with
-   * Intelligence is not a Warlock's Charisma cantrip (it showed there with the Warlock's DC until 2026-11-24).
+   * The casting entry a pick belongs to.
+   * A spell a class's own feature gives without naming a spellcasting (the Artificer's Tinker's Magic: "You know the
+   * Mending cantrip"; a Warlock's invocation: "cast bestow curse once using a warlock spell slot") is that class's
+   * spell: it goes on the class's line, unless the feature casts it with another ability. The giver's class is asked
+   * first: asked after the lists, a Wizard/Warlock's invocation spells sat on the Wizard's line with Intelligence,
+   * because the Wizard's list has them and the Wizard came first (audit 2026-12, finding 40). A class that does not
+   * cast has no line to give: the spell gets its giver's own.
+   * Other picks go by castingOf, except that a spell from outside the class is not taken onto a class's line by being
+   * on its list when its giver names another ability: a Tiefling's Chill Touch cast with Intelligence is not a
+   * Warlock's Charisma cantrip (it showed there with the Warlock's DC until 2026-11-24).
    */
   const lineOf = (p: SpellPick): string | undefined => {
+    if (!named(p) && p.from) {
+      const c = ofClass(p.from);
+      // A spell chosen under the class's own feature too (Pact of the Tome's cantrips "count as warlock spells").
+      if (c.owned && (p.granted || c.entry)) {
+        if (!c.entry) return undefined;
+        const own = abilityOf(p.from);
+        return !own || own === lc(c.entry.ability ?? "") ? lc(c.entry.name) : undefined;
+      }
+    }
     const line = castingOf(r, p);
-    if (!line || !p.granted || p.casting || !p.from || classOf(p.from)) return line;
+    if (!line || !p.granted || named(p) || !p.from) return line;
     const own = abilityOf(p.from);
     const entry = entries.find((e) => lc(e.name) === line);
     return own && entry && own !== lc(entry.ability ?? "") ? undefined : line;
   };
-  // A spell a class's own feature gives (the Artificer's Tinker's Magic: "You know the Mending cantrip") is that
-  // class's spell: it goes on the class's line, unless the feature casts it with another ability.
-  // By the pick itself, not the spell: the same spell can come from a class feature and from a species trait.
-  const classLine = new Map<SpellPick, string>();
-  const ownerLine = (p: SpellPick): string | undefined => {
-    if (!p.from || !p.granted || p.casting) return undefined;
-    // Up from the giver to the class it belongs to (a feature, a subclass, a subclass's feature).
-    const entry = classOf(p.from);
-    if (!entry) return undefined;
-    const own = abilityOf(p.from);
-    return !own || own === lc(entry.ability ?? "") ? lc(entry.name) : undefined;
-  };
-  for (const p of r.spellPicks) {
-    const line = lineOf(p) ? undefined : ownerLine(p);
-    if (line) classLine.set(p, line);
-  }
   // Granted spells that no class line takes (Light Bearer's Light on a Paladin) always get a line of their own.
-  const orphans = r.spellPicks.filter(
-    (p) => !lineOf(p) && !classLine.has(p) && (!entries.length || (p.from && abilityOf(p.from)) || (p.granted && !p.casting)),
-  );
+  const up = (id: string | undefined) => (id ? r.active.find((x) => x.el.id === id)?.from : undefined);
+  const under = (id: string | undefined, ancestor: string) => {
+    for (let step = 0, cur = up(id); cur && step < 8; step++, cur = up(cur)) if (cur === ancestor) return true;
+    return false;
+  };
+  const lineless = r.spellPicks.filter((p) => !lineOf(p) && (!entries.length || (p.from && abilityOf(p.from)) || (p.granted && !named(p))));
+  // A subclass and its own feature both give the spell (5e.tools lists the Psi Warrior's Telekinesis on the subclass,
+  // and Telekinetic Master's text gives it): once, under the feature that says how it is cast.
+  const orphans = lineless.filter((p) => !lineless.some((q) => q !== p && q.id === p.id && p.from && under(q.from, p.from)));
+  const orphanPicks = new Set(lineless);
   const orphanIds = new Set(orphans.map((p) => p.id));
   const bySource = new Map<string, SpellPick[]>();
   for (const p of orphans) {
     const k = p.from ?? "";
     (bySource.get(k) ?? bySource.set(k, []).get(k)!).push(p);
   }
+  /**
+   * The ability of a class that does not cast, for a spell its feature gives without naming one: the one its own save
+   * DC uses ("Ki save DC = 8 + your proficiency bonus + your Wisdom modifier": the Sun Soul's Burning Hands is a ki
+   * feature; the Psi Warrior's powers use Intelligence). A reading, where the book is silent; the highest of
+   * Intelligence, Wisdom and Charisma was used, so a Monk with more Charisma cast with it (finding 32).
+   */
+  const classDcAbility = (fromId: string): string | undefined => {
+    const { owned, classId } = ofClass(fromId);
+    if (!owned || !classId) return undefined;
+    const found = new Set<string>();
+    for (const a of r.active) {
+      if (!OF_A_CLASS.test(a.el.type)) continue;
+      if (a.el.id !== classId && !(r.via.get(a.el.id) ?? []).some((chain) => chain.includes(classId))) continue;
+      const text = stripHtml(`${a.el.description ?? ""} ${a.el.sheet?.descriptions.map((d) => d.text).join(" ") ?? ""}`);
+      for (const m of text.matchAll(
+        /8 \+ your (?:proficiency bonus \+ your (intelligence|wisdom|charisma) modifier|(intelligence|wisdom|charisma) modifier \+ your proficiency bonus)/gi,
+      ))
+        found.add((m[1] ?? m[2]).toLowerCase());
+    }
+    return found.size === 1 ? [...found][0] : undefined;
+  };
   const prof = r.stats.get("proficiency");
   const extraLines: CastingLine[] = [...bySource.entries()].map(([fromId, picks]) => {
     const src = r.reg.get(fromId);
-    const ability = abilityOf(fromId) ?? ["intelligence", "wisdom", "charisma"].sort((a, b) => r.stats.get(b) - r.stats.get(a))[0];
+    const ability =
+      abilityOf(fromId) ??
+      classDcAbility(fromId) ??
+      ["intelligence", "wisdom", "charisma"].sort((a, b) => r.stats.get(b) - r.stats.get(a))[0];
     const mod = r.stats.get(`${ability}:modifier`);
     const lvl = (id: string) => parseInt(r.reg.get(id)?.setters.level?.value ?? "0", 10) || 0;
     const uniq = picks.filter((p, i) => picks.findIndex((q) => q.id === p.id) === i).map((p) => ({ ...p, prepared: true }));
@@ -418,14 +466,14 @@ function buildCasting(r: Resolved): CastingLine[] {
   });
 
   const ordinaryAt = (n: number) =>
-    nonPact.some((e) => (useShared ? (sharedRow[n - 1] ?? 0) : r.stats.get(`${lc(e.name)}:spellcasting:slots:${n}`)) > 0);
+    nonPact.some((e) => (useShared && ofClasses(e) ? (sharedRow[n - 1] ?? 0) : r.stats.get(`${lc(e.name)}:spellcasting:slots:${n}`)) > 0);
   return [
     ...entries.map((e) => {
       const key = lc(e.name);
       const slots: SpellSlotRow[] = [];
       const isPact = r.stats.get(`${key}:spellcasting:slots:count`) > 0;
       for (let n = 1; n <= 9; n++) {
-        const total = useShared && !isPact ? (sharedRow[n - 1] ?? 0) : r.stats.get(`${key}:spellcasting:slots:${n}`);
+        const total = useShared && !isPact && ofClasses(e) ? (sharedRow[n - 1] ?? 0) : r.stats.get(`${key}:spellcasting:slots:${n}`);
         if (total <= 0) continue;
         // Pact Magic's slots are counted apart (rest.ts). A save from before that has them under their spell level:
         // read from there only when no other caster's slots of that level share the count.
@@ -439,8 +487,9 @@ function buildCasting(r: Resolved): CastingLine[] {
         else slots.push({ level: n, total, used: ch.play.slotsUsed[String(n)] ?? 0 });
       }
       // Spells with no named entry (racial or feat spells) go to the first entry that can cast from their list.
+      // By the pick itself, not the spell: the same spell can come from a class feature and from a species trait.
       const picks = r.spellPicks.filter(
-        (p) => (!orphanIds.has(p.id) || classLine.has(p)) && (lineOf(p) ?? classLine.get(p) ?? lc(entries[0].name)) === key,
+        (p) => !orphanPicks.has(p) && (lineOf(p) ?? (orphanIds.has(p.id) ? undefined : lc(entries[0].name))) === key,
       );
       const prepared = new Set(ch.prepared[e.name] ?? []);
       const spells: SpellPick[] = [];
@@ -464,7 +513,7 @@ function buildCasting(r: Resolved): CastingLine[] {
         const lvl = parseInt(r.reg.get(id)?.setters.level?.value ?? "0", 10) || 0;
         if (!r.reg.get(id) || lvl === 0) continue;
         seen.add(id);
-        spells.push({ id, casting: e.name, granted: false, prepared: true });
+        spells.push({ id, casting: e.name, granted: false, prepared: true, onlyPrepared: true });
       }
       const maxLevel = slots.length ? slots[slots.length - 1].level : 0;
       // What the class itself may learn and prepare: its own table, as if single-classed (PHB, Multiclassing), not the
@@ -1075,10 +1124,23 @@ export function everySpellOf(r: Resolved, line: CastingLine): SpellPick[] {
   ];
 }
 
+/**
+ * What a line may prepare from, by the rules: the spellbook for a wizard, else the class's list up to the level it can
+ * cast, in the class's own edition. The edition rule is the choices' (editionPolicy): a 2014 class prepares no spell
+ * that exists only in the 2024 rules (the 2014 Druid's list has no Revivify: only the 2024 copy names the Druid; a
+ * 2014 Paladin has no Divine Smite spell), a 2024 class takes its own version of each spell and may take a 2014 spell
+ * that has none. A spell a choice gave the line (Magical Secrets, a domain's pick) or one added by hand is one more on
+ * it. A spell that is only ticked as prepared is not: it made itself legal that way, so an off-list or stale tick was
+ * never seen (audit 2026-12, findings 25, 39 and 42). Such ticks stay on the character and the sheet, the rules check
+ * names them, and Magic shows them so they can be taken off (strayPrepared).
+ */
 export function preparePool(r: Resolved, line: CastingLine): AElement[] {
   const entry = r.spellcasting.get(line.name.toLowerCase());
   if (!entry) return [];
-  const known = line.spells.map((p) => r.reg.get(p.id)).filter((e): e is AElement => !!e);
+  const known = line.spells
+    .filter((p) => !p.onlyPrepared)
+    .map((p) => r.reg.get(p.id))
+    .filter((e): e is AElement => !!e);
   // A wizard prepares from the spellbook. Other prepared casters prepare from the whole class list; a spell a feature
   // lets them pick for the class (a domain or circle choice) is one more on it, not the whole list.
   const book = r.slots.some(
@@ -1086,9 +1148,14 @@ export function preparePool(r: Resolved, line: CastingLine): AElement[] {
   );
   if (book && known.length) return known;
   const levels = Array.from({ length: Math.max(1, line.maxSpellLevel) }, (_, i) => i + 1).join("||");
-  const all = r.reg.find("Spell", `(${entry.lists.join("||")}),(${levels})`);
+  const owner = r.reg.get(entry.owner);
+  const all = byEdition(
+    r.reg.find("Spell", `(${entry.lists.join("||")}),(${levels})`),
+    owner ? editionOfElement(owner) : "none",
+    [],
+  ).options;
   // One version of each spell, from the class's own edition where both exist (the 2024 Fireball for a 2024 class).
-  const want = modern(r.reg.get(entry.owner));
+  const want = modern(owner);
   const byName = new Map<string, AElement>();
   for (const x of all) {
     const k = x.name.toLowerCase();
@@ -1097,6 +1164,16 @@ export function preparePool(r: Resolved, line: CastingLine): AElement[] {
   }
   for (const k of known) if (!byName.has(k.name.toLowerCase())) byName.set(k.name.toLowerCase(), k);
   return [...byName.values()];
+}
+
+/** The spells ticked as prepared on a line that it may not prepare (preparePool): kept, shown, and named by the rules check. */
+export function strayPrepared(r: Resolved, line: CastingLine): AElement[] {
+  if (!line.prepare) return [];
+  const pool = new Set(preparePool(r, line).map((e) => e.id));
+  return line.spells
+    .filter((p) => p.onlyPrepared && !pool.has(p.id))
+    .map((p) => r.reg.get(p.id))
+    .filter((e): e is AElement => !!e);
 }
 
 /** The content grants damage defenses as markers (ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_FIRE and the like). */

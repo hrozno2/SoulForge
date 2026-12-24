@@ -453,6 +453,8 @@ class Importer {
   prepared = new Set<string>();
   /** The file says which spells are prepared (Foundry and Roll20 do); otherwise every listed spell counts. */
   preparedKnown = false;
+  /** Spells the file marks as always prepared (Foundry's 2): had from a feature, not the class's list to prepare from. */
+  always = new Set<string>();
   /** Species traits the file lists, to tell versions of a species apart. */
   speciesTraits = new Set<string>();
   private index?: ItemIndex;
@@ -1433,7 +1435,14 @@ class Importer {
         (filePrepared || !isPrepareChoice(s)) &&
         !(s.rule.prepared && markedPrepared && onClassListByName),
     );
-    if (!fits2.length && ((onClassList && !filePrepared) || (onClassListByName && leveled && !this.deferring && markedPrepared))) {
+    // A spell the file marks always prepared is the character's own (a Lore Bard's Magical Discoveries, a feat's
+    // spell), also when the class's list has it (a Bard's from level 10 has the Wizard's): it is kept, not left to the
+    // list.
+    const alwaysHad = this.always.has(normalize(el.name));
+    if (
+      !fits2.length &&
+      ((onClassList && !filePrepared && !alwaysHad) || (onClassListByName && leveled && !this.deferring && markedPrepared))
+    ) {
       if (markedPrepared) this.leftToPrepare.set(normalize(el.name), el.id);
       this.matched.push(`${el.name} (on the class spell list)`);
       return ch;
@@ -1846,6 +1855,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         // Foundry 5 writes 1 for prepared and 2 for always prepared.
         if (prep !== undefined) b.preparedKnown = true;
         if ((prep === true || Number(prep) === 1) && /^(prepared|spell)$/.test(mode)) b.prepared.add(normalize(name));
+        if (Number(prep) === 2 || mode === "always") b.always.add(normalize(name));
         break;
       }
       case "weapon":

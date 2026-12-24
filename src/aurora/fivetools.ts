@@ -24,7 +24,7 @@ import {
   dropPerCreatureCounts,
   dropPoolDefaults,
 } from "./textMechanics";
-import { isModern } from "./edition";
+import { isModern, RULES_2024 } from "./edition";
 import type { AElement, ARule, SetterValue } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -1440,6 +1440,8 @@ interface Ctx {
   follow?: { to: string; rule: ARule }[];
   /** "You gain proficiency in X. If you already have it, …": X per element, settled once the side data is in. */
   fallbacks?: { to: string; rule: ARule }[];
+  /** A subclass copied onto a class of another book: the copy's id and the class it is for (resolveSpellRefs). */
+  copiedFor?: { subclass: string; classId: string; classSource: string }[];
 }
 
 /**
@@ -2103,7 +2105,18 @@ function convertFeat(f: J, ctx: Ctx, out: AElement[]): AElement {
   return base(ftId("FEAT", f.name, f.source), f.name, "Feat", srcName(ctx, f.source), {
     // A feat the rules let a character take more than once (Elemental Adept, Ability Score Improvement).
     ...(f.repeatable ? { setters: { "allow duplicate": set("true") } } : {}),
-    spellcasting: spells.rules.length ? castingFor(f.name, spells.ability) : undefined,
+    // "The spells' spellcasting ability is the ability increased by this feat" where the data names no ability (the
+    // 2024 Ritual Caster, Vampire Touched, Light Bringer): "inherit", as the data says for Fey Touched. Unread, they
+    // cast with Intelligence whichever ability the feat raised (audit 2026-12, finding 55).
+    spellcasting: spells.rules.length
+      ? castingFor(
+          f.name,
+          spells.ability ??
+            (/spellcasting ability[^.]*\bis the ability increased by this feat/i.test(stripTags(JSON.stringify(f.entries ?? [])))
+              ? "inherit"
+              : undefined),
+        )
+      : undefined,
     supports: ["5et feat", ...(f.category ? [`category ${f.category}`] : [])],
     rules,
     requirements: reqs,
@@ -3767,6 +3780,50 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
     (a) => !(secrets.size && /magical secrets/i.test(String(a.name ?? ""))),
   );
   if (ownSpells.length) rules.push(...additionalSpellRules(ownSpells, c.name, c.source, out).rules);
+  // The class's own expanded list (the 2024 Bard's Magical Secrets: {"10": [{"all": "level=1;2;3;4;5|class=Cleric;
+  // Druid;Wizard"}], "s6": ...}): from that class level the named classes' lists join the class's own, for the spells
+  // it prepares; the level it can cast bounds them as it does its own list ("s6": once it has such slots). Only a
+  // subclass's expanded list was read, so a 5e.tools or free-rules Bard 10 could prepare no Cleric, Druid or Wizard
+  // spell (audit 2026-12, findings 37 and 59). No description, so the widening does not reach cantrip choices
+  // (RULES-DECISIONS: Magical Secrets says "your new prepared spells").
+  const widened = new Map<number, Set<string>>();
+  for (const a of ownSpells) {
+    const keys = Object.keys((a.expanded as J) ?? {});
+    // "s6": once the class has slots of that level. The level it can cast bounds every list already, so such a key
+    // only says which lists: they come with the block's first class level (the Bard's 10), or from the start.
+    const first = Math.min(...keys.filter((k) => /^\d+$/.test(k)).map(Number), Infinity);
+    for (const k of keys) {
+      const at = /^\d+$/.test(k) ? Number(k) : Number.isFinite(first) ? first : 1;
+      const v = (a.expanded as J)[k];
+      for (const x of (Array.isArray(v) ? v : []) as unknown[]) {
+        const all = x && typeof x === "object" ? String((x as J).all ?? "") : "";
+        for (const name of (/class=([^|]+)/i.exec(all)?.[1] ?? "").split(";").map((n) => titleCase(n.trim())))
+          if (name) (widened.get(at) ?? widened.set(at, new Set()).get(at)!).add(name);
+      }
+    }
+  }
+  // A list a lower level already gave is not given again.
+  const had = new Set<string>();
+  for (const at of [...widened.keys()].sort((x, y) => x - y)) {
+    const lists = [...widened.get(at)!].filter((n) => !had.has(n));
+    if (!lists.length) continue;
+    for (const n of lists) had.add(n);
+    const wid = ftId("CLASS", `${c.name} expanded spell list`, c.source, String(at));
+    out.push(
+      base(wid, `${c.name}: expanded spell list`, "Grants", srcName(ctx, c.source), {
+        compendiumHidden: true,
+        spellcasting: {
+          name: spellcasting?.name ?? c.name,
+          ability: spellcasting?.ability ?? cap(abilFull(String(c.spellcastingAbility ?? "cha"))),
+          prepare: false,
+          list: [],
+          extend: true,
+          extendLists: lists,
+        },
+      }),
+    );
+    rules.push({ kind: "grant", type: "Grants", id: wid, ...(at > 1 ? { level: at } : {}) } as ARule);
+  }
   for (const r of casting.rules) {
     const n = r.kind === "select" && r.name === `Spell known (${c.name})` ? secrets.get(Number(r.level)) : undefined;
     if (!n || r.kind !== "select") {
@@ -3830,6 +3887,7 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
     // 5e.tools lists the 2014 subclasses under the 2014 and the 2024 class alike; one id for both let the second
     // replace the first, and the 2014 class lost its subclasses. The class's book joins the id when it differs.
     const sid = ftId("SUBCLASS", `${c.name} ${s.shortName ?? s.name}`, s.source, c.source !== s.source ? `for ${c.source}` : "");
+    if (c.source !== s.source) (ctx.copiedFor ??= []).push({ subclass: sid, classId: el.id, classSource: String(c.source) });
     const srules: ARule[] = [];
     // The subclass's features, as its own list names them ("Undead Thralls|Wizard||Necromancy||6"): a 2014 subclass
     // copied onto a 2024 class keeps its PHB features, which the class's source alone would not find (as Plutonium
@@ -3990,7 +4048,33 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
           : r,
       );
     const before = out.length;
-    srules.push(...recast(additionalSpellRules(s.additionalSpells, s.name, s.source, out).rules));
+    // A 2014 subclass copied onto a class of another book: its unsourced spells follow the class's rules (the 2024
+    // Cleric's Twilight Domain prepares the 2024 Sleep, the 2014 Cleric's the 2014 one; resolveSpellRefs).
+    const underClass = (rs: ARule[]) =>
+      c.source === s.source
+        ? rs
+        : rs.map((r) =>
+            r.kind === "grant" && String(r.id).startsWith("SPELLREF:")
+              ? ({ ...r, id: `${r.id}|${String(c.source).toLowerCase()}` } as ARule)
+              : r,
+          );
+    // "A spell you choose must be a cantrip or a spell for which you have spell slots ... whenever you gain a Bard
+    // level, you can replace one of the spells with another spell that meets these requirements" (PHB 2024, College of
+    // Lore, Magical Discoveries): the data fixes the levels as they are when the feature arrives ("level=0;1;2;3" at
+    // Bard 6), and a Lore Bard 10 could not hold a level 5 discovery. Such a choice follows the class's slots.
+    const featureText = stripTags(JSON.stringify(features.map((f) => f.entries ?? "")));
+    const bySlots =
+      /must be a cantrip or a spell for which you have spell slots/i.test(featureText) &&
+      /whenever you gain an? [\w ]+ level, you can replace/i.test(featureText);
+    const followSlots = (rs: ARule[]) =>
+      bySlots
+        ? rs.map((r) =>
+            r.kind === "select" && r.type === "Spell" && /\(0(?:\|\|\d)+\)/.test(String(r.supports))
+              ? ({ ...r, supports: String(r.supports).replace(/\(0(?:\|\|\d)+\)/, "($(spellcasting:slots)||0)") } as ARule)
+              : r,
+          )
+        : rs;
+    srules.push(...followSlots(underClass(recast(additionalSpellRules(s.additionalSpells, s.name, s.source, out).rules))));
     for (let k = before; k < out.length; k++) if (out[k].type === "Spell Set") out[k].rules = recast(out[k].rules);
     srules.push(...optionalFeatureRules(s, srules));
     srules.push(...subCasting.rules);
@@ -4451,11 +4535,15 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     }
   const spellIds: Record<string, { id: string; source: string }[]> = {};
   const unlistedSources: AElement[] = [];
+  // The books of the 2024 rules, by code and by name (edition.ts: the 2024 core books and everything published since).
+  const modernBooks = new Set<string>();
+  const modernBook = (source: string) => /^(xphb|xdmg|xmm|efa)$/i.test(source) || modernBooks.has(source.toLowerCase());
   // One Source element per book, so lists can show release dates the way the Aurora content does.
   for (const [, json] of all) {
     for (const b of [...((json?.book as J[]) ?? []), ...((json?.adventure as J[]) ?? [])]) {
       if (!b.name) continue;
       const rel = typeof b.published === "string" ? b.published.replace(/-/g, "").slice(0, 8) : "";
+      if (Number(rel) >= RULES_2024) for (const k of [b.id, b.name]) if (k) modernBooks.add(String(k).toLowerCase());
       out.push(
         base(`ID_5ET_SOURCE_${slug(b.id ?? b.name)}`, b.name, "Source", "5etools", {
           compendiumHidden: true,
@@ -4628,7 +4716,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("uses a later feature adds to an earlier one", applyTextUseSteps(out));
   noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
   applyTextAttacks(out);
-  resolveSpellRefs(out, spellIds);
+  resolveSpellRefs(out, spellIds, modernBook, ctx.copiedFor);
   // Expanded lists: each named spell carries the subclass's list tag ("sleep", "hex|xphb": by name, the book when
   // given; every edition's copy otherwise, and the choice's edition rule offers the right one).
   for (const x of ctx.expanded ?? [])
@@ -4743,8 +4831,39 @@ function resolveLooseRefs(out: AElement[]): void {
   }
 }
 
-/** Turns SPELLREF placeholders into spell element ids; a spell that was not imported is dropped quietly. */
-function resolveSpellRefs(out: AElement[], spellIds: Record<string, { id: string; source: string }[]>): void {
+/**
+ * Turns SPELLREF placeholders into spell element ids; a spell that was not imported is dropped quietly.
+ * "SPELLREF:name|book|owner's book|rules": a spell named with its book is that one. Named without (5e.tools: no book
+ * means the 2014 Player's Handbook; 2024 content writes "|xphb"), it is the copy of the owner's own book, else the copy
+ * of the owner's rules: a 2014 owner (Xanathar's Gloom Stalker, Tasha's Twilight Domain, a Dungeon Master's Guide
+ * Death Domain) names the 2014 spell, and only an owner of the 2024 rules the 2024 one. Before, the 2024 copy came
+ * first for every owner whose book prints no spells, and those 2014 subclasses cast 2024 spells (audit 2026-12).
+ * "rules" is the book of the class a 2014 subclass was copied onto: on a 2024 class its spells are the 2024 ones
+ * (PHB 2024, the older books' spells are replaced by their new versions).
+ */
+function resolveSpellRefs(
+  out: AElement[],
+  spellIds: Record<string, { id: string; source: string }[]>,
+  modernBook: (source: string) => boolean,
+  copiedFor: NonNullable<Ctx["copiedFor"]> = [],
+): void {
+  // A 2014 subclass's features are one element each, shared by its 2014 class and by the copy a 2024 class takes: a
+  // spell such a feature names goes by the class the character has (the Way of Shadow's Darkness, the Sun Soul's
+  // Burning Hands). The features under each copy for a 2024 class, with those classes.
+  const byId = new Map(out.map((e) => [e.id, e]));
+  const under2024 = new Map<string, Set<string>>();
+  for (const x of copiedFor) {
+    if (!modernBook(x.classSource)) continue;
+    const queue = [x.subclass];
+    const seen = new Set<string>();
+    while (queue.length) {
+      const id = queue.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (id !== x.subclass) (under2024.get(id) ?? under2024.set(id, new Set()).get(id)!).add(x.classId);
+      for (const r of byId.get(id)?.rules ?? []) if (r.kind === "grant" && /Feature/.test(r.type)) queue.push(r.id);
+    }
+  }
   for (const el of out) {
     if (
       !el.rules.some(
@@ -4754,12 +4873,16 @@ function resolveSpellRefs(out: AElement[], spellIds: Record<string, { id: string
     )
       continue;
     const resolve = (ref: string) => {
-      const [name, src, owner] = ref.slice(9).split("|");
+      const [name, src, owner, rules] = ref.slice(9).split("|");
       const list = spellIds[name] ?? [];
+      const modern = modernBook(rules || owner);
+      const core = modern ? "xphb" : "phb";
       return (
         list.find((x) => src && x.source === src) ??
+        (modernBook(owner) === modern ? list.find((x) => x.source === owner) : undefined) ??
+        list.find((x) => x.source === core) ??
+        list.find((x) => modernBook(x.source) === modern) ??
         list.find((x) => x.source === owner) ??
-        list.find((x) => x.source === "xphb") ??
         list.find((x) => x.source === "phb") ??
         list[0]
       );
@@ -4776,7 +4899,19 @@ function resolveSpellRefs(out: AElement[], spellIds: Record<string, { id: string
       }
       if (r.kind !== "grant" || !String(r.id).startsWith("SPELLREF:")) return [r];
       const hit = resolve(String(r.id));
-      return hit ? [{ ...r, id: hit.id }] : [];
+      if (!hit) return [];
+      const classes = [...(under2024.get(el.id) ?? [])];
+      const [name, src, , rules] = String(r.id).slice(9).split("|");
+      const newer =
+        classes.length && !src && !rules && !modernBook(hit.source)
+          ? ((spellIds[name] ?? []).find((x) => x.source === "xphb") ?? (spellIds[name] ?? []).find((x) => modernBook(x.source)))
+          : undefined;
+      if (!newer) return [{ ...r, id: hit.id }];
+      const and = (extra: string) => (r.requirements ? `(${r.requirements}),${extra}` : extra);
+      return [
+        { ...r, id: hit.id, requirements: and(classes.map((c) => `!${c}`).join(",")) },
+        { ...r, id: newer.id, requirements: and(classes.length > 1 ? `(${classes.join("||")})` : classes[0]) },
+      ];
     });
   }
 }

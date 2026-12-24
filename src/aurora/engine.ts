@@ -27,6 +27,10 @@ export interface SpellcastingEntry {
   cantripLists?: string[];
   /** Class element that owns this entry. */
   owner: string;
+  /** The element that declares the spellcasting: the class itself, or the feat or species taken through it. */
+  giver?: string;
+  /** The abilities the giver raised, when its spells are cast with "the ability increased by this feat" (inherit). */
+  inherits?: string[];
   /** Class level of the owner. */
   level: number;
   /** A class's own spellcasting, not a species', feat's or item's: only these share the multiclass slot table. */
@@ -47,6 +51,8 @@ export interface SpellPick {
   /** Casts the giver allows without a slot ("1/Long Rest"), and the slot level they are cast at when it is higher. */
   uses?: string;
   castAt?: number;
+  /** On the line only by being ticked as prepared (a class that prepares from its list): no pick of any choice. */
+  onlyPrepared?: boolean;
 }
 
 export interface SelectSlot {
@@ -393,6 +399,7 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
           prepare: !!sc.prepare,
           lists: sc.list.length ? sc.list : [sc.name],
           owner: classOwner?.id ?? el.id,
+          giver: el.id,
           level: ownerLevel,
           // A feat taken at a class's level is still a feat: it does not make the class a caster (a Fighter with Ritual
           // Caster counted a third of its levels on the multiclass table).
@@ -622,20 +629,25 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
   // "inherit" (5e.tools, a feat's spells such as Magic Connoisseur's): as Plutonium reads it, the ability the feature
   // itself raised (its own ability score increase, the larger if two); without one, a class's spellcasting ability,
   // or the best of Intelligence, Wisdom and Charisma.
+  // The feature itself is the element that declares the spellcasting (the feat), not the entry's owner: for a feat
+  // taken at a class's level the owner is the class, and every increase gained through that class was counted, so
+  // Fey Touched with +1 Wisdom cast with Strength once the class had given +2 Strength (audit 2026-12, finding 38).
   const ABIL = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
   for (const [key, entry] of spellcasting) {
     if (entry.ability !== "inherit") continue;
+    const giver = entry.giver ?? entry.owner;
     const raised = new Map<string, number>();
     for (const a of active) {
-      if (a.el.id === entry.owner || !(via.get(a.el.id) ?? []).some((chain) => chain.includes(entry.owner))) continue;
+      if (a.el.id === giver || !(via.get(a.el.id) ?? []).some((chain) => chain.includes(giver))) continue;
       for (const rule of a.el.rules)
         if (rule.kind === "stat" && ABIL.includes(rule.name.toLowerCase()) && Number(rule.value) > 0)
           raised.set(rule.name.toLowerCase(), (raised.get(rule.name.toLowerCase()) ?? 0) + Number(rule.value));
     }
-    for (const rule of reg.get(entry.owner)?.rules ?? [])
+    for (const rule of reg.get(giver)?.rules ?? [])
       if (rule.kind === "stat" && ABIL.includes(rule.name.toLowerCase()) && Number(rule.value) > 0)
         raised.set(rule.name.toLowerCase(), (raised.get(rule.name.toLowerCase()) ?? 0) + Number(rule.value));
     const own = [...raised].sort((x, y) => y[1] - x[1])[0]?.[0];
+    entry.inherits = [...raised.keys()];
     const fromClass = [...spellcasting.values()].find(
       (e) => e !== entry && e.ability && e.ability !== "inherit" && reg.get(e.owner)?.type === "Class",
     )?.ability;

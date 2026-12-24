@@ -27,6 +27,7 @@ import {
   setUnlimited,
   dropPerCreatureCounts,
   dropPoolDefaults,
+  readWithout,
 } from "./textMechanics";
 import { isModern, RULES_2024 } from "./edition";
 import type { AElement, ARule, SetterValue } from "./types";
@@ -1237,7 +1238,7 @@ export function favoredChoices(f: J, idBase: string, level: number, ctx: Ctx, ou
  * level; the later one offers its own list and the earlier one's (what was taken there is blocked: timeline.ts). A "climbing/swimming speed
  * equal to your walking speed" in an option is given as that speed.
  */
-export function leveledOptionChoices(f: J, idBase: string, ctx: Ctx, out: AElement[]): ARule[] {
+export function leveledOptionChoices(f: J, idBase: string, ctx: Ctx, out: AElement[], used?: unknown[]): ARule[] {
   const entries = (Array.isArray(f.entries) ? f.entries : []) as unknown[];
   const rules: ARule[] = [];
   const byLevel = new Map<number, string[]>();
@@ -1250,6 +1251,7 @@ export function leveledOptionChoices(f: J, idBase: string, ctx: Ctx, out: AEleme
     const list = entries[i + 1] as J | undefined;
     const items = ((list?.type === "list" ? list.items : []) as J[]).filter((x) => x?.name);
     if (!m || items.length < 2) return;
+    used?.push(list);
     const ids = items.map((x) => {
       const oid = `${idBase}_CHOICE_${slug(String(x.name))}`;
       if (!out.some((o) => o.id === oid)) {
@@ -1324,6 +1326,74 @@ function gateTraitTwins(out: AElement[]): void {
         x.kind === "grant" && gated.has(x.id) && !x.requirements ? ({ ...x, requirements: gated.get(x.id) } as ARule) : x,
       );
     }
+  }
+}
+
+/**
+ * "You know Thieves' Cant and one other language of your choice" (PHB 2024, Rogue 1; SRD 5.2): the language a class
+ * or subclass feature names is in 5e.tools' data, the one of the player's choice beside it is not, and a 2024 Rogue
+ * had one language too few (audit 2026-12-24). A feature that already asks for a language is left alone.
+ */
+function otherLanguageChoices(out: AElement[]): void {
+  const COUNT: Record<string, number> = { one: 1, two: 2, three: 3 };
+  for (const el of out) {
+    if (el.origin !== "5etools" || (el.type !== "Class Feature" && el.type !== "Archetype Feature")) continue;
+    if (el.rules.some((r) => r.kind === "select" && r.type === "Language")) continue;
+    const text = (el.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const m =
+      /\byou (?:also )?(?:know|learn|can speak, read, and write) [^.]*?\band (one|two|three) (?:other|additional|extra|more) languages? of your (?:choice|choosing)\b/i.exec(
+        text,
+      );
+    if (!m) continue;
+    el.rules = [
+      ...el.rules,
+      {
+        kind: "select",
+        type: "Language",
+        name: `${el.name} language`,
+        supports: "5et language",
+        number: COUNT[m[1].toLowerCase()],
+      } as ARule,
+    ];
+  }
+}
+
+/**
+ * "You are immune to the Poisoned condition, and you have Resistance to a damage type associated with your current
+ * land choice in the Circle Spells feature" (PHB 2024 p.85 and SRD 5.2, Circle of the Land, Nature's Ward: Arid
+ * Fire, Polar Cold, Temperate Lightning, Tropical Poison). 5e.tools' side data makes the resistance a free pick of
+ * the four and adds immunity to poison damage, which is the 2014 feature's. Each resistance follows the land chosen;
+ * a damage immunity the text does not state goes (audit 2026-12-24).
+ */
+function landResistances(out: AElement[]): void {
+  const TYPES = "acid|cold|fire|force|lightning|necrotic|poison|psychic|radiant|thunder";
+  for (const el of out) {
+    if (el.origin !== "5etools" || el.type !== "Archetype Feature") continue;
+    const text = (el.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    if (!/resistance to a damage type associated with your current land choice/i.test(text)) continue;
+    const book = /^ID_5ET_SF_([A-Z0-9]+)_/.exec(el.id)?.[1];
+    const grants: ARule[] = [];
+    for (const m of text.matchAll(new RegExp(`\\b([A-Z][a-z]+) (${TYPES})\\b`, "gi"))) {
+      const land = out.find(
+        (o) => o.type === "Spell Set" && o.id.startsWith(`ID_5ET_SPELLSET_${book}_`) && o.name.endsWith(`: ${m[1]} Land`),
+      );
+      const id = `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${slug(m[2])}`;
+      if (land && !grants.some((g) => g.kind === "grant" && g.id === id && g.requirements === land.id))
+        grants.push({ kind: "grant", type: "Condition", id, requirements: land.id } as ARule);
+    }
+    if (!grants.length) continue;
+    el.rules = [
+      ...el.rules.filter(
+        (r) =>
+          !(r.kind === "select" && r.type === "Condition" && /DAMAGE_RESISTANCE/.test(r.supports)) &&
+          !(
+            r.kind === "grant" &&
+            /^ID_INTERNAL_CONDITION_DAMAGE_IMMUNITY_/.test(r.id) &&
+            !new RegExp(`\\bimmun(?:e|ity) to [^.]*\\b${r.id.split("_").pop()}\\b`, "i").test(text)
+          ),
+      ),
+      ...grants,
+    ];
   }
 }
 
@@ -1525,6 +1595,8 @@ interface Ctx {
   follow?: { to: string; rule: ARule }[];
   /** "You gain proficiency in X. If you already have it, …": X per element, settled once the side data is in. */
   fallbacks?: { to: string; rule: ARule }[];
+  /** A feature adding to two others ("Favored Enemy and Natural Explorer improvements"), one of them (`part`) replaced by `by`. */
+  partGates?: { id: string; part: string; by: string }[];
   /** A subclass copied onto a class of another book: the copy's id and the class it is for (resolveSpellRefs). */
   copiedFor?: { subclass: string; classId: string; classSource: string }[];
 }
@@ -2453,7 +2525,11 @@ function traitList(
     if (!e || typeof e !== "object" || !e.name) continue;
     const id = `${parentId}_T_${slug(e.name)}`;
     const el = featureElement({ name: e.name, source, entries: e.entries ?? [] }, kind, type, id, ctx);
-    el.rules.push(...leveledOptionChoices({ name: e.name, source, entries: e.entries ?? [] }, id, ctx, out));
+    const lists: unknown[] = [];
+    el.rules.push(...leveledOptionChoices({ name: e.name, source, entries: e.entries ?? [] }, id, ctx, out, lists));
+    // The options a trait lists are each option's own: the trait's text, for what it gives by itself, is read
+    // without them. A Simic Hybrid had the swimming speed of Underwater Adaptation whichever enhancement it took.
+    if (lists.length) readWithout(el, entriesHtml(((e.entries ?? []) as unknown[]).filter((x) => !lists.includes(x)) as J[]));
     out.push(el);
     rules.push({ kind: "grant", type, id });
   }
@@ -2480,6 +2556,8 @@ function expandVersions(list: J[]): J[] {
   }
   return out;
 }
+
+const DEFENSE_FIELDS = ["resist", "immune", "vulnerable", "conditionImmune"] as const;
 
 /** Damage resistances, immunities and condition immunities, as the entries Aurora content grants for them. */
 function defenseRules(r: J, owner = String(r.name ?? "")): ARule[] {
@@ -2511,6 +2589,55 @@ function defenseRules(r: J, owner = String(r.name ?? "")): ARule[] {
   add(r.vulnerable, "DAMAGE_VULNERABILITY");
   add(r.conditionImmune, "CONDITION_IMMUNITY");
   return rules;
+}
+
+/**
+ * Fields of a species' version that 5e.tools' data has and the book does not, by version and book: taken out, so the
+ * species' own value holds.
+ */
+const VERSION_FIELD_FIXES: Record<string, string[]> = {
+  // PHB 2024 p.197, Tiefling: "You have Darkvision with a range of 60 feet", for every legacy; the Fiendish Legacies
+  // table gives the Abyssal one Poison resistance and its three spells only. The data has "darkvision": 120 there, and
+  // an Abyssal tiefling saw 120 feet (audit 2026-12-24). Every other version's darkvision is in its own text.
+  "Tiefling; Abyssal Legacy|XPHB": ["darkvision"],
+};
+function mendVersion(v: J, raceSource: string): J {
+  const drop = VERSION_FIELD_FIXES[`${v?.name}|${v?.source ?? raceSource}`];
+  if (!drop) return v;
+  const mended: J = { ...v };
+  for (const f of drop) delete mended[f];
+  return mended;
+}
+
+/**
+ * Spells a subrace's trait gives in its text and 5e.tools' data leaves out, by subrace, species and book: the parts
+ * of its first "additionalSpells" entry as the book has them (null takes a part out). Found by reading every species
+ * trait that names a spell against its data (audit 2026-12-24); only these two differ.
+ */
+const SUBRACE_SPELL_FIXES: Record<string, J> = {
+  // ERLW p.50, Mark of Storm, Headwinds: "You know the gust cantrip. Starting at 3rd level, you can cast the gust of
+  // wind spell once with this trait, and you regain the ability to cast it when you finish a long rest." The data
+  // lists gust of wind among the Spells of the Mark only.
+  "Variant; Mark of Storm|Half-Elf|ERLW": { innate: { "3": { daily: { "1": ["gust of wind"] } } } },
+  // ERLW p.51, Mark of Warding, Wards and Seals: "You can cast the alarm and mage armor spells with this trait.
+  // Starting at 3rd level, you can also cast the arcane lock spell with it. Once you cast any of these spells with
+  // this trait, you can't cast that spell with it again until you finish a long rest." The data gave the first two
+  // as known spells with no limit, and no arcane lock.
+  "Mark of Warding|Dwarf|ERLW": {
+    known: null,
+    innate: { "1": { daily: { "1e": ["alarm", "mage armor"] } }, "3": { daily: { "1e": ["arcane lock"] } } },
+  },
+};
+function mendSubraceSpells(s: J, raceName: string): J[] | undefined {
+  const adds = s.additionalSpells as J[] | undefined;
+  const fix = SUBRACE_SPELL_FIXES[`${s.name}|${raceName}|${s.source}`];
+  if (!fix || !Array.isArray(adds) || !adds.length) return adds;
+  const first: J = { ...adds[0] };
+  for (const [k, v] of Object.entries(fix)) {
+    if (v === null) delete first[k];
+    else first[k] = v;
+  }
+  return [first, ...adds.slice(1)];
 }
 
 /**
@@ -2637,11 +2764,12 @@ export function resolveCopies(files: Record<string, J>): Record<string, J> {
 
 function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
   const id = ftId("RACE", r.name, r.source);
+  const defenseBy = DEFENSE_FIELDS.map((field) => ({ field, rules: defenseRules({ [field]: r[field] }, String(r.name ?? "")) }));
   const rules: ARule[] = [
     ...speedRules(r.speed),
     ...customOrigin(abilityRules(r.ability, r.name, { out, idBase: id }), r.name, ctx, out),
     ...trainingRules(r, r.name, out, ctx, id),
-    ...defenseRules(r),
+    ...defenseBy.flatMap((d) => d.rules),
     ...featRules(r),
   ];
   // A species that lists no languages leaves them to the character's origin: under the 2024 rules Common and two
@@ -2797,7 +2925,7 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
   // Lineages, legacies and ancestries kept as "_versions" of the species (the 2024 Elf's Drow, High Elf and Wood Elf).
   // Each becomes a required choice; it carries only what differs from the base species.
   const versions = expandVersions((r._versions as J[]) ?? [])
-    .map((v) => applyVersion(r, v))
+    .map((v) => applyVersion(r, mendVersion(v, String(r.source))))
     .filter(Boolean) as J[];
   if (versions.length) {
     // What the versions set for themselves is not also asked of the species: a Dragonborn's damage type comes with its
@@ -2866,6 +2994,23 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
       );
     }
   }
+  // Every other field a subrace sets is the whole of it, as 5e.tools merges the two: its spells replace the species'
+  // (the tiefling subraces' legacies; none at all for the winged tiefling, whose data sets them to nothing), its
+  // resistances and senses likewise (no Damage Resistance for a Draconblood or Ravenite Dragonborn). Before, both
+  // applied: a Baalzebul tiefling cast Hellish Rebuke and Darkness beside its own spells (audit 2026-12-24).
+  const subId = (s: J) => ftId("SUBRACE", `${r.name} ${s.name ?? "Base"}`, s.source);
+  const replacing = (field: string, differing = false) =>
+    mine.filter((s) => field in s && (!differing || s[field] !== r[field])).map(subId);
+  gate((x) => racialSpells.rules.includes(x), replacing("additionalSpells"));
+  for (const d of defenseBy) gate((x) => d.rules.includes(x), replacing(d.field));
+  for (const field of ["darkvision", "blindsight"])
+    gate((x) => x.kind === "grant" && x.type === "Vision" && x.id === `${id}_${field.toUpperCase()}`, replacing(field, true));
+  // A subrace's trait that replaces one of the species' ("data.overwrite": Legacy of Maladomini for Infernal Legacy,
+  // Superior Darkvision for Darkvision, the Draconblood's own Draconic Ancestry): the species' trait goes with it.
+  for (const name of new Set(mine.flatMap((s) => ((s.entries as J[]) ?? []).map((e) => e?.data?.overwrite).filter(Boolean) as string[]))) {
+    const by = mine.filter((s) => s.name && ((s.entries as J[]) ?? []).some((e) => e?.data?.overwrite === name)).map(subId);
+    gate((x) => x.kind === "grant" && x.type === "Racial Trait" && x.id === `${id}_T_${slug(name)}`, by);
+  }
   // NPC races (the DMG's monsters played as NPCs) are not species a player character takes.
   out.push(
     base(id, r.name, "Race", srcName(ctx, r.source), {
@@ -2890,8 +3035,20 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
     if (abilityRules(s.ability, s.name ?? r.name).length)
       srules.push({ kind: "grant", type: "Information", id: MARK_SPECIES_ASI, requirements: "!ID_INTERNAL_GRANTS_BACKGROUND_ASI" });
     if (s.speed) srules.push(...speedRules(s.speed));
+    // Its own senses (the Drow's, Duergar's and Deep Gnome's Superior Darkvision of 120 feet; the 60 feet of a Fire
+    // Genasi, a Draconblood and a Mark of Finding human, whose species has none). Unread, a Drow saw 60 feet and
+    // those saw nothing in the dark (audit 2026-12-24).
+    for (const [field, label] of [
+      ["blindsight", "Blindsight"],
+      ["darkvision", "Darkvision"],
+    ] as const) {
+      if (!s[field] || s[field] === r[field]) continue;
+      const vid = `${sid}_${field.toUpperCase()}`;
+      out.push(base(vid, `${label} (${s[field]} ft.)`, "Vision", srcName(ctx, s.source ?? r.source), { compendiumHidden: true }));
+      srules.push({ kind: "grant", type: "Vision", id: vid });
+    }
     srules.push(...traitList(s.entries, sid, ctx, s.source, out, "5et trait", "Racial Trait"));
-    const subSpells = additionalSpellRules(s.additionalSpells, s.name ?? r.name, s.source, out);
+    const subSpells = additionalSpellRules(mendSubraceSpells(s, String(r.name)), s.name ?? r.name, s.source, out);
     srules.push(...subSpells.rules);
     // A subrace's own languages (the Sea Elf's Aquan... and the like) swap under Tasha's Customized Language too.
     if (!isModern({ id: sid, source: String(s.source ?? r.source) })) {
@@ -3890,7 +4047,10 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
     if (feat.isClassFeatureVariant) {
       const base = [...variants.keys()].find((v) => name !== v && name.startsWith(v));
       if (base) {
-        rules.push({ kind: "grant", type: "Class Feature", id: fid, level, requirements: variants.get(base) });
+        // Given by the optional feature itself, at this class level. As a grant of the class that asks for the
+        // feature, it never came: the class's own choice is not "from elsewhere" (a Ranger with Deft Explorer had
+        // neither Roving nor Tireless, audit 2026-12-24).
+        out.find((o) => o.id === variants.get(base))?.rules.push({ kind: "grant", type: "Class Feature", id: fid, level });
         continue;
       }
       variants.set(name, fid);
@@ -3935,6 +4095,26 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
       const el = out.find((o) => o.id === fid);
       if (el) el.requirements = el.requirements ? `${el.requirements},!${by}` : `!${by}`;
     }
+  }
+  // Later features that only add to a replaced one go with it ("Natural Explorer improvement", "Favored Enemy
+  // improvement"). One that adds to two features ("Favored Enemy and Natural Explorer improvements") stays until both
+  // are replaced, and what it asks for on behalf of one of them (the favored enemy's language) goes with that one.
+  const replacedBy = new Map(replacements.map((x) => [x.name.toLowerCase(), x.by]));
+  for (const [fid, fname] of granted) {
+    const parts = /^(.+?) improvements?$/i
+      .exec(fname)?.[1]
+      .toLowerCase()
+      .split(/\s+and\s+/);
+    if (!parts?.some((x) => replacedBy.has(x))) continue;
+    const el = out.find((o) => o.id === fid);
+    if (!el) continue;
+    if (parts.every((x) => replacedBy.has(x))) {
+      const not = parts.map((x) => `!${replacedBy.get(x)}`);
+      const req = not.length > 1 ? `(${not.join("||")})` : not[0];
+      el.requirements = el.requirements ? `${el.requirements},${req}` : req;
+    }
+    if (parts.length > 1)
+      for (const part of parts) if (replacedBy.has(part)) (ctx.partGates ??= []).push({ id: fid, part, by: replacedBy.get(part)! });
   }
   // An Ability Score Improvement is one choice: a feat, or the improvement itself (2014: +2 to one score or +1 to two;
   // 2024: the Ability Score Improvement feat among the feats). Before, both could be taken.
@@ -4455,6 +4635,13 @@ export function additionalSpellRules(
   ownerSource: string,
   out?: AElement[],
 ): { rules: ARule[]; ability?: string } {
+  // A set that holds nothing is no option: Primal Awareness's data has an empty set named after the feature it
+  // replaces ("Primeval Awareness") beside its own, and asked the player to choose between nothing and its spells
+  // (TCE p.57: the spells, nothing to choose; audit 2026-12-24).
+  if (out && (adds?.length ?? 0) > 1) {
+    const real = adds!.filter((a) => ["innate", "known", "prepared", "expanded"].some((k) => a?.[k]));
+    if (real.length && real.length < adds!.length) adds = real;
+  }
   if (out && (adds?.length ?? 0) > 1) {
     const tag = `5et spell set ${slug(ownerSource)} ${slug(owner)}`.toLowerCase();
     let ability: string | undefined;
@@ -5000,6 +5187,25 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     },
   });
   gateTraitTwins(out);
+  otherLanguageChoices(out);
+  landResistances(out);
+  // What a feature adding to two others asks for on behalf of one of them goes when that one is replaced: the
+  // sentence that names the replaced feature names the choice ("you choose one additional favored enemy, as well as
+  // an associated language"). Here, after the side data and the text have given the feature its choices.
+  for (const g of ctx.partGates ?? []) {
+    const el = out.find((o) => o.id === g.id);
+    if (!el) continue;
+    const sentences = (el.description ?? "")
+      .replace(/<[^>]+>/g, " ")
+      .toLowerCase()
+      .split(/(?<=\.)\s+/)
+      .filter((x) => x.includes(g.part));
+    el.rules = el.rules.map((x) =>
+      x.kind === "select" && !(x.requirements ?? "").includes(g.by) && sentences.some((t) => t.includes(x.type.toLowerCase()))
+        ? ({ ...x, requirements: x.requirements ? `${x.requirements},!${g.by}` : `!${g.by}` } as ARule)
+        : x,
+    );
+  }
   for (const c of classes) applyTableMechanics(c, out);
   noteCount("a pool the text sizes elsewhere (default use taken back)", dropPoolDefaults(out));
   noteCount("uses a later feature adds to an earlier one", applyTextUseSteps(out));

@@ -72,6 +72,17 @@ export function note(reader: string, el: { name: string; type: string }, kept: b
   textTally.rows.set(reader, row);
 }
 
+/**
+ * The text an element is read by, where that is not all of its description: a trait that lists options to choose from
+ * (the Simic Hybrid's Animal Enhancement) is read without the options, each of which is an element of its own. Read
+ * whole, the trait gave every option's speed whichever was chosen (audit 2026-12-24).
+ */
+const OWN_TEXT = new WeakMap<AElement, string>();
+export function readWithout(el: AElement, html: string): void {
+  OWN_TEXT.set(el, html);
+}
+const textOf = (el: AElement): string => OWN_TEXT.get(el) ?? el.description ?? "";
+
 const plain = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
@@ -127,10 +138,10 @@ export function applyArmorBonus(out: AElement[]): number {
   const PLAIN = /^(?:[^.:]*: )?you gain a \+(\d+) bonus to (?:your )?(?:ac|armor class)\.$/i;
   for (const el of out) {
     if (el.origin !== "5etools" || /Item|Armor|Weapon/.test(el.type)) continue;
-    const text = plain(el.description ?? "");
+    const text = plain(textOf(el));
     const form = FORMS.find(([re]) => re.test(text));
     if (!form) {
-      if (!USES_TYPES.has(el.type) || stateOnly(el.description ?? "")) continue;
+      if (!USES_TYPES.has(el.type) || stateOnly(textOf(el))) continue;
       const m = lastingSentences(text)
         .map((x) => PLAIN.exec(x.trim()))
         .find(Boolean);
@@ -169,7 +180,7 @@ export function applyItemConditions(out: AElement[]): number {
     const isAc = (r: ARule) => r.kind === "stat" && r.name.toLowerCase() === "ac:misc" && !(r as { equipped?: string }).equipped;
     const isDamage = (r: ARule) => r.kind === "stat" && /^(?:ranged|melee):damage$/i.test(r.name) && el.type !== "Weapon";
     if (!el.rules.some((r) => isAc(r) || isDamage(r))) continue;
-    const text = plain(el.description ?? "");
+    const text = plain(textOf(el));
     let changed = false;
     const rules: ARule[] = [];
     for (const r of el.rules) {
@@ -230,7 +241,7 @@ export function applyCompanionBonus(out: AElement[]): number {
     /\byour (?:steel defender|[a-z' ]*?(?:companion|defender|drake|spirit|homunculus|servant|echo)) gains a \+(\d+) bonus to (?:its )?(?:ac|armor class)\b/i;
   for (const el of out) {
     if (el.origin !== "5etools" || /Item|Armor|Weapon|Companion|Spell/.test(el.type)) continue;
-    const m = re.exec(plain(el.description ?? ""));
+    const m = re.exec(plain(textOf(el)));
     if (!m || el.rules.some((r) => r.kind === "stat" && r.name.toLowerCase() === "companion:ac")) continue;
     el.rules = [...el.rules, stat("companion:ac", m[1])];
     n++;
@@ -375,7 +386,7 @@ export function dropPoolDefaults(out: AElement[]): number {
       (mine[0] as { value: string }).value !== "1"
     )
       continue;
-    const text = plain(el.description ?? "");
+    const text = plain(textOf(el));
     if (!POOL.test(text) || usesFromText(text) || ONCE_THEN_REST.test(text)) continue;
     el.rules = el.rules.filter((r) => r !== mine[0]);
     if (el.sheet?.usage?.startsWith(`{{${name}}}`)) {
@@ -484,7 +495,7 @@ export function dropPerCreatureCounts(out: AElement[]): number {
   let n = 0;
   for (const el of out) {
     if (el.origin !== "5etools" || !el.rules.some((r) => r.kind === "grant" && r.type === "Spell" && r.uses)) continue;
-    const text = plain(el.description ?? "");
+    const text = plain(textOf(el));
     if (!/\bat will\b/i.test(text) || !new RegExp(PER_CREATURE.source, "i").test(text)) continue;
     el.rules = el.rules.map((r) => {
       if (r.kind !== "grant" || r.type !== "Spell" || !r.uses) return r;
@@ -527,7 +538,7 @@ export function applyRecoveryChanges(out: AElement[]): number {
   };
   for (const el of out) {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
-    const other = recoveryOfAnother(plain(el.description ?? ""), el.name);
+    const other = recoveryOfAnother(plain(textOf(el)), el.name);
     if (!other || /\bif you\b/i.test(other.sentence)) continue;
     const giver = out.flatMap((o) => o.rules).find((r) => r.kind === "grant" && r.id === el.id && r.level !== undefined) as
       { level?: number } | undefined;
@@ -583,7 +594,7 @@ export function applyTextUses(out: AElement[]): number {
   const firstWith = new Map<string, AElement>();
   // Without the line that only says when it comes ("18th-level Warrior feature", Tasha's).
   const sameAs = (el: AElement) =>
-    `${giverOf.get(el.id)}|${plain(el.description ?? "")
+    `${giverOf.get(el.id)}|${plain(textOf(el))
       .trim()
       .replace(/^\d+(?:st|nd|rd|th)-level [\w' ]+? feature\s+/i, "")}`;
   for (const el of out) {
@@ -595,7 +606,7 @@ export function applyTextUses(out: AElement[]): number {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
     const hasUsage = !!el.sheet?.usage || !!el.sheet?.descriptions?.some((d) => d.usage);
     if (hasUsage && !textTally.on) continue;
-    const text = plain(el.description ?? "");
+    const text = plain(textOf(el));
     if (giverOf.has(el.id) && firstWith.get(sameAs(el)) !== el) continue;
     // "You can cast compulsion once using a warlock spell slot" (the 2014 invocations): once a long rest, and it
     // costs a slot. The data files it with the casts that need none; here the feature keeps the count and the spell
@@ -626,7 +637,7 @@ export function applyTextUses(out: AElement[]): number {
     )
       continue;
     // The feature's own table of numbers by level comes first: the text beside it only points at the table.
-    const table = tableUsesFromHtml(el.description ?? "");
+    const table = tableUsesFromHtml(textOf(el));
     // Then a count that grows by level in the text itself; then a plain count; with neither, one use.
     const grows = table ? undefined : stepsOfUsesFromText(text);
     const max = table ? String(table[0][1]) : (grows?.base ?? usesFromText(text) ?? "1");
@@ -708,7 +719,7 @@ export function applyTextUseSteps(out: AElement[]): number {
         (counted.get(r.name.toLowerCase()) ?? counted.set(r.name.toLowerCase(), []).get(r.name.toLowerCase())!).push(el);
   for (const el of out) {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
-    const text = plain(el.description ?? "");
+    const text = plain(textOf(el));
     // "... twice between rests" (Channel Divinity), "At 13th level, you can use Indomitable twice between long rests",
     // "At 17th level, you can use Action Surge twice before a rest" (the 2014 Fighter's later rows).
     const between = new RegExp(`you can use (?:your )?([A-Z][\\w'’ ]+?) (twice|three times|four times|\\d+ times) ${BETWEEN_RESTS}`).exec(
@@ -799,7 +810,7 @@ export function applyTextDc(out: AElement[]): number {
     const name = `${owner}:dc`;
     const hasDc = el.rules.some((r) => r.kind === "stat" && r.name.toLowerCase().endsWith(":dc"));
     if (hasDc && !textTally.on) continue;
-    const dc = dcFromText(plain(el.description ?? ""));
+    const dc = dcFromText(plain(textOf(el)));
     if (!dc) continue;
     note("a feature's save DC", el, !hasDc);
     if (hasDc) {
@@ -872,7 +883,7 @@ export function applyTextDiceSteps(out: AElement[]): number {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
     const m =
       /\bThe (\d+)d(\d+) of the ([A-Z][\w'’]*(?: [A-Z][\w'’]*)*)(?: and the ([A-Z][\w'’]*(?: [A-Z][\w'’]*)*))? becomes (\d+)d(\d+)\b/.exec(
-        plain(el.description ?? ""),
+        plain(textOf(el)),
       );
     if (!m || m[2] !== m[6]) continue;
     const die = `${m[1]}d${m[2]}`;
@@ -901,7 +912,7 @@ export function applyTextAttacks(out: AElement[]): number {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
     const hasAttack = !!el.attacks?.length;
     if (hasAttack && !textTally.on) continue;
-    const a = attackFromText(el.name.replace(/\s*\(.*\)\s*$/, ""), plain(el.description ?? ""));
+    const a = attackFromText(el.name.replace(/\s*\(.*\)\s*$/, ""), plain(textOf(el)));
     if (!a) continue;
     note("an attack of the feature's own", el, !hasAttack);
     if (hasAttack) continue;
@@ -1060,7 +1071,7 @@ export function speedFromText(text: string): ARule[] {
   // flying speed of 60 feet. As an action, you can reduce your flying speed..."); the whole feature was left unread.
   for (const s of lastingSentences(text)) {
     const up =
-      /your (?:walking )?speed increases by (\d+) feet(?: while you (?:aren't|are not) wearing (heavy armor|armor)(?: or wielding a shield)?)?/i.exec(
+      /your (?:walking )?speed increases by (\d+)(?: feet\b|(?=,| and you gain a))(?: while you (?:aren't|are not) wearing (heavy armor|armor)(?: or wielding a shield)?)?/i.exec(
         s,
       );
     if (up && !CONDITIONAL.test(s)) {
@@ -1322,8 +1333,8 @@ export function applyTextStats(
     // "You gain proficiency in X. If you already have it, …" is a choice with X as its default (fivetools.ts
     // settleFallbacks), not a plain grant: that sentence is not read here.
     // Numbers that hold only in a state entered in play are not read as lasting ones.
-    if (stateOnly(el.description ?? "")) continue;
-    const text = plain(el.description ?? "").replace(/[^.]*\bgain proficiency\b[^.]*\.\s*(?=if you (?:are )?already\b)/gi, "");
+    if (stateOnly(textOf(el))) continue;
+    const text = plain(textOf(el)).replace(/[^.]*\bgain proficiency\b[^.]*\.\s*(?=if you (?:are )?already\b)/gi, "");
     const has = (name: string) => el.rules.some((r) => r.kind === "stat" && r.name.toLowerCase() === name);
     const has2 = (id?: string) => el.rules.some((r) => r.kind === "grant" && r.id === id);
     const isNew = (r: ARule) =>

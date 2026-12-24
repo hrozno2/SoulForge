@@ -316,11 +316,16 @@ const KEYS = new WeakMap<AElement, string[]>();
  * A choice the player may turn down: one marked optional, or a variant ("Variant Feature", "Optional class feature").
  * Not a choice inside a variant that was taken (C7.5: the Variant Human's increase, skill and feat were left turned
  * down): once the variant is the character's, what it asks for is required. Nor a choice that only carries the name
- * of an owner called a variant.
+ * of an owner called a variant, nor any choice of a subrace or a species' trait.
  */
 export function skippable(rule: { name: string; optional?: boolean }, owner?: { type: string; name?: string }): boolean {
   if (rule.optional) return true;
   if (owner && /variant/i.test(owner.type)) return false;
+  // What a subrace or a species' trait asks for is part of it, whatever it is called: 5e.tools names the Variant
+  // Human's choices after the subrace's short name ("Variant (+1)", "Variant skill"), a variant tiefling's "Variant;
+  // Winged (+2)" and a half-elf descent's "Variant feature (choose 1)". Read as variants they were turned down from
+  // the start and never asked for (audit 2026-12-24); such a choice is the player's to decline only when marked so.
+  if (owner && (owner.type === "Sub Race" || owner.type === "Racial Trait")) return false;
   // The owner's own name inside the choice's label says nothing about the choice (5e.tools' "Variant Noble (Knight)
   // language" is the Knight's language; read as a variant, it was never asked).
   const label = owner?.name ? rule.name.split(owner.name).join(" ") : rule.name;

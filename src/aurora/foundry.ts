@@ -343,7 +343,12 @@ function changeRules(key: string, mode: string, value: unknown, out: AElement[])
     return changeRules(`system.traits.${m[1]}.value`, mode, (value as J)?.value ?? value, out);
   if ((m = /^system\.traits\.(dr|di|dv|ci)\.value$/.exec(key))) {
     const kind = { dr: "DAMAGE_RESISTANCE", di: "DAMAGE_IMMUNITY", dv: "DAMAGE_VULNERABILITY", ci: "CONDITION_IMMUNITY" }[m[1]]!;
-    const list = (Array.isArray(value) ? value : String(value).split(/[,;]/)).map((x) => String(x).trim()).filter(Boolean);
+    const list = (Array.isArray(value) ? value : String(value).split(/[,;]/))
+      .map((x) => String(x).trim())
+      .filter(Boolean)
+      // A condition immunity written as the damage type ("poison" on the 2024 Nature's Ward) is the condition
+      // (Poisoned): there is no condition of that name, and the immunity showed as a second "poison" immunity.
+      .map((x) => (m![1] === "ci" && x.toLowerCase() === "poison" ? "poisoned" : x));
     return list.map((t) => ({ kind: "grant", type: "Condition", id: `ID_INTERNAL_CONDITION_${kind}_${slug(t)}` }) as ARule);
   }
   if (key === "system.traits.languages.value") {

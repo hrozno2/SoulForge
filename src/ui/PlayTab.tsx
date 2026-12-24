@@ -28,6 +28,7 @@ import type { AElement } from "../aurora/types";
 import { Html } from "./Html";
 import { requestRoll, RollModeSwitch, type RollOptions } from "./Dice";
 import { ConditionsPanel } from "./ConditionsPanel";
+import { characterRules } from "../aurora/edition";
 import { applyDamage, applyHealing } from "./hpModel";
 import { FormsPanel } from "./FormsPanel";
 import { HpRollsDialog } from "./HpRolls";
@@ -38,7 +39,7 @@ import { ConditionIcon } from "./conditionIcons";
 import { toggleEquip } from "../aurora/hands";
 import { shortRange } from "../sheets/data";
 import { t } from "../i18n";
-import { CONDITION_TEXT, speedAfterExhaustion } from "./conditions";
+import { conditionText, exhaustionText, speedAfterExhaustion, type RulesEdition } from "./conditions";
 import { Hint } from "./Help";
 import { RollChips, spellRolls } from "./RollChips";
 import type { DcContext } from "./rollInfo";
@@ -1391,6 +1392,8 @@ function Favorites({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: S
 }
 
 export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCharacter }) {
+  // The first class's rules: what exhaustion and the conditions do differs between the 2014 and 2024 books.
+  const rules: RulesEdition = characterRules(r.reg.get(ch.classes[0]?.classId ?? ""));
   const sheet = useMemo(() => buildSheet(r), [r]);
   const head = headerInfo(r);
   const [tab, setTab] = useState<Tab>("actions");
@@ -1470,8 +1473,8 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
           <h1>{ch.name || "Unnamed character"}</h1>
           <p className="hero-sub">
             {[
-              `Walk ${speedAfterExhaustion(sheet.speed, ch.play.exhaustion ?? 0)} ft`,
-              ...sheet.otherSpeeds.map((x) => `${x.kind} ${x.value} ft`),
+              `Walk ${speedAfterExhaustion(sheet.speed, ch.play.exhaustion ?? 0, rules)} ft`,
+              ...sheet.otherSpeeds.map((x) => `${x.kind} ${speedAfterExhaustion(x.value, ch.play.exhaustion ?? 0, rules)} ft`),
               head.size,
               head.species,
               head.alignment !== "-" ? head.alignment : "",
@@ -1629,7 +1632,7 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
               <span>{c}</span>
               <span id={`strip-${c}`} role="tooltip" className="cond-tip">
                 <b>{c}</b>
-                {CONDITION_TEXT[c]}
+                {conditionText(c, rules)}
               </span>
             </span>
           ))}
@@ -1638,8 +1641,8 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
               <ConditionIcon name="Exhaustion" size={20} />
               <span>Exhaustion {ch.play.exhaustion}</span>
               <span id="strip-exh" role="tooltip" className="cond-tip">
-                <b>Exhaustion {ch.play.exhaustion}</b>Each level takes 2 off d20 tests and 5 feet off speed. This level: −
-                {2 * (ch.play.exhaustion ?? 0)} on d20 tests, −{5 * (ch.play.exhaustion ?? 0)} feet of speed.
+                <b>Exhaustion {ch.play.exhaustion}</b>
+                {exhaustionText(ch.play.exhaustion ?? 0, rules)}
               </span>
             </span>
           )}
@@ -1686,11 +1689,15 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
                   <button
                     key={s.name}
                     className="skill-line"
-                    onClick={() => roll(skillLabel(s.name), s.bonus, { kind: "check", ability: s.ability })}
+                    title={s.disadvantage ? `Disadvantage: ${s.disadvantage}` : undefined}
+                    onClick={() => roll(skillLabel(s.name), s.bonus, { kind: "check", ability: s.ability, disadvantage: s.disadvantage })}
                   >
                     <i className={s.level === "none" ? "dot" : s.level === "expertise" ? "dot on x2" : "dot on"} />
                     <small>{ABILITY_SHORT[s.ability]}</small>
-                    <span>{skillLabel(s.name)}</span>
+                    <span>
+                      {skillLabel(s.name)}
+                      {s.disadvantage ? " (disadvantage)" : ""}
+                    </span>
                     <b>{sign(s.bonus)}</b>
                     <em>{s.passive}</em>
                   </button>
@@ -1758,7 +1765,7 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
             {tab === "features" && <Features ch={ch} sheet={sheet} set={set} />}
             {tab === "description" && <Description ch={ch} sheet={sheet} set={set} />}
             {tab === "notes" && <Journal ch={ch} set={set} />}
-            {tab === "conditions" && <ConditionsPanel ch={ch} set={set} />}
+            {tab === "conditions" && <ConditionsPanel ch={ch} set={set} rules={rules} />}
             {tab === "extras" && (
               <>
                 {companions.length === 0 && <p className="muted">No companions. Add them on the Manage tab.</p>}

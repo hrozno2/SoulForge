@@ -1,6 +1,6 @@
 import { ownerTitle } from "./titles";
 import { senseLines } from "./senses";
-import { canonicalName, effectsOfKind } from "../engine/effects";
+import { canonicalName, effectsOfKind, tableEffects } from "../engine/effects";
 import { conceptOf, conceptOfMarker } from "../engine/concepts";
 import type { AElement } from "./types";
 import { evalFormula } from "./stats";
@@ -13,7 +13,7 @@ import {
   type Resolved,
   type SpellPick,
 } from "./engine";
-import { ABILITY_IDS, SKILL_ABILITY, itemLabel, type AbilityId } from "./character";
+import { ABILITY_IDS, SKILL_ABILITY, itemLabel, type AbilityId, type InvItem } from "./character";
 import { isModern as modern } from "./edition";
 import { byEdition, editionOfElement } from "../engine/editionPolicy";
 
@@ -34,6 +34,11 @@ export interface SkillLine {
   bonus: number;
   passive: number;
   level: "none" | "proficient" | "expertise";
+  /**
+   * Why the check is rolled with disadvantage whatever else holds: the worn armor's Stealth column (PHB 2014 p.144,
+   * PHB 2024 armor table), named here ("Plate Armor").
+   */
+  disadvantage?: string;
 }
 
 export interface SpellSlotRow {
@@ -652,6 +657,23 @@ export function weaponAbilityFits(
   return (!o.magicOnly || w.magic) && (!o.notTwoHanded || !w.twoHanded) && (!o.meleeOrMagic || !w.ranged || w.magic);
 }
 
+/** A weapon's properties as 5e.tools tags them (src/aurora/fivetools.ts PROP), apart from its kind and book tags. */
+const PROPERTY_WORDS = new Set([
+  "ammunition",
+  "ammunition (firearm)",
+  "burst fire",
+  "finesse",
+  "heavy",
+  "light",
+  "loading",
+  "reach",
+  "reload",
+  "special",
+  "thrown",
+  "two-handed",
+  "versatile",
+]);
+
 /** Attack lines from equipped weapons and custom attacks. With `carried`, weapons that are only carried count too, once per kind. */
 function buildAttacks(r: Resolved, carried = false): AttackLine[] {
   const s = r.stats;
@@ -665,6 +687,8 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
   // Dueling: +2 damage with a melee weapon held in one hand and no other weapon. The content leaves this to the app.
   const dueling = effectsOfKind(r, "one-hand-melee-damage").reduce((m, x) => Math.max(m, x.effect.value), 0);
   const weaponsHeld = r.character.inventory.filter((i) => i.equipped && i.id && r.reg.get(i.id)?.type === "Weapon").length;
+  // Thrown Weapon Fighting: +2 damage on a hit with a ranged attack made with a thrown weapon.
+  const thrownFx = effectsOfKind(r, "thrown-damage").sort((x, y) => y.effect.value - x.effect.value)[0]?.effect;
   // Weapons mastered: the chosen Weapon Mastery options, named "Longbow (Slow)".
   const dropped = effectsOfKind(r, "drop-property");
   const mastered = new Set(
@@ -735,7 +759,11 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     const atkExtra = s.get(`${kind}:attack`) + s.get("attack") + magicAtk + s.get(`${wname}:attack`);
     const twoHandedWeapon = tags.some((t) => /two.?handed/.test(t)) || it.twoHanded;
     const duel = dueling && kind === "melee" && !twoHandedWeapon && weaponsHeld <= 1 ? dueling : 0;
-    const dmgExtra = s.get(`${kind}:damage`) + s.get("damage") + magicDmg + duel + s.get(`${wname}:damage`);
+    // A weapon with the Thrown property: one that is a ranged weapon (a dart) is always thrown, so the bonus is in its
+    // damage; a melee one (a dagger, a javelin) has it only when thrown, which the line's note says.
+    const thrown = tags.some((t) => t === "thrown" || /_thrown$/.test(t));
+    const thrownExtra = thrownFx && thrown && ranged ? thrownFx.value : 0;
+    const dmgExtra = s.get(`${kind}:damage`) + s.get("damage") + magicDmg + duel + thrownExtra + s.get(`${wname}:damage`);
     const ownDmg =
       it.twoHanded && el.setters.versatile
         ? { value: el.setters.versatile.value, attrs: el.setters.damage?.attrs ?? {} }
@@ -763,6 +791,19 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
             .replace(/_/g, " ")
             .toLowerCase(),
       );
+    // 5e.tools states a weapon's properties as plain words ("finesse", "thrown") and its range apart: shown too, the
+    // range with the property it belongs to ("thrown (20/60)", "ammunition (150/600)"). Only Aurora's ids were read,
+    // so a 5e.tools Longbow's line showed neither its properties nor its range (audit 2026-12-24).
+    const range = el.setters.range?.value?.trim();
+    let rangeShown = false;
+    for (const t of tags) {
+      if (!PROPERTY_WORDS.has(t) || lost.some((p) => t.toUpperCase().endsWith(p))) continue;
+      const word = t === "ammunition (firearm)" ? "ammunition" : t;
+      const withRange = !!range && !rangeShown && (word === "thrown" || word === "ammunition");
+      if (withRange) rangeShown = true;
+      props.push(withRange ? `${word} (${range})` : word);
+    }
+    if (el.origin === "5etools" && range && !rangeShown) props.push(`range ${range}`);
     const versatile = el.setters.versatile?.value;
     const edit = r.character.attackEdits?.[it.uid];
     const line: AttackLine = {
@@ -775,12 +816,14 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
       damage: edit?.damage?.trim() || (dmg ? `${dmg.value}${mods(ability) + dmgExtra ? signed(mods(ability) + dmgExtra) : ""}` : ""),
       damageType: edit?.damageType ?? dmg?.attrs.type ?? "",
       properties: [
-        ...props.filter((x) => !(versatile && x === "versatile")),
-        versatile && !it.twoHanded ? `versatile (${versatile})` : "",
-        it.twoHanded ? "two-handed" : "",
-      ]
-        .filter(Boolean)
-        .join(", "),
+        ...new Set(
+          [
+            ...props.filter((x) => !(versatile && x === "versatile")),
+            versatile && !it.twoHanded ? `versatile (${versatile})` : "",
+            it.twoHanded ? "two-handed" : "",
+          ].filter(Boolean),
+        ),
+      ].join(", "),
       notes:
         edit?.notes ??
         [
@@ -788,6 +831,7 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
           monkWeapon && (martialUsed || (ability === "dexterity" && !finesse))
             ? `Martial Arts${martialUsed ? ` d${martialDie}` : ""}${ability === "dexterity" && !finesse ? ", Dexterity" : ""}`
             : "",
+          thrownFx && thrown ? (ranged ? thrownFx.note : `+${thrownFx.value} damage when thrown (${thrownFx.note})`) : "",
           el.setters.critRange ? `critical hit on ${el.setters.critRange.value}–20` : "",
         ]
           .filter(Boolean)
@@ -876,6 +920,58 @@ export function grantSource(r: Resolved, p: Pick<SpellPick, "from">): string | u
   return el.name;
 }
 
+/**
+ * The worn armor that gives disadvantage on Dexterity (Stealth) checks, by name, or nothing: the armor table's Stealth
+ * column (PHB 2014 p.144; PHB 2024), which the content keeps on the armor ("stealth": Disadvantage). Not for armor
+ * whose own text takes it away (mithral: "the mithral version of the armor doesn't"), nor for medium armor on a
+ * character whose feature says so ("Wearing medium armor doesn't impose disadvantage on your Dexterity (Stealth)
+ * checks": the 2014 Medium Armor Master). The setter was written and read nowhere (audit 2026-12-24).
+ */
+export function stealthDisadvantage(r: Resolved): string | undefined {
+  for (const it of r.character.inventory) {
+    const el = it.equipped && it.id ? r.reg.get(it.id) : undefined;
+    if (!el || el.type !== "Armor" || !/disadvantage/i.test(el.setters.stealth?.value ?? "")) continue;
+    if (/imposes disadvantage on dexterity \(stealth\) checks[^.]*\bdoesn['’]t\b/i.test(stripHtml(el.description))) continue;
+    const kind = lc(el.setters.armor?.value ?? "");
+    if (
+      kind &&
+      r.active.some((a) =>
+        new RegExp(`wearing ${kind} armor doesn['’]t impose disadvantage on your dexterity \\(stealth\\) checks`, "i").test(
+          stripHtml(a.el.description),
+        ),
+      )
+    )
+      continue;
+    return itemLabel(it, el.name);
+  }
+  return undefined;
+}
+
+/** Whether what is put in this item weighs nothing on its bearer: "weighs 15 pounds, regardless of its contents". */
+function weightlessInside(it: InvItem, r: Resolved): boolean {
+  const el = it.id ? r.reg.get(it.id) : undefined;
+  const text = `${el?.name ?? ""} ${it.custom?.name ?? ""} ${it.label ?? ""} ${stripHtml(el?.description ?? "")} ${it.custom?.description ?? ""}`;
+  return /regardless of (?:its|their) contents|\b(?:bag of holding|handy haversack|portable hole)\b/i.test(text);
+}
+
+/**
+ * Carrying capacity: Strength x 15, doubled for each size above Medium and halved for Tiny (PHB 2014 p.176; PHB 2024,
+ * Carrying Capacity), and doubled again by what the content says doubles it ("carrying capacity:doublings": Powerful
+ * Build's "one size larger", the Bear's "is doubled"). It was Strength x 15 for everyone (audit 2026-12-24).
+ */
+function carryingCapacity(r: Resolved, size: string | undefined): number {
+  const steps = /tiny/i.test(size ?? "")
+    ? -1
+    : /large/i.test(size ?? "")
+      ? 1
+      : /huge/i.test(size ?? "")
+        ? 2
+        : /gargantuan/i.test(size ?? "")
+          ? 3
+          : 0;
+  return Math.round(r.stats.get("strength") * 15 * 2 ** (steps + Math.max(0, r.stats.get("carrying capacity:doublings"))) * 10) / 10;
+}
+
 export function buildSheet(r: Resolved): SheetData {
   const s = r.stats;
   const prof = s.get("proficiency");
@@ -886,6 +982,7 @@ export function buildSheet(r: Resolved): SheetData {
     save: s.get(`${id}:save`),
     saveProficient: s.get(`${id}:save:proficiency`) > 0,
   }));
+  const noisy = stealthDisadvantage(r);
   const skills: SkillLine[] = Object.entries(SKILL_ABILITY).map(([name, ability]) => {
     const p = s.get(`${name}:proficiency`);
     return {
@@ -894,6 +991,7 @@ export function buildSheet(r: Resolved): SheetData {
       bonus: s.get(name),
       passive: s.get(`${name}:passive`),
       level: p >= prof * 2 && prof > 0 ? "expertise" : p > 0 ? "proficient" : "none",
+      ...(name === "stealth" && noisy ? { disadvantage: noisy } : {}),
     };
   });
 
@@ -993,9 +1091,19 @@ export function buildSheet(r: Resolved): SheetData {
     if (pool) f.consumes = { id: pool.id, name: pool.name, amount: Number(el?.setters.consumes?.attrs?.amount) || 1 };
   }
 
+  // What is kept in a Bag of Holding, a Handy Haversack or a Portable Hole adds nothing to the load: the bag "weighs
+  // 15 pounds, regardless of its contents" (DMG). The contents were counted (audit 2026-12-24).
+  const byUid = new Map(r.character.inventory.map((i) => [i.uid, i]));
+  const stowedAway = (i: InvItem): boolean => {
+    for (let step = 0, at = i.container ? byUid.get(i.container) : undefined; at && step < 8; step++) {
+      if (weightlessInside(at, r)) return true;
+      at = at.container ? byUid.get(at.container) : undefined;
+    }
+    return false;
+  };
   const carried =
     r.character.inventory.reduce(
-      (n, i) => n + itemWeight(i.id ? r.reg.get(i.id) : undefined) * i.qty + (i.custom?.weight ?? 0) * i.qty,
+      (n, i) => (stowedAway(i) ? n : n + itemWeight(i.id ? r.reg.get(i.id) : undefined) * i.qty + (i.custom?.weight ?? 0) * i.qty),
       0,
     ) +
     Object.values(r.character.coins).reduce((n, c) => n + c, 0) / 50;
@@ -1022,7 +1130,7 @@ export function buildSheet(r: Resolved): SheetData {
     attacks: buildAttacks(r).filter((a) => !a.hiddenByEdit),
     attacksAll: buildAttacks(r),
     attacksCarried: buildAttacks(r, true).filter((a) => !a.hiddenByEdit),
-    weight: { carried: Math.round(carried * 10) / 10, capacity: s.get("strength") * 15 },
+    weight: { carried: Math.round(carried * 10) / 10, capacity: carryingCapacity(r, sizeEl?.el.name) },
     attunement: { current: s.get("attunement:current"), max: s.get("attunement:max") },
     size: sizeEl?.el.name,
     // Every sense once, at its range from its statistic, so a feature that extends it shows (W3) and two sources of
@@ -1201,9 +1309,14 @@ function featureAttacks(r: Resolved): AttackLine[] {
   const fromData: AttackLine[] = [];
   const seenNames = new Set<string>();
   const withData = new Set<string>();
-  for (const a of r.active)
+  for (const a of r.active) {
+    // A feature that changes the Unarmed Strike's die (the 2024 Unarmed Fighting feat) is on that strike's own line:
+    // its data's "Unarmed Strike (Weapon in Hand)" and "(Empty Hand)" would say the same twice more, without the
+    // character's other bonuses, and the 2014 option has no such data.
+    const onStrike = tableEffects(a.el).some((e) => e.kind === "unarmed-die");
     for (const at of a.el.attacks ?? []) {
       withData.add(a.el.id);
+      if (onStrike && /^unarmed strike\b/i.test(at.name)) continue;
       if (seenNames.has(at.name.toLowerCase())) continue;
       seenNames.add(at.name.toLowerCase());
       const abil =
@@ -1238,6 +1351,7 @@ function featureAttacks(r: Resolved): AttackLine[] {
         notes: a.el.name,
       });
     }
+  }
   const prof = s.get("proficiency");
   const str = s.get("strength:modifier");
   const dex = s.get("dexterity:modifier");
@@ -1281,9 +1395,19 @@ function featureAttacks(r: Resolved): AttackLine[] {
 
 function unarmedStrike(r: Resolved): AttackLine {
   const s = r.stats;
-  const martial = s.get("martial arts:dice");
+  const worn = r.character.inventory.map((i) => (i.equipped && i.id ? r.reg.get(i.id) : undefined)).filter((e): e is AElement => !!e);
+  // Martial Arts holds "while you aren't wearing armor or wielding a shield" (PHB 2014 p.78, PHB 2024): in armor or
+  // behind a shield the strike is 1 + Strength again, as a monk weapon's line already was (audit 2026-12-24).
+  const martial = worn.some((e) => e.type === "Armor") ? 0 : s.get("martial arts:dice");
   const fighting = s.get("unarmed fighting:size");
-  const dice = effectsOfKind(r, "unarmed-die");
+  // Unarmed Fighting's d6 is a d8 with no weapon and no shield in hand.
+  const handsFull = worn.some(
+    (e) => e.type === "Weapon" || (e.type === "Armor" && (/shield/i.test(e.setters.armor?.value ?? "") || /shield/i.test(e.name))),
+  );
+  const dice = effectsOfKind(r, "unarmed-die").map((x) => ({
+    ...x,
+    effect: { ...x.effect, die: !handsFull && x.effect.emptyDie ? x.effect.emptyDie : x.effect.die },
+  }));
   const brawler = dice.reduce((m, x) => Math.max(m, x.effect.die), 0);
   const die = Math.max(martial, fighting, brawler);
   const str = s.get("strength:modifier");
@@ -1305,6 +1429,6 @@ function unarmedStrike(r: Resolved): AttackLine {
     damage: die > 0 ? `1d${die}${extra ? signed(extra) : ""}` : String(Math.max(1, 1 + extra)),
     damageType: "bludgeoning",
     properties: "",
-    notes: notes.join("; "),
+    notes: [...new Set(notes)].join("; "),
   };
 }

@@ -49,8 +49,18 @@ export const STAT_FIXES: Record<string, [string, string, string][]> = {
  * text only ("aura of the sentinel:initiative"), and the paladin's initiative lacked it (found 2026-11-17 by the rules
  * check's own initiative).
  */
+/** Aurora keeps the aura's number for the text only ("aura of protection:save bonus": the Charisma modifier, at least 1). */
+const AURA_OF_PROTECTION = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].map((a) => ({
+  name: `${a}:save:misc`,
+  value: "aura of protection:save bonus",
+}));
 export const STATS_ADD: Record<string, { name: string; value: string; bonus?: string }[]> = {
   ID_WOTC_TCOE_ARCHETYPE_FEATURE_OATH_OF_THE_WATCHERS_AURA_OF_THE_SENTINEL: [{ name: "initiative", value: "proficiency" }],
+  // Aura of Protection: "whenever you or a friendly creature within 10 feet of you must make a saving throw, the
+  // creature gains a bonus to the saving throw equal to your Charisma modifier (with a minimum bonus of +1)" (PHB 2014
+  // p.85; PHB 2024 the same for "you and your allies"). The paladin's own saves lacked it (audit 2026-12-24).
+  ID_WOTC_PHB_CLASS_FEATURE_PALADIN_AURA_OF_PROTECTION: AURA_OF_PROTECTION,
+  ID_WOTC_PHB24_CLASS_FEATURE_PALADIN_AURA_OF_PROTECTION: AURA_OF_PROTECTION,
 };
 
 /**

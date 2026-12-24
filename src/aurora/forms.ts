@@ -106,7 +106,11 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
   ) as Record<Ability, number>;
   if (keepsMind) notes.push("Intelligence, Wisdom and Charisma are yours.");
 
-  // Saves and skills: the beast's, or for Wild Shape the better of the beast's and yours where you are proficient.
+  // Saves and skills: the beast's. In Wild Shape the character keeps their skill and saving throw proficiencies "in
+  // addition to gaining those of the creature" (PHB 2014 p.67; PHB 2024: "use your Proficiency Bonus for them"): where
+  // they are proficient, the form's ability modifier with their own proficiency (expertise and other bonuses with it),
+  // or the stat block's own bonus when that is higher. The character's whole bonus was compared before, so a druid
+  // trained in Athletics had a Brown Bear's bare +4 (audit 2026-12-24).
   const beastSkills = new Map(
     (set.skills?.value ?? "")
       .split(",")
@@ -118,14 +122,16 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
     ABILITIES.map((a) => {
       const fromBeast = mod(abilities[a]);
       const mine = own(a);
-      return [a, keepsMind && mine.saveProficient ? Math.max(fromBeast, mine.save) : fromBeast];
+      return [a, keepsMind && mine.saveProficient ? Math.max(fromBeast, fromBeast + (mine.save - mine.mod)) : fromBeast];
     }),
   ) as Record<Ability, number>;
   const skills = sh.skills.map((s) => {
     const beastBonus = beastSkills.get(s.name.toLowerCase()) ?? mod(abilities[s.ability as Ability] ?? 10);
-    return { name: s.name, bonus: keepsMind && s.level !== "none" ? Math.max(beastBonus, s.bonus) : beastBonus };
+    const ability = s.ability as Ability;
+    const trained = mod(abilities[ability] ?? 10) + (s.bonus - own(ability).mod);
+    return { name: s.name, bonus: keepsMind && s.level !== "none" ? Math.max(beastBonus, trained) : beastBonus };
   });
-  if (keepsMind) notes.push("Skills and saves you are proficient in use your bonus when it is higher.");
+  if (keepsMind) notes.push("Skills and saves you are proficient in add your proficiency bonus to the form's ability modifier.");
 
   let ac = num(set.ac?.value);
   let hp = num(set.hp?.value);

@@ -30,6 +30,7 @@ import { outdatedFiveTools } from "../aurora/content";
 import { DetailPanel } from "./DetailPanel";
 import { UpdateBanner } from "./UpdateBanner";
 import { DicePanel, setRollContext } from "./Dice";
+import { characterRules } from "../aurora/edition";
 import { LearnBody, UiProvider } from "./Learn";
 import { allLayouts, FloatingProvider, restoreLayouts, type FloatWindow } from "./Floating";
 import { BookIndex } from "../aurora/books";
@@ -356,8 +357,14 @@ export function App() {
     if (next !== character) setCharacter(next);
   }, [character, r]);
   useEffect(
-    () => setRollContext({ conditions: character.play.conditions, exhaustion: character.play.exhaustion ?? 0 }),
-    [character.play.conditions, character.play.exhaustion],
+    () =>
+      setRollContext({
+        conditions: character.play.conditions,
+        exhaustion: character.play.exhaustion ?? 0,
+        // The first class's rules decide what exhaustion and Grappled do (2014 or 2024), as they do the long rest.
+        rules: characterRules(r.reg.get(character.classes[0]?.classId ?? "")),
+      }),
+    [character.play.conditions, character.play.exhaustion, character.classes, r.reg],
   );
 
   // Autosave the open character, and keep a copy in the library.

@@ -277,7 +277,9 @@ function changeRules(key: string, mode: string, value: unknown, out: AElement[])
   if ((m = /^system\.attributes\.movement\.(walk|fly|swim|climb|burrow)$/.exec(key)) && val) {
     const mode1 = m[1];
     if (add) return [stat(mode1 === "walk" ? "innate speed:misc" : `innate speed:${mode1}:misc`, val)];
-    if (set) return [stat(mode1 === "walk" ? "innate speed" : `innate speed:${mode1}`, val, `speed ${mode1}`)];
+    // A speed set to a number is what the speed is: the best of those stated counts ("base"), so the same speed
+    // in a species' data and in a feature's is not added up.
+    if (set) return [stat(mode1 === "walk" ? "innate speed" : `innate speed:${mode1}`, val, "base")];
   }
   if (key === "system.attributes.init.bonus" && val) return [stat("initiative", val)];
   if (key === "flags.dnd5e.initiativeAlert") return "display";

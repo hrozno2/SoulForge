@@ -82,7 +82,7 @@ export const STAT_DICTIONARY: StatKind[] = [
     pattern: /^(?:attack|damage|(?:melee|ranged)(?: weapon)?:(?:attack|damage)|extra attack:count|unarmed strike:(?:damage|dice|attack))$/,
     readBy: "sheet.ts attacks",
   },
-  { kind: "carrying", pattern: /^(?:carrying capacity|attunement:max|encumbrance:.+)$/, readBy: "sheet.ts" },
+  { kind: "carrying", pattern: /^(?:carrying capacity(?::doublings)?|attunement:max|encumbrance:.+)$/, readBy: "sheet.ts" },
   {
     kind: "companion",
     pattern: new RegExp(

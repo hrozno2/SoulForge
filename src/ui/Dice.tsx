@@ -1,6 +1,6 @@
 import { DiceBag } from "./icons";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { combine, effectsFor, type RollKind } from "./conditions";
+import { combine, effectsFor, type RollKind, type RulesEdition } from "./conditions";
 
 export interface RollResult {
   label: string;
@@ -131,6 +131,8 @@ export interface RollOptions {
   ability?: string;
   /** A difficulty class to compare the total against. */
   dc?: number;
+  /** Why this roll has disadvantage of its own (worn armor on a Stealth check: "Plate Armor"). */
+  disadvantage?: string;
 }
 
 export function requestRoll(label: string, expr: string, done?: (r: RollResult) => void, opts?: RollOptions): void {
@@ -138,8 +140,8 @@ export function requestRoll(label: string, expr: string, done?: (r: RollResult) 
 }
 
 /** The character's current conditions, kept here so every roll can see them. Set by the app. */
-let rollContext = { conditions: [] as string[], exhaustion: 0 };
-export function setRollContext(c: { conditions: string[]; exhaustion: number }): void {
+let rollContext: { conditions: string[]; exhaustion: number; rules?: RulesEdition } = { conditions: [], exhaustion: 0 };
+export function setRollContext(c: { conditions: string[]; exhaustion: number; rules?: RulesEdition }): void {
   rollContext = c;
 }
 
@@ -271,12 +273,16 @@ export function DicePanel() {
   const roll = (e: string, label = "", opts: RollOptions = {}) => {
     const clean = e.replace(/\s+/g, "");
     const isD20 = /^1d20([+-]\d+)*$/i.test(clean);
-    const fx = isD20 && opts.kind ? effectsFor(opts.kind, opts.ability, rollContext.conditions, rollContext.exhaustion) : null;
+    const fx =
+      isD20 && opts.kind ? effectsFor(opts.kind, opts.ability, rollContext.conditions, rollContext.exhaustion, rollContext.rules) : null;
     const expression = fx && fx.penalty ? `${clean}${fx.penalty}` : e;
     const notes = fx ? [...fx.notes] : [];
+    // The roll's own disadvantage (armor on a Stealth check), named on the roll card.
+    const ownDis = isD20 && opts.disadvantage ? 1 : 0;
+    if (ownDis) notes.push(`${opts.disadvantage}: disadvantage`);
     // The switch on the sheet and the conditions together decide advantage: any of each cancel out.
     const finalMode = isD20
-      ? combine((mode === "adv" ? 1 : 0) + (fx?.mode === "adv" ? 1 : 0), (mode === "dis" ? 1 : 0) + (fx?.mode === "dis" ? 1 : 0))
+      ? combine((mode === "adv" ? 1 : 0) + (fx?.mode === "adv" ? 1 : 0), (mode === "dis" ? 1 : 0) + (fx?.mode === "dis" ? 1 : 0) + ownDis)
       : "none";
     const r = rollExpression(expression, label);
     if (!r) return null;

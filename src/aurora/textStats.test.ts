@@ -111,7 +111,9 @@ describe("lasting numbers read from a feature's text", () => {
     applyArmorBonus([old, now, none]);
     expect((old as { rules: unknown[] }).rules).toEqual([{ kind: "stat", name: "ac:misc", value: "1", equipped: "[armor:any]" }]);
     expect((now as { rules: unknown[] }).rules).toEqual([{ kind: "stat", name: "ac:misc", value: "1", equipped: "[armor:any]" }]);
-    expect((none as { rules: unknown[] }).rules).toEqual([]);
+    // A bonus stated with no condition is the character's (the 2024 Warforged's Integrated Protection: "You gain a +1
+    // bonus to your Armor Class."). It was left unread before the audit of 2026-12-24.
+    expect((none as { rules: unknown[] }).rules).toEqual([{ kind: "stat", name: "ac:misc", value: "1" }]);
   });
 
   // The Scout's Survivalist (found 2026-11-17): expertise in Nature and Survival with no proficiency, because its

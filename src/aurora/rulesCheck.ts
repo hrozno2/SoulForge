@@ -924,16 +924,26 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       wisdom: "wis",
       charisma: "cha",
     };
+    // The Paladin's Aura of Protection, by its own rule (PHB 2014 p.85; PHB 2024): from Paladin level 6 every saving
+    // throw of the paladin's gains the Charisma modifier, at least +1. Counted here and left out of the named parts,
+    // so a paladin whose content lacks it is a finding (the 2014 one had none, and nothing said so: audit 2026-12-24).
+    const aura =
+      refs.some((x) => x.el && /^paladin$/i.test(x.el.name.replace(/\s*\(.*\)$/, "")) && x.c.level >= 6) &&
+      r.active.some((x) => /^(?:level \d+:\s*)?aura of protection$/i.test(x.el.name))
+        ? Math.max(1, mod("charisma"))
+        : 0;
+    const noAura = (list: { from: string; value: number }[]) =>
+      list.filter((p) => !(aura && /^(?:level \d+:\s*)?aura of protection$/i.test(p.from)));
     for (const a of sh.abilities) {
       // Trained by a proficiency the character has, or by a feature that gives the training as a number (Diamond Soul).
       const trained = had.has(`save:${ABBR[a.id]}`) || r.stats.parts(`${a.id}:save:proficiency`).length > 0;
-      const want = a.mod + (trained ? P : 0) + total(`${a.id}:save:misc`, `${a.id}:save`);
+      const others = noAura(parts(`${a.id}:save:misc`, `${a.id}:save`)).reduce((t, p) => t + p.value, 0);
+      const want = a.mod + (trained ? P : 0) + aura + others;
       if (a.save !== want)
         add(
           "Saving throw bonus",
-          `${a.id}: ${a.save}, the rules give ${want} (modifier ${a.mod}${trained ? `, proficiency ${P}` : ""}${parts(
-            `${a.id}:save:misc`,
-            `${a.id}:save`,
+          `${a.id}: ${a.save}, the rules give ${want} (modifier ${a.mod}${trained ? `, proficiency ${P}` : ""}${aura ? `, Aura of Protection ${aura}` : ""}${noAura(
+            parts(`${a.id}:save:misc`, `${a.id}:save`),
           )
             .map((x) => `, ${x.from} ${x.value}`)
             .join("")})`,
@@ -1547,16 +1557,21 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       .replace(/\s*,?\s*[+-]\d+$/, "")
       .replace(/\s*\(.*\)\s*$/, "")
       .toLowerCase();
+    // The Archery fighting style by its own rule (PHB 2014 p.72; PHB 2024): +2 to attack rolls with ranged weapons.
+    // Counted here and left out of the named parts, so an archer whose content lacks it is a finding.
+    const styled = (name: string) =>
+      r.active.some((x) => new RegExp(`^(?:fighting style:\\s*)?${name}$`, "i").test(lc(x.el.name).replace(/^level \d+:\s*/, "")));
+    const archery = ranged && styled("archery") ? 2 : 0;
     const parts = [
       ...r.stats.parts(`${ranged ? "ranged" : "melee"}:attack`),
       ...r.stats.parts("attack"),
       ...r.stats.parts(`${wname}:attack`),
-    ];
-    const want = m + (proficient ? sh.proficiency : 0) + magic + parts.reduce((t, p) => t + p.value, 0);
+    ].filter((p) => !(archery && /^(?:level \d+:\s*|fighting style:\s*)?archery$/i.test(p.from)));
+    const want = m + (proficient ? sh.proficiency : 0) + magic + archery + parts.reduce((t, p) => t + p.value, 0);
     if (a.bonus !== want && !(a.id && ch.attackEdits?.[a.id]?.bonusAdjust))
       add(
         "Weapon attack bonus",
-        `${a.name}: +${a.bonus}, the rules give +${want}${parts.length ? ` (with ${parts.map((p) => `${p.from} ${p.value}`).join(", ")})` : ""}`,
+        `${a.name}: +${a.bonus}, the rules give +${want}${archery ? " (with Archery 2)" : ""}${parts.length ? ` (with ${parts.map((p) => `${p.from} ${p.value}`).join(", ")})` : ""}`,
       );
     // The damage, judged here too (the audit's R13: only the attack bonus was): the weapon's die (its versatile die
     // in two hands; a Monk's Martial Arts die when that is larger, by the class tables of both Player's Handbooks),
@@ -1584,20 +1599,26 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
                 : 4;
       const single = /^1d(\d+)$/.exec(own.trim());
       const die = monkWeapon && single && martialArts > Number(single[1]) ? `1d${martialArts}` : own;
-      const dueling = r.active.some((x) => /^(?:fighting style:\s*)?dueling$/i.test(lc(x.el.name).replace(/^level \d+:\s*/, "")));
+      const dueling = styled("dueling");
       const held = ch.inventory.filter((i) => i.equipped && i.id && reg.get(i.id)?.type === "Weapon").length;
       const duel = dueling && !ranged && !twoHandedTag && !it?.twoHanded && held <= 1 ? 2 : 0;
+      // Thrown Weapon Fighting (TCE p.42; PHB 2024): +2 damage on a ranged attack with a thrown weapon. A ranged
+      // weapon with the Thrown property (a dart) is always thrown; a melee one's line shows the hand-held damage.
+      const thrown = ranged && prop("thrown") && styled("thrown weapon fighting") ? 2 : 0;
+      // Dueling's 2 is counted above, under its condition: a part of that name is the same 2 again (the 2024 feat's
+      // side data stated it with no condition, and it was counted twice).
       const dparts = [
         ...r.stats.parts(`${ranged ? "ranged" : "melee"}:damage`),
         ...r.stats.parts("damage"),
         ...r.stats.parts(`${wname}:damage`),
-      ];
-      const flat = m + (it?.magic ?? 0) + (Number(el.setters.damageBonus?.value) || 0) + duel + dparts.reduce((t, p) => t + p.value, 0);
+      ].filter((p) => !(dueling && /^(?:level \d+:\s*|fighting style:\s*)?dueling$/i.test(p.from)));
+      const flat =
+        m + (it?.magic ?? 0) + (Number(el.setters.damageBonus?.value) || 0) + duel + thrown + dparts.reduce((t, p) => t + p.value, 0);
       const wantDamage = die ? `${die}${flat ? (flat > 0 ? `+${flat}` : String(flat)) : ""}` : "";
       if (die && a.damage.replace(/\s+/g, "") !== wantDamage.replace(/\s+/g, ""))
         add(
           "Weapon damage",
-          `${a.name}: ${a.damage}, the rules give ${wantDamage}${duel ? " (with Dueling 2)" : ""}${dparts.length ? ` (with ${dparts.map((p) => `${p.from} ${p.value}`).join(", ")})` : ""}`,
+          `${a.name}: ${a.damage}, the rules give ${wantDamage}${duel ? " (with Dueling 2)" : ""}${thrown ? " (with Thrown Weapon Fighting 2)" : ""}${dparts.length ? ` (with ${dparts.map((p) => `${p.from} ${p.value}`).join(", ")})` : ""}`,
         );
     }
   }

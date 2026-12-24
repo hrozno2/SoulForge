@@ -117,12 +117,28 @@ export function applyArmorBonus(out: AElement[]): number {
       /a \+(\d+) bonus to (?:ac|armor class) while you(?:'re| are) wielding a separate melee weapon in each (?:of your )?hands?/i,
       "[primary:any],[secondary:any]",
     ],
+    // "While wearing heavy armor, you gain a +1 bonus to AC" (the Forge Domain's Soul of the Forge, XGE p.19: no rule
+    // at all before 2026-12-24).
+    [/while (?:you(?:'re| are) )?wearing heavy armor,? you gain a \+(\d+) bonus to (?:ac|armor class)\b/i, "[armor:heavy]"],
   ];
+  // A bonus with no condition, stated as a sentence of its own: "You gain a +1 bonus to your Armor Class." (the 2024
+  // Warforged's Integrated Protection, Eberron: Forge of the Artificer; the 2019 one has it from the side data). Not a
+  // benefit under a heading ("Armor of the Spirit You gain a +2 bonus...", which holds while something is summoned).
+  const PLAIN = /^(?:[^.:]*: )?you gain a \+(\d+) bonus to (?:your )?(?:ac|armor class)\.$/i;
   for (const el of out) {
     if (el.origin !== "5etools" || /Item|Armor|Weapon/.test(el.type)) continue;
     const text = plain(el.description ?? "");
     const form = FORMS.find(([re]) => re.test(text));
-    if (!form) continue;
+    if (!form) {
+      if (!USES_TYPES.has(el.type) || stateOnly(el.description ?? "")) continue;
+      const m = lastingSentences(text)
+        .map((x) => PLAIN.exec(x.trim()))
+        .find(Boolean);
+      if (!m || el.rules.some((r) => r.kind === "stat" && /^ac(?::|$)/i.test(r.name))) continue;
+      el.rules = [...el.rules, stat("ac:misc", m[1])];
+      n++;
+      continue;
+    }
     const m = form[0].exec(text)!;
     const when = form[1];
     const mine = el.rules.filter((r) => r.kind === "stat" && r.name.toLowerCase() === "ac:misc" && String(r.value) === m[1]);
@@ -132,6 +148,73 @@ export function applyArmorBonus(out: AElement[]): number {
       );
     } else el.rules = [...el.rules, stat("ac:misc", m[1], { equipped: when })];
     n++;
+  }
+  return n;
+}
+
+/**
+ * What an item's own sentence says of its bonus, where the data gives only the number (audit 2026-12-24):
+ * - "you gain a +2 bonus to AC if you are wearing no armor and using no shield" (Bracers of Defense, DMG 2014 p.156 and
+ *   DMG 2024; the Badge of the Watch: "if you aren't using a shield"): the bonus gets that condition. It held in plate
+ *   and behind a shield before.
+ * - "a +2 bonus to AC against ranged attacks" (the Arrow-Catching Shield), "against the triggering attack" (a
+ *   reaction): no standing armor class, so the number is taken off the sheet's AC and stays in the item's text.
+ * - "you have proficiency with the longbow and shortbow, and you gain a +2 bonus to damage rolls ... made with such
+ *   weapons" (Bracers of Archery): the bonus is those weapons', not every ranged weapon's (a light crossbow had it).
+ */
+export function applyItemConditions(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !/^(?:Magic Item|Item|Armor|Weapon)$/.test(el.type)) continue;
+    const isAc = (r: ARule) => r.kind === "stat" && r.name.toLowerCase() === "ac:misc" && !(r as { equipped?: string }).equipped;
+    const isDamage = (r: ARule) => r.kind === "stat" && /^(?:ranged|melee):damage$/i.test(r.name) && el.type !== "Weapon";
+    if (!el.rules.some((r) => isAc(r) || isDamage(r))) continue;
+    const text = plain(el.description ?? "");
+    let changed = false;
+    const rules: ARule[] = [];
+    for (const r of el.rules) {
+      if (isAc(r)) {
+        const value = String((r as { value: string }).value);
+        const own = text
+          .split(/(?<=[.!?])\s+/)
+          .find((x) => new RegExp(`\\+${value} bonus to (?:your )?(?:ac|armor class)\\b`, "i").test(x));
+        if (own && /bonus to (?:your )?(?:ac|armor class) against\b/i.test(own)) {
+          changed = true;
+          continue;
+        }
+        const when = !own
+          ? undefined
+          : /wearing no armor and using no shield|(?:do not|don't) wear armor or use a shield/i.test(own)
+            ? "[armor:none],[shield:none]"
+            : /(?:aren't|are not) using a shield|using no shield/i.test(own)
+              ? "[shield:none]"
+              : /(?:aren't|are not) wearing armor|wearing no armor/i.test(own)
+                ? "[armor:none]"
+                : undefined;
+        if (when) {
+          rules.push({ ...r, equipped: when } as ARule);
+          changed = true;
+          continue;
+        }
+      }
+      if (isDamage(r)) {
+        const value = String((r as { value: string }).value);
+        const m = new RegExp(
+          `proficiency with the ([a-z ]+?) and (?:the )?([a-z ]+?),? and you gain a \\+${value} bonus to damage rolls (?:on ranged attacks )?made with such weapons`,
+          "i",
+        ).exec(text);
+        if (m) {
+          for (const w of [m[1], m[2]]) rules.push({ ...r, name: `${w.trim().toLowerCase()}:damage` } as ARule);
+          changed = true;
+          continue;
+        }
+      }
+      rules.push(r);
+    }
+    if (changed) {
+      el.rules = rules;
+      n++;
+    }
   }
   return n;
 }
@@ -1006,16 +1089,28 @@ export function speedFromText(text: string): ARule[] {
       burrowing: "burrow",
       burrow: "burrow",
     };
-    // A speed stated as a number: "You have a climbing speed of 25 feet", "a magical flying speed of 60 feet".
+    // A speed that holds while something there for a turn exists ("... spectral draconic wings from your back that
+    // vanish at the end of your turn. While the wings exist, you have a flying speed equal to your walking speed":
+    // Wings Unfurled, FTD p.13) is not the character's standing speed. Wings that stay until dismissed (the Divine
+    // Soul's Otherworldly Wings) still are.
+    if (
+      /^while (?:the|your|this|these|that|those|it|they)\b/i.test(s.trim()) &&
+      /\b(?:vanish|disappear|end)(?:es|s)? at the end of (?:your|the|that) turn\b/i.test(text)
+    )
+      continue;
+    // A speed stated as a number: "You have a climbing speed of 25 feet", "a magical flying speed of 60 feet". It is
+    // what the speed is ("base": the best of those stated counts), not an amount on top of the same speed in the
+    // species' own data: an Aarakocra flew 100 feet, a Triton swam 60, the trait's sentence added to the species'
+    // number (audit 2026-12-24).
     if (/\byou (?:also )?(?:gain|have)\b/i.test(s) && !CONDITIONAL.test(s))
       for (const m of s.matchAll(/\b(climbing|swimming|flying|burrowing) speed of (\d+) feet/gi))
-        out.push(stat(`innate speed:${kinds[m[1].toLowerCase()]}`, m[2], { bonus: `speed ${kinds[m[1].toLowerCase()]}` }));
+        out.push(stat(`innate speed:${kinds[m[1].toLowerCase()]}`, m[2], { bonus: "base" }));
     for (const m of s.matchAll(
       /((?:climbing|climb|swimming|swim|flying|fly|burrowing|burrow) speed(?: and an? (?:climbing|climb|swimming|swim|flying|fly|burrowing|burrow) speed)?) equal to your (?:walking )?speed/gi,
     )) {
       if (!/you (?:also )?(?:gain|have)/i.test(s) || CONDITIONAL.test(s)) continue;
       for (const k of m[1].toLowerCase().match(/climbing|climb|swimming|swim|flying|fly|burrowing|burrow/g) ?? [])
-        out.push(stat(`innate speed:${kinds[k]}`, "speed"));
+        out.push(stat(`innate speed:${kinds[k]}`, "speed", { bonus: "base" }));
     }
   }
   return out;
@@ -1061,6 +1156,68 @@ export function checkBonusFromText(text: string): ARule[] {
       // "(minimum of +1)": never a penalty, written as the Foundry data writes it.
       .map(([skill]) => stat(`${skill}:misc`, m[4] ? `(max(1,{${m[3].toLowerCase()}:modifier}))` : `${m[3].toLowerCase()}:modifier`))
   );
+}
+
+/**
+ * A bonus to every saving throw of the character's own: the Paladin's Aura of Protection, "whenever you or a friendly
+ * creature within 10 feet of you must make a saving throw, the creature gains a bonus to the saving throw equal to
+ * your Charisma modifier (with a minimum bonus of +1)" (PHB 2014 p.85; PHB 2024: "You and your allies in the aura gain
+ * a bonus to saving throws equal to your Charisma modifier (minimum bonus of +1)"), and the Artificer's Soul of
+ * Artifice, "a +1 bonus to all saving throws per magic item you are currently attuned to" (TCE p.14). The 2014
+ * Paladin had no rule at all and the 2024 one no minimum (audit 2026-12-24).
+ */
+export function saveBonusFromText(text: string): ARule[] {
+  const all = (value: string) => ABILITIES.map((a) => stat(`${a}:save:misc`, value));
+  const aura = new RegExp(
+    `\\byou (?:or|and) [^.]*\\bbonus to (?:the saving throw|saving throws) equal to your (${ABILITY}) modifier( \\((?:with a )?minimum (?:bonus )?of \\+?1\\))?`,
+    "i",
+  ).exec(text);
+  if (aura) return all(aura[2] ? `(max(1,{${aura[1].toLowerCase()}:modifier}))` : `{${aura[1].toLowerCase()}:modifier}`);
+  const each = /\byou gain a \+1 bonus to all saving throws per magic item you are currently attuned to/i.exec(text);
+  if (each) return all("attunement:current");
+  return [];
+}
+
+/**
+ * Carrying capacity doubled: "You count as one size larger when determining your carrying capacity" (Powerful Build,
+ * Equine Build, Hippo Build; Little Giant says "carrying weight"), which doubles it (PHB 2014 p.176; PHB 2024,
+ * Carrying Capacity), and the Bear's "Your carrying capacity (including maximum load and maximum lift) is doubled"
+ * (PHB 2014 p.50). Each is one doubling; two traits that count the character one size larger are the same effect.
+ */
+export function carryingFromText(text: string): ARule[] {
+  if (/\byou (?:also )?count as one size larger when determining your carrying (?:capacity|weight)\b/i.test(text))
+    return [stat("carrying capacity:doublings", "1", { bonus: "one size larger" })];
+  if (/\byour carrying capacity(?: \([^)]*\))? is doubled\b/i.test(text))
+    return [stat("carrying capacity:doublings", "1", { bonus: "doubled" })];
+  return [];
+}
+
+/**
+ * A standing bonus to attack rolls with a kind of weapon: "You gain a +2 bonus to attack rolls you make with ranged
+ * weapons" (the Archery fighting style, PHB 2014 p.72; the 2024 feat has it from the side data). The 2014 option had
+ * no rule, so a 2014 archer's bow lacked the +2 (audit 2026-12-24).
+ */
+export function attackBonusFromText(text: string): ARule[] {
+  for (const s of lastingSentences(text)) {
+    const m = /^you gain a \+(\d+) bonus to attack rolls you make with (ranged|melee) weapons\.?$/i.exec(s.trim());
+    if (m) return [stat(`${m[2].toLowerCase()}:attack`, m[1])];
+  }
+  return [];
+}
+
+/**
+ * A damage resistance the feature simply gives, in a sentence of its own: "You gain resistance to fire damage." (the
+ * Forge Domain's Soul of the Forge, XGE p.19, a list item the data has no field for). One named type; not while
+ * something lasts, not one of several to choose from.
+ */
+export function resistanceFromText(text: string): string[] {
+  if (/\b(?:one|two) of the following\b|\bof your choice\b/i.test(text)) return [];
+  const out: string[] = [];
+  for (const s of lastingSentences(text)) {
+    const m = new RegExp(`^(?:[^.:]*: )?you (?:gain|have) resistance to (${DAMAGE_TYPES}) damage\\.?$`, "i").exec(s.trim());
+    if (m) out.push(m[1].toLowerCase());
+  }
+  return out;
 }
 
 /** Attuning to more items, and ability scores raised past 20 at the top of a class: totals the sheet shows. */
@@ -1184,7 +1341,46 @@ export function applyTextStats(
         }
       return kept;
     };
+    // A condition the text puts on a bonus the data gives at all times: "your speed increases by 10 feet while you
+    // aren't wearing heavy armor" (the Barbarian's Fast Movement, both Player's Handbooks; the side data's +10 held in
+    // plate). The data's number stays; it gets the text's condition.
+    for (const f of speedFromText(text)) {
+      const when = f.kind === "stat" ? (f as { equipped?: string }).equipped : undefined;
+      if (!when || f.kind !== "stat") continue;
+      el.rules = el.rules.map((r) =>
+        r.kind === "stat" &&
+        r.name.toLowerCase() === f.name.toLowerCase() &&
+        String(r.value) === String(f.value) &&
+        !(r as { equipped?: string }).equipped
+          ? ({ ...r, equipped: when } as ARule)
+          : r,
+      );
+    }
+    // A minimum the text sets on a bonus the data gives without one ("minimum bonus of +1", the 2024 Aura of
+    // Protection): the text's formula replaces the bare modifier.
+    const saves = saveBonusFromText(text);
+    for (const f of saves) {
+      if (f.kind !== "stat" || !/^\(max\(1,/.test(f.value)) continue;
+      const bare = /\{([a-z]+:modifier)\}/.exec(f.value)![1];
+      el.rules = el.rules.map((r) =>
+        r.kind === "stat" && r.name.toLowerCase() === f.name && [bare, `{${bare}}`].includes(String(r.value).trim().toLowerCase())
+          ? ({ ...r, value: f.value } as ARule)
+          : r,
+      );
+    }
     const add = [
+      ...read("bonuses to every saving throw", saves),
+      ...read("carrying capacity", carryingFromText(text)),
+      ...read("bonuses to attack rolls", attackBonusFromText(text)),
+      // Not a species' trait: 5e.tools states a species' resistances in its data, on the species itself.
+      ...(el.type === "Racial Trait" || el.rules.some((r) => (r.kind === "grant" || r.kind === "select") && r.type === "Condition")
+        ? []
+        : read(
+            "damage resistances",
+            resistanceFromText(text).map(
+              (t) => ({ kind: "grant", type: "Condition", id: `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${t.toUpperCase()}` }) as ARule,
+            ),
+          )),
       ...read("half proficiency on checks", halfProficiencyFromText(text)),
       ...read("an armor class formula", armorClassFromText(el.id, el.name, text)),
       ...read("saving throw proficiency", savesFromText(text)),

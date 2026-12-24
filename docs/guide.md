@@ -43,7 +43,7 @@ Press the **?** in the top bar for a short list of tips on the tab you are in. S
 - Features with limited uses show pips. A filled pip is a use left. The text beside it says how many are left and when they return, for example `1 of 2 left · back after long rest`.
 - **Short rest** spends hit dice and refreshes short-rest features. **Long rest** restores hit points, slots, features and half your hit dice.
 
-- **Conditions** (Play → Extras) change d20 rolls and say why in the roll. Exhaustion takes 2 off each d20 test and 5 feet off speed per level. Taking damage while concentrating asks for the Constitution save.
+- **Conditions** (Play → Extras) change d20 rolls and say why in the roll. Exhaustion follows your first class's rules: 2 off each d20 test and 5 feet off speed per level (2024), or the 2014 table (disadvantage on ability checks, then halved speed, disadvantage on attacks and saves, halved hit point maximum, speed 0). Stealth in armor that hinders it rolls at disadvantage. Taking damage while concentrating asks for the Constitution save.
 - **Wild Shape** (Play → Extras): enter the form and its hit points. Damage hits the form first and the rest carries over to you. Companions track their own hit points there too.
 - **Notes** keeps general notes and a session log with dates you can search.
 - **Level up** (Play or Manage) walks through the hit point roll, new features and spell choices, and can be undone.

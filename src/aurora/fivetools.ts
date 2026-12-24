@@ -8,9 +8,11 @@
  */
 import { ADDITIONS_SOURCE } from "./additions";
 import { applyFoundry } from "./foundry";
+import { tableEffects } from "../engine/effects";
 import { applyLore } from "./lore";
 import {
   applyArmorBonus,
+  applyItemConditions,
   applyCompanionBonus,
   applyTextAttacks,
   applyTextDc,
@@ -1722,6 +1724,17 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
     setters.armor = set(kind);
     setters.armorClass = set(t === "S" ? `+${m.ac ?? 2}` : String(m.ac ?? ""));
     setters.slot = set(t === "S" ? "onehand,secondary" : "body");
+    // "If the armor normally imposes disadvantage on Dexterity (Stealth) checks or has a Strength requirement, the
+    // mithral version of the armor doesn't" (DMG 2014 p.182; DMG 2024 p.279). The 2014 variant's data says so
+    // (strength null, stealth false); the 2024 one's does not, and its armor kept both (audit 2026-12-24).
+    if (
+      /normally imposes disadvantage on dexterity \([^)]*stealth[^)]*\) checks or has a strength requirement, the \w+ version of the armor doesn['’]t/i.test(
+        JSON.stringify(m.entries ?? ""),
+      )
+    ) {
+      delete m.strength;
+      delete m.stealth;
+    }
     if (m.strength) setters.strength = set(String(m.strength));
     // Heavy armor without its Strength costs 10 feet of speed (PHB), unless a feature says otherwise (the Dwarf's speed
     // "is not reduced by wearing heavy armor"), as Aurora's armor states it. Without it a 5e.tools Paladin with
@@ -1740,7 +1753,19 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
   }
   // Magic bonuses that apply while the item is worn or wielded.
   const bonus = (v: unknown) => (typeof v === "string" ? parseInt(v, 10) || 0 : Number(v) || 0);
-  if (m.bonusAc) rules.push({ kind: "stat", name: "ac:misc", value: String(bonus(m.bonusAc)), bonus: "magic" });
+  // Each item's own bonus: different items add up (a Ring and a Cloak of Protection, +1 armor and a +1 shield), and
+  // only two of the same item do not (DMG 2014 p.252 "Combining Game Effects"; PHB 2024, the same-name rule). All of
+  // them shared one group before, so only the highest counted. The condition the item's text puts on its bonus
+  // ("if you are wearing no armor and using no shield") is added by applyItemConditions.
+  if (m.bonusAc)
+    rules.push({
+      kind: "stat",
+      name: "ac:misc",
+      value: String(bonus(m.bonusAc)),
+      bonus: `item ${String(i.name)
+        .replace(/^[+-]\d+\s*/, "")
+        .toLowerCase()}`,
+    });
   if (m.bonusSavingThrow)
     for (const a of Object.values(ABIL)) rules.push({ kind: "stat", name: `${a}:save:misc`, value: String(bonus(m.bonusSavingThrow)) });
   if (m.bonusSpellAttack) rules.push({ kind: "stat", name: "spellcasting:attack", value: String(bonus(m.bonusSpellAttack)) }); // the name Aurora content and the engine use
@@ -1766,13 +1791,16 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
   // Speeds an item sets or adds: {static: {fly: 30}}, {bonus: {"*": 5}}, {equal: {fly: "walk"}}.
   const sp = m.modifySpeed as J | undefined;
   if (sp) {
+    // A speed the item sets ("your walking speed becomes 30 feet, unless your walking speed is higher"; "you have a
+    // swimming speed of 40 feet"): the higher of it and the character's own, in the species' own group. In a group of
+    // its own it was added on top: a Human in Boots of Striding and Springing walked 60 feet.
     for (const [mode, v] of Object.entries((sp.static as J) ?? {}))
-      rules.push({ kind: "stat", name: mode === "walk" ? "innate speed" : `innate speed:${mode}`, value: String(v), bonus: "item speed" });
+      rules.push({ kind: "stat", name: mode === "walk" ? "innate speed" : `innate speed:${mode}`, value: String(v), bonus: "base" });
     for (const [mode, v] of Object.entries((sp.bonus as J) ?? {}))
       for (const md of mode === "*" ? ["walk", "climb", "fly", "swim", "burrow"] : [mode])
         rules.push({ kind: "stat", name: md === "walk" ? "speed:misc" : `speed:${md}:misc`, value: String(v) });
     for (const [mode, v] of Object.entries((sp.equal as J) ?? {}))
-      if (v === "walk") rules.push({ kind: "stat", name: `innate speed:${mode}`, value: "speed", bonus: "item speed" });
+      if (v === "walk") rules.push({ kind: "stat", name: `innate speed:${mode}`, value: "speed", bonus: "base" });
   }
   if (m.ability && typeof m.ability === "object") {
     for (const [k, v] of Object.entries(m.ability.static ?? {}))
@@ -4744,6 +4772,17 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
       ...defenseRules(data, el.name),
       ...additionalSpellRules(data.additionalSpells, el.name, el.source ?? "", out).rules,
     ]);
+  // A bonus the app applies under its condition (the effects table: Dueling's +2 with a melee weapon in one hand and
+  // no other weapon) and the side data states with none: the data's flat number goes. The 2024 Dueling feat counted
+  // its +2 twice, and on two-handed weapons, two weapons and unarmed strikes too (audit 2026-12-24).
+  for (const el of out) {
+    if (!el.rules.some((r) => r.kind === "stat" && r.name === "melee:damage")) continue;
+    const duel = tableEffects(el).find((e) => e.kind === "one-hand-melee-damage");
+    if (!duel || duel.kind !== "one-hand-melee-damage") continue;
+    el.rules = el.rules.filter(
+      (r) => !(r.kind === "stat" && r.name === "melee:damage" && String(r.value) === String(duel.value) && !r.requirements),
+    );
+  }
   for (const f of ctx.follow ?? []) {
     const el = out.find((o) => o.id === f.to);
     if (el && !el.rules.some((r) => r.kind === "grant" && f.rule.kind === "grant" && r.id === f.rule.id)) el.rules.push(f.rule);
@@ -4755,6 +4794,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a count on a use limited per creature", dropPerCreatureCounts(out));
   applyTextUses(out);
   noteCount("a bonus to armor class under a condition", applyArmorBonus(out));
+  noteCount("an item's bonus under the condition its text sets", applyItemConditions(out));
   noteCount("a companion's armor class bonus", applyCompanionBonus(out));
   applyTextDc(out);
   applyTextStats(out, {

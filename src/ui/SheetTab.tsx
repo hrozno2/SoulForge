@@ -387,11 +387,16 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
                 .map((s) => (
                   <div className="line" key={s.name}>
                     <i className={s.level === "none" ? "dot" : s.level === "expertise" ? "dot on x2" : "dot on"} />
-                    <span>{skillLabel(s.name)}</span>
+                    <span title={s.disadvantage ? `Disadvantage: ${s.disadvantage}` : undefined}>
+                      {skillLabel(s.name)}
+                      {s.disadvantage ? " (disadvantage)" : ""}
+                    </span>
                     <b
                       className="roll"
                       title="Roll"
-                      onClick={() => rollBtn(skillLabel(s.name), s.bonus, { kind: "check", ability: s.ability })}
+                      onClick={() =>
+                        rollBtn(skillLabel(s.name), s.bonus, { kind: "check", ability: s.ability, disadvantage: s.disadvantage })
+                      }
                     >
                       {sign(s.bonus)}
                     </b>

@@ -12,8 +12,13 @@ export type Effect =
   | { kind: "one-hand-melee-damage"; value: number }
   /** Weapons whose name matches lose a property (Crossbow Expert: crossbows lose Loading). */
   | { kind: "drop-property"; property: string; weapons: RegExp }
-  /** The unarmed strike's damage die is at least this (Tavern Brawler: d4). */
-  | { kind: "unarmed-die"; die: number; note: string }
+  /**
+   * The unarmed strike's damage die is at least this (Tavern Brawler: d4). `emptyDie`: the die with no weapon and no
+   * shield in hand (Unarmed Fighting: d6, d8 with empty hands).
+   */
+  | { kind: "unarmed-die"; die: number; emptyDie?: number; note: string }
+  /** +N damage on a hit with a ranged attack made with a thrown weapon (Thrown Weapon Fighting). */
+  | { kind: "thrown-damage"; value: number; note: string }
   /** A note on the unarmed strike (Ki-Empowered Strikes: counts as magical). */
   | { kind: "unarmed-note"; text: string }
   /**
@@ -37,6 +42,20 @@ const SPECIES = /racial trait|race|sub race/i;
 
 export const EFFECT_TABLE: Entry[] = [
   { names: ["dueling"], types: FEAT_OR_FEATURE, effects: [{ kind: "one-hand-melee-damage", value: 2 }] },
+  // Tasha's p.41-42 and PHB 2024: "your unarmed strikes can deal bludgeoning damage equal to 1d6 + your Strength
+  // modifier... If you aren't wielding any weapons or a shield when you make the attack roll, the d6 becomes a d8";
+  // "when you hit with a ranged attack using a thrown weapon, you gain a +2 bonus to the damage roll". The 2014 options
+  // changed nothing on 5e.tools content (audit 2026-12-24).
+  {
+    names: ["unarmed fighting"],
+    types: FEAT_OR_FEATURE,
+    effects: [{ kind: "unarmed-die", die: 6, emptyDie: 8, note: "Unarmed Fighting" }],
+  },
+  {
+    names: ["thrown weapon fighting"],
+    types: FEAT_OR_FEATURE,
+    effects: [{ kind: "thrown-damage", value: 2, note: "Thrown Weapon Fighting" }],
+  },
   { names: ["crossbow expert"], types: /^feat$/i, effects: [{ kind: "drop-property", property: "loading", weapons: /crossbow/i }] },
   { names: ["tavern brawler"], types: /^feat$/i, effects: [{ kind: "unarmed-die", die: 4, note: "Tavern Brawler" }] },
   { names: ["ki-empowered strikes"], types: FEAT_OR_FEATURE, effects: [{ kind: "unarmed-note", text: "counts as magical" }] },
@@ -132,6 +151,11 @@ export const canonicalName = (name: string) =>
 function entriesFor(el: AElement): Entry[] {
   const n = canonicalName(el.name);
   return EFFECT_TABLE.filter((e) => e.names.includes(n) && e.types.test(el.type) && (!e.books || e.books.test(el.source)));
+}
+
+/** The typed effects the table gives one element (the converter asks, to take a doubled number off the data). */
+export function tableEffects(el: AElement): Effect[] {
+  return entriesFor(el).flatMap((e) => e.effects);
 }
 
 const CACHE = new WeakMap<object, { effect: Effect; from: AElement }[]>();

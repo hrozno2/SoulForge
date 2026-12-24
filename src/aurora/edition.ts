@@ -41,6 +41,14 @@ export function editionOf(e: Pick<AElement, "id" | "source"> | undefined): Editi
   return isModern(e) ? "2024" : "2014";
 }
 
+/**
+ * The rules a character plays by: its first class's (2024 with no class yet). What a long rest gives back, what
+ * exhaustion does and what Grappled means differ between the two Player's Handbooks.
+ */
+export function characterRules(firstClass: Pick<AElement, "id" | "source"> | undefined): Edition {
+  return firstClass ? editionOf(firstClass) : "2024";
+}
+
 /** Unearthed Arcana and other playtest material. */
 export function isPlaytest(e: Pick<AElement, "id" | "source"> | undefined): boolean {
   return !!e && (/unearthed|playtest/i.test(e.source ?? "") || /_UA\d|_UA_/.test(e.id));

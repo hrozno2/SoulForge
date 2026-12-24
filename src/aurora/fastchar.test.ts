@@ -72,6 +72,12 @@ it.skipIf(!C || process.env.RULES_TIER !== "fastchar")(
         const worn = res.notes.filter((n) => /^(Cloak|Ring) of Protection: worn and attuned/.test(n)).length;
         if (save && worn && Number(save[2]) - Number(save[1]) === worn)
           return "FastCharacter counts the Cloak or Ring of Protection in armor class but not in saving throws";
+        // A Paladin of 6th level: Aura of Protection, the Charisma modifier (at least +1) on the paladin's own saves
+        // too ("you and your allies", PHB 2024; "you or a friendly creature", PHB 2014 p.85), with a Cloak or Ring of
+        // Protection on top when one is worn. FastCharacter's saves have neither (audit 2026-12-24).
+        const aura = names.has("aura of protection") ? Math.max(1, sh.abilities.find((a) => a.id === "charisma")?.mod ?? 0) : 0;
+        if (save && aura && Number(save[2]) - Number(save[1]) === aura + worn)
+          return "FastCharacter leaves the paladin's own Aura of Protection out of saving throws";
         // A Monk of 14th level: Disciplined Survivor (2014: Diamond Soul), proficiency in every saving throw.
         const allSaves = names.has("disciplined survivor") || names.has("diamond soul");
         if (

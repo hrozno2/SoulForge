@@ -1,10 +1,10 @@
 import type { Character } from "../aurora/character";
 import type { SetCharacter } from "./Slots";
 import { ConditionIcon } from "./conditionIcons";
-import { CONDITIONS, CONDITION_TEXT, MAX_EXHAUSTION } from "./conditions";
+import { CONDITIONS, MAX_EXHAUSTION, conditionText, exhaustionText, type RulesEdition } from "./conditions";
 
-/** Conditions with what each does, and the exhaustion level. Rolls read these automatically. */
-export function ConditionsPanel({ ch, set }: { ch: Character; set: SetCharacter }) {
+/** Conditions with what each does, and the exhaustion level, by the character's rules. Rolls read these automatically. */
+export function ConditionsPanel({ ch, set, rules = "2024" }: { ch: Character; set: SetCharacter; rules?: RulesEdition }) {
   const ex = ch.play.exhaustion ?? 0;
   const toggle = (c: string) =>
     set((x) => ({
@@ -15,8 +15,7 @@ export function ConditionsPanel({ ch, set }: { ch: Character; set: SetCharacter 
   return (
     <>
       <p className="muted">
-        Rolls on the Play tab apply these: advantage and disadvantage, automatic failures and the exhaustion penalty. The roll card says
-        why.
+        Rolls on the Play tab apply these: advantage and disadvantage, automatic failures and what exhaustion does. The roll card says why.
       </p>
       <div className="cond-grid">
         {CONDITIONS.map((c) => {
@@ -33,7 +32,7 @@ export function ConditionsPanel({ ch, set }: { ch: Character; set: SetCharacter 
               <span>{c}</span>
               <span id={`tip-${c}`} role="tooltip" className="cond-tip">
                 <b>{c}</b>
-                {CONDITION_TEXT[c]}
+                {conditionText(c, rules)}
               </span>
             </button>
           );
@@ -51,19 +50,13 @@ export function ConditionsPanel({ ch, set }: { ch: Character; set: SetCharacter 
             +
           </button>
         </span>
-        <small className="muted">
-          {ex === 0
-            ? "None. Each level takes 2 off d20 tests and 5 feet off speed."
-            : ex >= MAX_EXHAUSTION
-              ? "Level 6 is death."
-              : `−${2 * ex} on d20 tests, −${5 * ex} feet of speed.`}
-        </small>
+        <small className="muted">{exhaustionText(ex, rules)}</small>
       </div>
       {ch.play.conditions.length > 0 && (
         <ul className="condition-notes">
           {ch.play.conditions.map((c) => (
             <li key={c}>
-              <b>{c}.</b> {CONDITION_TEXT[c]}
+              <b>{c}.</b> {conditionText(c, rules)}
             </li>
           ))}
         </ul>

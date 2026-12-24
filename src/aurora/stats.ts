@@ -206,13 +206,23 @@ export class StatBook {
     if (name === "speed")
       return this.get("innate speed") + this.aggregate("innate speed:misc") + this.aggregate("speed:misc") + this.aggregate(name);
     const sp = name.match(/^speed:(climb|fly|swim|burrow)$/);
-    if (sp)
+    if (sp) {
+      const innate = this.get(`innate speed:${sp[1]}`);
+      // A speed "equal to your walking speed" (value "speed") already holds what raises the walking speed: the same
+      // bonus is not added to it again. A Way of the Ascendant Dragon Monk's wings flew 60 feet at a walking speed of
+      // 45, Unarmored Movement counted twice (audit 2026-12-24).
+      const isWalking =
+        innate > 0 &&
+        (this.contribs.get(`innate speed:${sp[1]}`) ?? []).some(
+          (c) => !c.inline && c.value.trim().toLowerCase() === "speed" && this.evalValue(c.value) === innate,
+        );
       return (
-        this.get(`innate speed:${sp[1]}`) +
-        (this.get(`innate speed:${sp[1]}`) > 0 ? this.aggregate(`innate speed:${sp[1]}:misc`) : 0) +
+        innate +
+        (innate > 0 && !isWalking ? this.aggregate(`innate speed:${sp[1]}:misc`) : 0) +
         this.aggregate(`${name}:misc`) +
         this.aggregate(name)
       );
+    }
 
     if (name === "hp") return inp.baseHp(this.get("constitution:modifier")) + this.aggregate("hp");
     // Content gives either the new total ("up to four magic items", bonus "base") or a step on top of the usual three.

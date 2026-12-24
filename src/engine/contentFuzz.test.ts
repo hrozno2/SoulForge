@@ -29,6 +29,21 @@ const seeded = (seed: number) => () => {
 const BUNDLE: AElement[] = ["5.1", "5.2"].flatMap(
   (v) => (JSON.parse(readFileSync(join("public", "srd", `srd-${v}.json`), "utf8")) as { elements: AElement[] }).elements,
 );
+/** The bundle as it was read, element by element: no round may leave a mark on it (the last test of this file). */
+const PRISTINE = BUNDLE.map((e) => JSON.stringify(e));
+/**
+ * Every round shares the bundle and damages copies of single elements, so the bundle is made unchangeable: a damage
+ * (or the engine) that writes to an element it did not copy throws at that line, instead of leaving its mark for
+ * every later round to build on.
+ */
+const frozen = (v: unknown): void => {
+  if (!v || typeof v !== "object" || Object.isFrozen(v)) return;
+  Object.freeze(v);
+  for (const x of Object.values(v)) frozen(x);
+};
+frozen(BUNDLE);
+/** The round's own copy of the element at `i`, in the bundle's place: what a damage may change. */
+const own = (all: AElement[], i: number): AElement => (all[i] = JSON.parse(JSON.stringify(all[i])) as AElement);
 /** The elements a character is made of: damage there is damage a character meets. */
 const LIVE = BUNDLE.map((e, i) => (e.rules?.length && /Class|Archetype|Race|Background|Feat|Feature|Trait/.test(e.type) ? i : -1)).filter(
   (i) => i >= 0,
@@ -72,7 +87,9 @@ const SEMANTIC: Damage[] = [
   {
     name: "two that grant each other",
     apply: (e, all, rng) => {
-      const other = all[pick(LIVE, rng)];
+      // The second element is changed too, so it is the round's own copy as well (itself, when the pick is `e` again).
+      const j = pick(LIVE, rng);
+      const other = all[j] === e ? e : own(all, j);
       e.rules.push({ kind: "grant", type: other.type, id: other.id });
       other.rules = [...(Array.isArray(other.rules) ? other.rules : []), { kind: "grant", type: e.type, id: e.id }];
     },
@@ -166,7 +183,7 @@ function round(damages: Damage[], rng: () => number): { what: string[]; run: () 
   for (let h = 0; h < hits; h++) {
     const i = pick(LIVE, rng);
     // Only the damaged element is copied: the rest of the bundle is shared, and must stay as it was.
-    const e = (all[i] = JSON.parse(JSON.stringify(all[i])) as AElement);
+    const e = own(all, i);
     const d = pick(damages, rng);
     // An earlier hit may have taken this element's rules list away: what it says can then not be damaged further.
     if (!d.structural && !Array.isArray(e.rules)) continue;
@@ -203,7 +220,7 @@ describe("names every object inherits are only text", () => {
     (word) => {
       const all = BUNDLE.slice();
       for (const i of LIVE.slice(0, 400)) {
-        const e = (all[i] = JSON.parse(JSON.stringify(all[i])) as AElement);
+        const e = own(all, i);
         e.rules.push({ kind: "grant", type: "Class Feature", id: word });
         e.rules.push({ kind: "stat", name: word, value: "1" });
         e.rules.push({ kind: "select", type: "Class Feature", name: word, supports: word, number: 1 });
@@ -300,17 +317,37 @@ describe("the engine never breaks on damaged content", () => {
             );
         }
         const took = workMs() - t0;
-        if (took > slowest) [slowest, slowestWhat] = [took, what.join("; ")];
+        // The round's number with its damage: a slow round is found again by its place in the run.
+        if (took > slowest) [slowest, slowestWhat] = [took, `round #${i} of seed ${seed} [${what.join("; ")}]`];
       }
       expect(broke).toEqual([]);
       // Damaged content costs no more than a few seconds a round (a cycle must not be walked for ever).
       expect(slowest, slowestWhat).toBeLessThan(20000);
     }, 3600000);
 
-  it("leaves the bundle itself as it was", () => {
-    const before = JSON.stringify(BUNDLE[LIVE[0]]);
+  // The nightly runs of 2026-12-20 to 2026-12-23 (issues 20 to 23) failed on a slow round whose label named damage
+  // that costs nothing. The cause was this file: "two that grant each other" changed the second element where it
+  // stood, in the bundle all rounds share, so every such round left a grant behind for all the rounds after it. After
+  // 400 rounds 87 elements held 96 grants they never had, and a level-20 character built on them made 186 choices
+  // where a clean one makes 49. Checked against the bundle as it was read, element by element, after every damage
+  // many times over and after rounds run in full; when the whole file runs, the cases above are behind it as well.
+  it("leaves the bundle itself as it was, whatever the damage and however many rounds", () => {
+    const changed = () => BUNDLE.flatMap((e, i) => (JSON.stringify(e) === PRISTINE[i] ? [] : [`${e?.name} (${e?.type})`]));
+    expect(BUNDLE.length).toBe(PRISTINE.length);
+    for (const [, damages, seed] of cases) {
+      const rng = seeded(seed);
+      for (let i = 0; i < 400; i++) round(damages, rng);
+    }
+    expect(changed().slice(0, 8), "after the damage alone").toEqual([]);
     const rng = seeded(7);
-    for (let i = 0; i < 5; i++) round([...SEMANTIC, ...STRUCTURAL], rng);
-    expect(JSON.stringify(BUNDLE[LIVE[0]])).toBe(before);
-  });
+    for (let i = 0; i < 3; i++) {
+      try {
+        round([...SEMANTIC, ...STRUCTURAL], rng).run();
+      } catch {
+        /* a throw is the cases' finding, not this one's */
+      }
+    }
+    expect(changed().slice(0, 8), "after rounds run in full").toEqual([]);
+    expect(BUNDLE.length).toBe(PRISTINE.length);
+  }, 600000);
 });

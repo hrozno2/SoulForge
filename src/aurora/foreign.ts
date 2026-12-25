@@ -1250,8 +1250,20 @@ class Importer {
       // Aurora's 2024 custom background) are none of them, and were left open (audit 2026-12-25).
       const ofLevel = open.root.startsWith("class:");
       const noAsi = (o: AElement) => (asiFull || !!this.record) && ofLevel && featPick && isAsi(o);
+      // An option that may be taken again comes as numbered copies of one name: taken as often as the file lists it. A
+      // Warlock whose file has Agonizing Blast once got it for every invocation left (audit 2026-12-25).
+      const again = (o: AElement) => {
+        // Not Replicate Magic Item, whose copies a file counts in other ways ("Replicate Magic Item (2x)").
+        const perPick = o.rules.some((x) => x.kind === "select" && (x.type === "Feat" || / cantrip$/i.test(x.name)));
+        if (o.type !== "Optional Feature" || !perPick) return false;
+        const held = r.active.filter((a) => a.el.type === o.type && a.el.name === o.name).length;
+        if (!held) return false;
+        const n = normalizeFull(o.name);
+        const listed = [...this.hints.names].filter((x) => x.startsWith(`${n} `)).length;
+        return held >= Math.max(1, listed, this.featCount.get(normalize(o.name)) ?? 0);
+      };
       const candidates = open.options
-        .filter((o) => !taken.has(o.id) && !open.blocked.has(o.id) && !had(o) && !spent(o) && !noAsi(o))
+        .filter((o) => !taken.has(o.id) && !open.blocked.has(o.id) && !had(o) && !spent(o) && !noAsi(o) && !again(o))
         .map((o) => ({
           o,
           sc:
@@ -1268,6 +1280,9 @@ class Importer {
         // spells, the level 2 spellbook stayed open and Cone of Cold found no place.
         .map((c) => (c.o.type === "Spell" && c.sc > 0.5 ? { o: c.o, sc: c.sc + Number(c.o.setters.level?.value ?? 0) / 1000 } : c))
         .sort((a, b) => b.sc - a.sc);
+      // "Agonizing Blast: cantrip" with one known cantrip that qualifies: there is nothing to choose.
+      if (candidates.length === 1 && open.rule.number === 1 && / cantrip$/i.test(open.rule.name) && open.rule.type === "Optional Feature")
+        candidates[0].sc = Math.max(candidates[0].sc, 1);
       const best = candidates[0] ?? { o: open.options.find((o) => !taken.has(o.id)), sc: 0 };
       // Every improvement the file records is placed, and no feat of its is left: this level stays open.
       if (!candidates.length && best.o && noAsi(best.o)) {

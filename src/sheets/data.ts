@@ -506,6 +506,7 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
       sh.defenses.resistances.length && `Resistances: ${sh.defenses.resistances.join(", ")}.`,
       sh.defenses.immunities.length && `Immunities: ${sh.defenses.immunities.join(", ")}.`,
       sh.defenses.vulnerabilities.length && `Vulnerabilities: ${sh.defenses.vulnerabilities.join(", ")}.`,
+      sh.defenses.conditions.length && `Condition immunities: ${sh.defenses.conditions.join(", ")}.`,
       // The armor table's Stealth column, said on the paper too (audit 2026-12-24).
       ...sh.skills.filter((k) => k.disadvantage).map((k) => `Disadvantage on Stealth checks (${k.disadvantage}).`),
     ]

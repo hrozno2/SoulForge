@@ -1591,6 +1591,7 @@ function StatsPanel({
     ...sh.defenses.resistances.map((d) => `Resists ${d}`),
     ...sh.defenses.immunities.map((d) => `Immune to ${d}`),
     ...sh.defenses.vulnerabilities.map((d) => `Vulnerable to ${d}`),
+    ...sh.defenses.conditions.map((d) => `Condition immunity: ${d}`),
   ];
   const section = (title: string, items: string[]) =>
     items.length > 0 && (

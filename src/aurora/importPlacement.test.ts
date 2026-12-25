@@ -356,3 +356,28 @@ describe("the increases a file's background gave", () => {
     expect(three.base).toMatchObject({ strength: 16, dexterity: 13, constitution: 13 });
   });
 });
+
+describe("an option that may be taken again", () => {
+  it("is taken as often as the file lists it, and its one possible cantrip is filled in", () => {
+    const src = { rules: "2024" };
+    const res = importForeignCharacter(
+      {
+        name: "Blaster",
+        type: "character",
+        system: { abilities: { cha: { value: 17 }, con: { value: 14 } }, details: {} },
+        items: [
+          { name: "Warlock", type: "class", system: { levels: 5, source: src } },
+          { name: "Agonizing Blast", type: "feat", system: { source: src } },
+          { name: "Devil's Sight", type: "feat", system: { source: src } },
+          { name: "Eldritch Blast", type: "spell", system: { level: 0, source: src } },
+          { name: "Mage Hand", type: "spell", system: { level: 0, source: src } },
+        ],
+      },
+      reg,
+    );
+    const r = resolve(res.character, reg);
+    expect(r.active.filter((a) => a.el.name === "Agonizing Blast")).toHaveLength(1);
+    const cantrip = r.slots.find((s) => s.rule.name === "Agonizing Blast: cantrip")!;
+    expect(cantrip.chosen.map((id) => reg.get(id)!.name)).toEqual(["Eldritch Blast"]);
+  });
+});

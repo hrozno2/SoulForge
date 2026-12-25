@@ -331,6 +331,12 @@ export function usesFromText(text: string): string | undefined {
     m = /\b(\d+|two|three|four|five|ten) times your (\w+) level\b/i.exec(sentence);
     if (m) return `{level:${m[2].toLowerCase()}} * ${count(m[1])}`;
   }
+  // Points of the feature's own: "You gain 2 sorcery points to spend on Metamagic (these points ... can be used only on
+  // Metamagic). You regain all spent sorcery points when you finish a long rest" (Metamagic Adept: one use before).
+  m = /\byou gain (\d+|two|three|four) [\w'’-]+ points to spend\b/i.exec(text);
+  if (m) return String(count(m[1]));
+  // What it makes, spent one by one: "you can cook a number of treats equal to your Proficiency Bonus" (Chef).
+  if (/\byou can cook a number of treats equal to your proficiency bonus\b/i.test(text)) return "{proficiency}";
   // A thing the feature makes that holds charges: "The weapon has 4 charges" (the Radiant Weapon infusion).
   m = /\b(?:the|this) [\w'’-]+(?: [\w'’-]+)? has (\d+|two|three|four|five|six|seven|ten) charges\b/i.exec(text);
   if (m) return String(count(m[1]));
@@ -1272,7 +1278,12 @@ export function speedFromText(text: string): ARule[] {
         ] as const)
           out.push(stat("monk:unarmored movement", String(v), { bonus: "base", ...(level > 1 ? { level } : {}) }));
       out.push(stat("innate speed:misc", value, { equipped, requirements: "[innate speed:1]" }));
-      for (const k of SPEEDS) out.push(stat(`innate speed:${k}:misc`, value, { equipped, requirements: `[innate speed:${k}:1]` }));
+      // "Your speed" is every speed the character has (Fast Movement: a Barbarian's climb and flight too); "your walking
+      // speed" is that one, unless the text goes on ("If you have a climbing or swimming speed, this increase applies to
+      // that speed as well": the Scout's Superior Mobility).
+      const also = /if you have an? ([a-z ]+?) speed, this increase applies to that speed/i.exec(text)?.[1];
+      const reached = !/your walking speed/i.test(up[0]) ? SPEEDS : SPEEDS.filter((k) => also?.toLowerCase().includes(k));
+      for (const k of reached) out.push(stat(`innate speed:${k}:misc`, value, { equipped, requirements: `[innate speed:${k}:1]` }));
     }
     const kinds: Record<string, string> = {
       climbing: "climb",
@@ -1589,7 +1600,10 @@ export function applyTextStats(
           (r) =>
             r.kind !== "stat" ||
             !/misc$/.test(r.name) ||
-            !el.rules.some((x) => x.kind === "stat" && /^(?:innate )?speed(?::misc)?$/i.test(x.name)),
+            // The data's own walking bonus stands; the other speeds the same words raise it leaves out.
+            !el.rules.some(
+              (x) => x.kind === "stat" && (r.name === "innate speed:misc" ? /^(?:innate )?speed(?::misc)?$/i : /^(?:innate )?speed$/i).test(x.name),
+            ),
         ),
       ),
       ...read("initiative bonuses", initiativeFromText(text)),

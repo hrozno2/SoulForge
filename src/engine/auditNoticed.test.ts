@@ -11,6 +11,7 @@ import { cardFacts, shownCardFacts } from "../aurora/cardFacts";
 import { newCharacter, type Character } from "../aurora/character";
 import { resolve } from "../aurora/engine";
 import { ARegistry } from "../aurora/registry";
+import { exportFoundry } from "../aurora/exportForeign";
 import { hpAtTable, longRest, withExhaustion } from "../aurora/rest";
 import { checkCharacter } from "../aurora/rulesCheck";
 import { buildSheet } from "../aurora/sheet";
@@ -133,6 +134,28 @@ describe("on the free rules", () => {
     expect(sheet.attacks.find((a) => a.id === "w")!.damage, sword.name).toMatch(/^1d6/);
     expect(checkCharacter(r, sheet, []).filter((f) => /attack|damage/i.test(f.rule))).toEqual([]);
   });
+  it("condition immunities are on the sheet and in the Foundry file", () => {
+    const r = resolve(of(srd, "Paladin", /2014/, 3), srd);
+    expect(buildSheet(r).defenses.conditions).toEqual(["diseased"]);
+    const actor = JSON.parse(JSON.stringify(exportFoundry(r))) as { system: { traits: { ci: { value: string[] } } } };
+    expect(actor.system.traits.ci.value).toEqual(["diseased"]);
+  });
+  it("a bonus to speed reaches every speed the character has, one to walking speed only that", () => {
+    const names = (text: string) => speedFromText(text).flatMap((r) => (r.kind === "stat" ? [r.name] : []));
+    expect(names("Your speed increases by 10 feet.")).toContain("innate speed:fly:misc");
+    expect(names("Your walking speed increases by 10 feet.")).toEqual(["innate speed:misc"]);
+    expect(
+      names(
+        "Your walking speed increases by 10 feet. If you have a climbing or swimming speed, this increase applies to that speed as well.",
+      ).sort(),
+    ).toEqual(["innate speed:climb:misc", "innate speed:misc", "innate speed:swim:misc"]);
+    const wings = srd.ofType("Magic Item").find((x) => x.name === "Wings of Flying" && /2014/.test(x.source))!;
+    const ch: Character = {
+      ...of(srd, "Barbarian", /2014/, 5),
+      inventory: [{ uid: "w", id: wings.id, qty: 1, equipped: true, attuned: true } as never],
+    };
+    expect(resolve(ch, srd).stats.get("speed:fly")).toBe(70);
+  });
   it("a card keeps what was saved when a book it needs is gone", () => {
     const ch = autoFill(of(srd, "Rogue", /2024/, 4), srd);
     const card = cardFacts(ch, srd)!;
@@ -237,6 +260,12 @@ describe.skipIf(!process.env.SOULFORGE_RULES || !existsSync(join(cache, "5etools
   it("Moonlight Step is used at least once", () => {
     const e = reg.all().find((x) => x.name === "Moonlight Step" && x.type === "Archetype Feature")!;
     expect(e.rules.find((r) => r.kind === "stat" && /:uses$/.test(r.name))).toMatchObject({ value: "(max(1,{wisdom:modifier}))" });
+  });
+  it("points and treats a feat gives are counted by their number", () => {
+    const uses = (name: string, source: RegExp) =>
+      find(reg, "Feat", name, source).rules.find((r) => r.kind === "stat" && /:uses$/.test(r.name));
+    expect(uses("Metamagic Adept", /Tasha/)).toMatchObject({ value: "2" });
+    expect(uses("Chef", /2024/)).toMatchObject({ value: "{proficiency}" });
   });
   it("a feat that states no ability casts with the character's own", () => {
     expect(find(reg, "Feat", "Strixhaven Mascot", /Strixhaven/).spellcasting?.ability).toMatch(/inherit/i);

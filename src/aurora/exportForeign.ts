@@ -500,6 +500,8 @@ function foundryTraits(sheet: ReturnType<typeof buildSheet>) {
   const bare = (n: string) => n.trim().replace(/^(?:armou?r|weapon|tool) proficiency \((.+)\)$/i, "$1");
   const byList = (list: [RegExp, string][]) => (n: string) => list.find(([re]) => re.test(bare(n)))?.[1];
   const DAMAGE = /^(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)$/i;
+  const CONDITION =
+    /^(blinded|charmed|deafened|diseased|exhaustion|frightened|grappled|incapacitated|invisible|paralyzed|petrified|poisoned|prone|restrained|stunned|unconscious)$/;
   const damage = (names: string[]) => split(names, (n) => (DAMAGE.test(n.trim()) ? n.trim().toLowerCase() : undefined));
   const size = SIZE[(sheet.size ?? "").toLowerCase()];
   return {
@@ -508,6 +510,7 @@ function foundryTraits(sheet: ReturnType<typeof buildSheet>) {
     dr: damage(sheet.defenses.resistances),
     di: damage(sheet.defenses.immunities),
     dv: damage(sheet.defenses.vulnerabilities),
+    ci: split(sheet.defenses.conditions, (n) => (CONDITION.test(n) ? n : undefined)),
     armorProf: split(sheet.proficiencies.armor, byList(ARMOR)),
     weaponProf: split(sheet.proficiencies.weapons, byList(WEAPON)),
   };

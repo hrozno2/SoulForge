@@ -117,7 +117,7 @@ export interface SheetData {
   casting: CastingLine[];
   proficiencies: { armor: string[]; weapons: string[]; tools: string[]; languages: string[]; other: string[] };
   /** Damage resistances, immunities and vulnerabilities from any source (species, feats, features, items). */
-  defenses: { resistances: string[]; immunities: string[]; vulnerabilities: string[] };
+  defenses: { resistances: string[]; immunities: string[]; vulnerabilities: string[]; conditions: string[] };
   features: FeatureLine[];
   attacks: AttackLine[];
   /** Every attack including ones the player hid, for the editing list. */
@@ -1317,11 +1317,17 @@ export function defensesOf(r: Resolved): SheetData["defenses"] {
     [
       ...new Set(
         [...r.ids]
-          .map((id) => new RegExp(`^ID_INTERNAL_CONDITION_DAMAGE_${kind}_([A-Z]+)$`).exec(id)?.[1]?.toLowerCase())
+          .map((id) => new RegExp(`^ID_INTERNAL_CONDITION_${kind}_([A-Z]+)$`).exec(id)?.[1]?.toLowerCase())
           .filter((x): x is string => !!x),
       ),
     ].sort();
-  return { resistances: of("RESISTANCE"), immunities: of("IMMUNITY"), vulnerabilities: of("VULNERABILITY") };
+  return {
+    resistances: of("DAMAGE_RESISTANCE"),
+    immunities: of("DAMAGE_IMMUNITY"),
+    vulnerabilities: of("DAMAGE_VULNERABILITY"),
+    // The conditions it cannot have (the 2024 Nature's Ward: Poisoned), which showed nowhere.
+    conditions: [...new Set(of("CONDITION_IMMUNITY").map((x) => (x === "disease" ? "diseased" : x)))],
+  };
 }
 
 /** The unarmed strike as the character makes it, from the content's stats (Martial Arts die, Unarmed Fighting). */

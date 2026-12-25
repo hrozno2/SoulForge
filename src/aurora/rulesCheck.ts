@@ -8,6 +8,7 @@
 import { BACKGROUND_ASI_MARKER } from "../engine/backgroundOptions";
 import { conceptOf } from "../engine/concepts";
 import { ONCE_EACH } from "../engine/replace";
+import { sameOption } from "../engine/editionPolicy";
 import { abilityKey, increaseGroups } from "../engine/timeline";
 import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engine/editionPolicy";
 import { bookKey } from "./books";
@@ -394,6 +395,28 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
       if (earlier)
         out.push(
           `${titleOf(s)}: ${r.reg.get(id)?.name} (already chosen in ${titleOf(earlier)}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
+        );
+    }
+  }
+  // The same option in the other edition's version (Archery as the 2014 Fighter's option and as the 2024 feat): the ids
+  // differ, so both counted and the bonus came twice.
+  if ((ONCE_EACH.test(s.rule.type) || s.rule.type === "Feat") && hasOther) {
+    const at = r.slots.indexOf(s);
+    for (const id of new Set(s.chosen)) {
+      const el = r.reg.get(id);
+      const earlier =
+        el &&
+        r.slots.slice(0, at).find(
+          (o) =>
+            o.key !== s.key &&
+            o.chosen.some((x) => {
+              const other = r.reg.get(x);
+              return !!other && sameOption(other, el);
+            }),
+        );
+      if (earlier)
+        out.push(
+          `${titleOf(s)}: ${el.name} (already chosen in ${titleOf(earlier)}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
         );
     }
   }

@@ -28,6 +28,8 @@ interface Run {
   text: string;
   page: number;
   lead: boolean;
+  /** Ends in a space: what follows on the line is another word. */
+  trail: boolean;
 }
 
 const clean = (s: string) =>
@@ -85,6 +87,7 @@ function runsOf(xml: string): Run[] {
       text,
       page,
       lead: /^(?:<[^>]+>)*\s/.test(html),
+      trail: /\s(?:<[^>]+>)*$/.test(html),
     });
   }
   return runs;
@@ -95,6 +98,18 @@ const isRed = (r: Run) => /^#(943634|88191f)$/i.test(r.color);
 const isSmallCaps = (r: Run) => isRed(r) && /GillSans-SemiBold-SC700$/.test(r.family);
 const isHeading = (r: Run) => (isRed(r) && r.size >= 18 && /GillSans-SemiBold$/.test(r.family) && /^<b>/.test(r.html)) || isSmallCaps(r);
 const isBody = (r: Run) => /Cambria/.test(r.family);
+/** Two pieces of a line that touch, with no space in either: one word in two fonts ("eldritch blas" "t cantrip"). */
+const touching = (a: Run, b: Run) => !a.trail && !b.lead && Math.abs(b.left - (a.left + a.width)) <= 1;
+/**
+ * The title of a shaded box (SRD 5.2.1): bold small capitals in two sizes, "s" "EllinG" " E" "quipMEnt". Such a box
+ * stands anywhere on its page, first in the file at times, so its text is no part of the section read before it: the
+ * Boon of Truesight ended in "Selling Equipment", the box of the next chapter (2026-12-26).
+ */
+const isBoxTitle = (runs: Run[], i: number) => {
+  const [a, b] = [runs[i], runs[i + 1]];
+  const small = (r?: Run) => !!r && !isRed(r) && /GillSans$/.test(r.family) && /^<b>/.test(r.html);
+  return small(a) && small(b) && a.size >= 16 && a.size - b.size >= 4 && a.page === b.page && Math.abs(b.top - a.top) <= 8;
+};
 /** A small black title over a table or a block: "Barbarian Features", "Rage Damage". */
 const isTitle = (r: Run) => !isRed(r) && r.size >= 16 && /^<b>/.test(r.html) && !isBody(r) && /GillSans-SemiBold|Calibri/.test(r.family);
 const CLASS_TABLE = /(?:\bFeatures|Spell Slots(?: per Spell Level)?|Warlock Features|^The [A-Z]\w+)$/;
@@ -102,16 +117,31 @@ const CLASS_TABLE = /(?:\bFeatures|Spell Slots(?: per Spell Level)?|Warlock Feat
 /** A word split at a line's end is rejoined; a real hyphen seen elsewhere in the PDF stays. */
 function vocabulary(runs: Run[]): Set<string> {
   const v = new Set<string>();
-  for (const r of runs) for (const w of r.text.split(/[^A-Za-z-]+/)) if (w.includes("-")) v.add(w.toLowerCase());
+  // (Not the piece before a line's end hyphen, which is half a word.)
+  for (const r of runs) for (const w of r.text.split(/[^A-Za-z-]+/)) if (w && !w.endsWith("-")) v.add(w.toLowerCase());
   return v;
 }
+/** Words that keep their hyphen where the PDF has the compound nowhere else: "all-night", "single-use", "long-dead". */
+const COMPOUND = /^(?:all|self|single|long)$/i;
 function joinLine(a: string, b: string, vocab: Set<string>): string {
-  const head = a.replace(/\s+$/, "");
-  if (!head.endsWith("-")) return `${head} ${b.replace(/^\s+/, "")}`;
+  const whole = a.replace(/\s+$/, "");
+  // The hyphen may stand inside a tag that closes with the line ("<i>Presti-</i>" "<i>digitation</i>").
+  const [, open, tags] = /^([\s\S]*?)((?:<\/[a-z]+>)*)$/.exec(whole)!;
+  // Or be a piece of its own, set apart from its word by the space between pieces ("bo" "-").
+  const head = open.replace(/([A-Za-z]) -$/, "$1-");
+  if (!head.endsWith("-")) return `${whole} ${b.replace(/^\s+/, "")}`;
   const before = /([A-Za-z-]+)-$/.exec(plain(head))?.[1] ?? "";
   const after = /^(?:<[^>]+>)*([A-Za-z-]+)/.exec(b)?.[1] ?? "";
-  const keep = !after || /^[A-Z]/.test(after) || /-|\d/.test(before) || vocab.has(`${before}-${after}`.toLowerCase());
-  return keep ? `${head}${b.replace(/^\s+/, "")}` : `${head.slice(0, -1)}${b.replace(/^\s+/, "")}`;
+  // A compound split inside its last word ("ignite-extin-" "guish") is that word whole.
+  const last = before.split("-").pop()!;
+  const isWord = vocab.has(`${last}${after}`.toLowerCase());
+  const keep =
+    !after ||
+    /^[A-Z]/.test(after) ||
+    vocab.has(`${before}-${after}`.toLowerCase()) ||
+    (!isWord && (/-|\d/.test(before) || COMPOUND.test(before)));
+  const joined = `${keep ? head : head.slice(0, -1)}${tags}${b.replace(/^\s+/, "")}`;
+  return joined.replace(/<\/([bi])><\1>/g, "");
 }
 const balance = (s: string) => {
   let out = s;
@@ -141,7 +171,7 @@ const cellText = (s: string) =>
     .replace(/([a-z]) s(?=[,.;)]|$)/g, "$1s")
     .trim();
 
-function tableHtml(rows: Run[][]): string {
+function tableHtml(rows: Run[][], vocab: Set<string>): string {
   // A row of cells; a lone line under a row continues the nearest cell above.
   const multi = rows.filter((r) => r.length > 1);
   // Lines with no columns are text in the sans font (a background's lines): a bold start opens a new one.
@@ -150,7 +180,7 @@ function tableHtml(rows: Run[][]): string {
     for (const r of rows) {
       const t = r.map((c) => c.html).join(" ");
       if (/^<b>/.test(t) || !paras.length) paras.push(t);
-      else paras[paras.length - 1] += ` ${t}`;
+      else paras[paras.length - 1] = joinLine(paras[paras.length - 1], t, vocab);
     }
     return paras.map((t) => `<p>${balance(t)}</p>`).join("");
   }
@@ -169,7 +199,7 @@ function tableHtml(rows: Run[][]): string {
     if (row.length === 1 && grid.length) {
       const g = grid[grid.length - 1];
       const i = nearest(row[0].left);
-      g.cells[i] = `${g.cells[i] ?? ""} ${plain(row[0].html).trim()}`.trim();
+      g.cells[i] = joinLine(g.cells[i] ?? "", plain(row[0].html).trim(), vocab).trim();
       continue;
     }
     const cells: string[] = Array(columns.length).fill("");
@@ -211,7 +241,7 @@ export function srdSections(xml: string): SrdSection[] {
     para = undefined;
   };
   const flushTable = () => {
-    if (table.length && cur) cur.own += tableHtml(table);
+    if (table.length && cur) cur.own += tableHtml(table, vocab);
     table = [];
   };
   const stack: { name: string; size: number }[] = [];
@@ -274,6 +304,11 @@ export function srdSections(xml: string): SrdSection[] {
       i++;
       continue;
     }
+    if (isBoxTitle(runs, i)) {
+      flushTable();
+      while (i < runs.length && runs[i].page === r.page && !isBody(runs[i]) && !isHeading(runs[i])) i++;
+      continue;
+    }
     // A spell's stat lines.
     const fact = FACT.exec(r.text);
     if (fact && cur.sub && SPELL_SUB.test(cur.sub) && !cur.own) {
@@ -334,8 +369,9 @@ export function srdSections(xml: string): SrdSection[] {
         cells[cells.length - 1] = {
           ...p,
           width: c.left + c.width - p.left,
-          html: `${p.html}${/\s$/.test(p.html) ? "" : " "}${c.html}`.replace(/<\/b> <b>|<\/i> <i>/g, " "),
-          text: `${p.text} ${c.text}`,
+          html: `${p.html}${/\s$/.test(p.html) || touching(p, c) ? "" : " "}${c.html}`.replace(/<\/b> <b>|<\/i> <i>/g, " "),
+          text: `${p.text}${touching(p, c) ? "" : " "}${c.text}`,
+          trail: c.trail,
         };
       } else cells.push(c);
     }
@@ -369,7 +405,8 @@ export function srdSections(xml: string): SrdSection[] {
     bulletNext = false;
     const hanging = c.left - columnLeft > 8 && c.left - columnLeft < 40;
     const backOut = !!para?.li && !hanging && Math.abs(c.left - columnLeft) <= 200;
-    const runIn = /^<b>/.test(text) || /^<i><b>/.test(text) || /^<b><i>/.test(text);
+    // (Not the rest of a bold word split at the line's end: "<b>Water Ele-</b>" "<b>mental</b>".)
+    const runIn = !/[a-z]-(?:<\/[a-z]+>)*\s*$/.test(para?.text ?? "") && /^<b>|^<i><b>|^<b><i>/.test(text);
     // A column or page break moves "left": a new column keeps the paragraph going.
     if (Math.abs(c.left - columnLeft) > 200 || r.page !== lastPage) columnLeft = c.left;
     const leadSpace = gap > 26;

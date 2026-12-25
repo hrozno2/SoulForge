@@ -17,7 +17,7 @@ import { totalLevel, type Character } from "../aurora/character";
 import type { ARegistry } from "../aurora/registry";
 import type { AElement } from "../aurora/types";
 import { ONCE_EACH, replaceable } from "./replace";
-import { byEdition, choiceEdition } from "./editionPolicy";
+import { byEdition, choiceEdition, sameOption } from "./editionPolicy";
 import { bookKey } from "../aurora/books";
 
 export interface LevelState {
@@ -209,6 +209,11 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
   for (const s of final.rawSlots)
     if (ONCE_EACH.test(s.rule.type)) for (const id of s.chosen) (pickedBy.get(id) ?? pickedBy.set(id, new Set()).get(id)!).add(s.key);
   const pickedIn = (id: string, notKey: string) => [...(pickedBy.get(id) ?? [])].some((k) => k !== notKey);
+  // The same option in the other edition's version, picked in another choice (a 2024 Fighting Style is a feat).
+  const optionPicks = final.rawSlots
+    .filter((s) => ONCE_EACH.test(s.rule.type) || s.rule.type === "Feat")
+    .flatMap((s) => s.chosen.map((id) => ({ key: s.key, el: reg.get(id) })))
+    .filter((p): p is { key: string; el: AElement } => !!p.el);
   // The spells of a spellbook, by its spellcasting: what the class's own spell choices hold (its picks at each level;
   // not a choice made among the spellbook's spells, nor one whose spells are always prepared), and a spell added by
   // hand that its list has (one copied into the book).
@@ -316,6 +321,12 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
     if (ONCE_EACH.test(s.rule.type))
       for (const e of options)
         if (!s.chosen.includes(e.id) && e.setters["allow duplicate"]?.value !== "true" && pickedIn(e.id, s.key)) {
+          blocked.add(e.id);
+          why.set(e.id, "you already have this");
+        }
+    if (ONCE_EACH.test(s.rule.type) || s.rule.type === "Feat")
+      for (const e of options)
+        if (!s.chosen.includes(e.id) && !blocked.has(e.id) && optionPicks.some((p) => p.key !== s.key && sameOption(p.el, e))) {
           blocked.add(e.id);
           why.set(e.id, "you already have this");
         }

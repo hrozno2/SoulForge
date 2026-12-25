@@ -352,6 +352,62 @@ describe("the SRD's PDF as structure", () => {
       "<p>You touch a dead Humanoid in an unoccupied space.</p><p>A new paragraph.</p><table><thead><tr><th>1d10</th><th>Species</th></tr></thead><tbody><tr><td>1</td><td>Roll again.</td></tr></tbody></table>",
     );
   });
+  // "Callig- rapher's Supplies" was an item of the 2024 Sage, and the Rock Gnome knew "Presti- digitation": only a
+  // plain paragraph's lines were rejoined (found 2026-12-25).
+  it("rejoins a word split at a line's end inside italics, in text lines and in a table's cell", () => {
+    const at = (rows: string[]) => srdSections(page([t(100, 95, 18, "<b>Heading</b>"), ...rows].join("")))[0].html;
+    expect(at([t(130, 95, 3, "You know the <i>Presti-</i>"), t(148, 95, 3, "<i>digitation</i> cantrip.")])).toBe(
+      "<p>You know the <i>Prestidigitation</i> cantrip.</p>",
+    );
+    expect(at([t(130, 95, 11, "<b>Equipment:</b> Quarterstaff, Callig-"), t(148, 95, 11, "rapher’s Supplies, Book")])).toBe(
+      "<p><b>Equipment:</b> Quarterstaff, Calligrapher’s Supplies, Book</p>",
+    );
+    expect(
+      at([
+        t(130, 110, 11, "1"),
+        t(130, 260, 11, "It appears in a 120-foot-"),
+        t(148, 260, 11, "high Cylinder for 1 min-"),
+        t(166, 260, 11, "ute."),
+      ]),
+    ).toBe("<table><tbody><tr><td>1</td><td>It appears in a 120-foot-high Cylinder for 1 minute.</td></tr></tbody></table>");
+  });
+  it("a hyphen that is a piece of its own ends the word before it", () => {
+    const rows = [
+      t(130, 110, 11, "1"),
+      t(130, 260, 11, "Unable to benefit from bo"),
+      t(130, 440, 11, "-"),
+      t(148, 260, 11, "nuses to speed."),
+    ];
+    expect(srdSections(page([t(100, 95, 18, "<b>Heading</b>"), ...rows].join("")))[0].html).toContain("from bonuses to speed.");
+  });
+  it("keeps a compound's hyphen, joins a compound split inside its last word, and pieces that touch are one word", () => {
+    const at = (rows: string[]) => srdSections(page([t(100, 95, 18, "<b>Heading</b>"), ...rows].join("")))[0].html;
+    expect(at([t(130, 95, 3, "The paladin might spend an all-"), t(148, 95, 3, "night vigil.")])).toContain("an all-night vigil");
+    expect(at([t(130, 95, 3, "You extinguish it with the ignite-extin-"), t(148, 95, 3, "guish option.")])).toContain(
+      "ignite-extinguish option",
+    );
+    // t() makes a piece 7 wide per letter, so the next one starts where it ends.
+    expect(at([t(130, 95, 3, "eldritch blas"), t(130, 95 + 13 * 7, 24, "t cantrip")])).toBe("<p>eldritch blast cantrip</p>");
+  });
+  it("a shaded box is no part of the section before it", () => {
+    const box = [
+      `<fontspec id="9" size="17" family="X+GillSans" color="#231f20"/><fontspec id="10" size="12" family="X+GillSans" color="#231f20"/>`,
+      t(500, 108, 9, "<b>s</b>"),
+      t(505, 119, 10, "<b>EllinG</b>"),
+      t(530, 108, 11, "Equipment fetches half its cost when sold."),
+    ];
+    const rows = [t(100, 95, 18, "<b>Boon</b>"), t(130, 95, 3, "You have Truesight."), ...box, t(600, 95, 3, "And the rest.")];
+    expect(srdSections(page(rows.join("")))[0].html).not.toMatch(/fetches|EllinG/);
+  });
+  it("the shipped bundles hold no word split at a line's end", () => {
+    for (const edition of ["5.1", "5.2"]) {
+      const text = readFileSync(`public/srd/srd-${edition}.json`, "utf8").replace(/<[^>]+>/g, "");
+      // ("two- or three-word", "Cone- and Line-shaped" are the book's own.)
+      const split = [...text.matchAll(/[A-Za-z]{2,} ?- (?!(?:or|and|to)\b)[a-z]+/g)].map((m) => m[0]);
+      expect(split, edition).toEqual([]);
+      expect(text, edition).not.toMatch(/\b(?:bo nuses|alco hol|allnight|longdead|singleuse|selfexpression|blas|EllinG)\b/);
+    }
+  });
   it("a gear table's row gives its facts in either edition's order", () => {
     expect(gearRow("Longsword 15 gp 1d8 slashing 3 lb. Versatile (1d10)")).toMatchObject({
       cost: "15",

@@ -15,6 +15,7 @@ import type { Character } from "../aurora/character";
 import type { ARegistry } from "../aurora/registry";
 import { isModern } from "../aurora/edition";
 import { filterNeutral } from "../aurora/books";
+import { ONCE_EACH } from "./replace";
 
 export type Ed = "2014" | "2024" | "none";
 
@@ -72,6 +73,28 @@ const versionName = (n: string) =>
     .replace(/\s*\((?:20\d\d|legacy|2014|2024)\)\s*$/, "")
     .replace(/\s+/g, " ")
     .trim();
+
+/** A Fighting Style, as either provider and either edition tags it: a feature's option in 2014, a feat in 2024. */
+const isStyle = (e: AElement) =>
+  (e.type === "Feat" || ONCE_EACH.test(e.type)) && e.supports.some((t) => /^(?:category FS\b.*|opt-FS:.*|fighting style)$/i.test(t));
+const styleName = (e: AElement) => versionName(e.name).replace(/^fighting style:\s*/, "");
+/** An option the rules let a character take again: marked so, or by its own sentence (the 2024 Agonizing Blast). */
+const mayRepeat = (e: AElement) =>
+  e.setters["allow duplicate"]?.value === "true" || /(?:gain|take|choose|select|learn) this \w+ more than once/i.test(e.description ?? "");
+/**
+ * Two elements that are one option in two versions, so a character has one of them: Archery as the 2014 Fighter's
+ * option and as the 2024 feat, Devil's Sight of both Player's Handbooks. PHB 2014 p.72: "You can't take a Fighting
+ * Style option more than once, even if you later get to choose again". The ids differ, and for a style the types do
+ * too, so nothing closed the second one and an archer of two classes had +4 (full check 2026-12-25). Two feats are
+ * compared by name elsewhere ("Same feat twice").
+ */
+export function sameOption(a: AElement, b: AElement): boolean {
+  if (a.id === b.id || (a.type === "Feat" && b.type === "Feat")) return false;
+  if (isStyle(a) && isStyle(b)) return styleName(a) === styleName(b);
+  if (a.type !== b.type || !ONCE_EACH.test(a.type) || versionName(a.name) !== versionName(b.name)) return false;
+  const [x, y] = [editionOfElement(a), editionOfElement(b)];
+  return x !== "none" && y !== "none" && x !== y && !mayRepeat(a) && !mayRepeat(b);
+}
 
 /** The versions a registry has of the 2024 rules, by type and name; counted again when content is added. */
 const modernNames = new WeakMap<ARegistry, { size: number; names: Set<string> }>();

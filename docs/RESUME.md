@@ -38,6 +38,13 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   rules check names one the die cannot give. The gates run those tests on Aurora's content now.
   Seen in the app itself, not in its tests: Play's Action list drew its own chips without Agonizing Blast's bonus. The
   bonus is a required field now, and `e2e/legal.spec.ts` checks both it and the rolls on the running app.
+- **The night's full check (328f891) failed too, one character in 1,000 on the free rules**, fixed: an option with a
+  version in both editions is had once (`editionPolicy.ts` `sameOption`; Archery as a 2014 option and as a 2024 feat
+  gave +2 twice; invocations, maneuvers and metamagic the same way), in the picker, auto-fill and the rules check.
+- **The reader of the SRD's PDF** (`srdPdf.ts`) joins words split at a line's end everywhere, not in plain paragraphs
+  only, puts a space only where the PDF has one, and leaves shaded boxes out of the section before them (the Boon of
+  Truesight ended in the Equipment chapter's "Selling Equipment"). public/srd is rebuilt: about 200 entries, words only.
+  A test keeps split words out of the shipped files.
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its
   background's increases left open (Merric). The increases a file's background gave are now read and followed.
 

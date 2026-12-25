@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { trimBestiary } from "./content";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NOT_IN_SRD, OWN_OPTIONS, SRD_SOURCE, srdElements, srdFiles, type SrdEdition } from "./srdBundle";
@@ -92,6 +93,22 @@ describe.skipIf(!C || process.env.RULES_TIER !== "srd-bundle")("the bundle", () 
       if (!/index\.json$/.test(rel) && (!rel.startsWith("bestiary") || /^bestiary\/bestiary-/.test(rel)))
         raw[rel] = JSON.parse(readFileSync(f, "utf8"));
     }
+  // The bestiary whole (Plutonium's copy of 5e.tools' data), cut down as an import cuts it: the cache's own was cut
+  // down by an older import to beasts, and the free rules had no Imp, Skeleton or Zombie for the spells and the pact
+  // that call them (audit 2026-12-25).
+  const whole = join(C ?? "", "plutonium", "mod", "plutonium", "data", "bestiary");
+  if (C && existsSync(whole)) {
+    const files = new Map(
+      Object.entries(raw).flatMap(([rel, j]) => (rel.startsWith("bestiary") ? [] : [[rel, JSON.stringify(j)] as const])),
+    );
+    for (const f of walkDir(whole, ".json")) {
+      const rel = `bestiary/${relative(whole, f)}`;
+      if (/^bestiary\/bestiary-/.test(rel)) files.set(rel, readFileSync(f, "utf8"));
+    }
+    trimBestiary(files);
+    for (const rel of Object.keys(raw)) if (rel.startsWith("bestiary")) delete raw[rel];
+    for (const [rel, text] of files) if (rel.startsWith("bestiary")) raw[rel] = JSON.parse(text);
+  }
   for (const edition of ["5.1", "5.2"] as SrdEdition[]) {
     it(`SRD ${edition} stands alone and names nothing outside the SRD`, () => {
       // The official PDF's text (pdftotext, <cache>/srd/pdf): only its words are bundled.

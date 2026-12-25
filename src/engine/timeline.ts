@@ -249,7 +249,7 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
     const base = optionsFor(reg, s.rule.type, filter, ed, restrictedKey, () => {
       const inBooks = restricted.size ? all.filter((e) => !e.source || restricted.has(bookKey(e.source))) : all;
       const primary = primaryOptions(inBooks, []);
-      return { kept: byEdition(primary, ed, []).options, primary: new Set(primary.map((e) => e.id)) };
+      return { kept: byEdition(primary, ed, [], reg).options, primary: new Set(primary.map((e) => e.id)) };
     });
     let options = base.kept;
     const edition = { outOfEdition: new Set<string>() };

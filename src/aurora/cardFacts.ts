@@ -4,7 +4,9 @@
  * a book that was removed) still shows what it was when it was last saved instead of going dark.
  */
 import type { AbilityId, Character } from "./character";
+import { characterRules, type Edition } from "./edition";
 import { resolve, type Resolved } from "./engine";
+import { keptMatters } from "./keptContent";
 import type { ARegistry } from "./registry";
 import { buildSheet } from "./sheet";
 
@@ -18,6 +20,10 @@ export interface CardFacts {
   ac: number;
   speed: number;
   abilities: { id: AbilityId; score: number; mod: number }[];
+  /** The rules the character plays by, for what exhaustion does to the hit points shown. */
+  rules?: Edition;
+  /** Everything the character names was there from its own books, none of it as the free rules have it. */
+  whole?: boolean;
 }
 
 /** Which of a character's species, background and classes the loaded content lacks, in words. */
@@ -49,10 +55,26 @@ export function cardFacts(ch: Character, reg: ARegistry, resolved?: Resolved): C
       ac: sh.ac.value,
       speed: sh.speed,
       abilities: sh.abilities.map((a) => ({ id: a.id, score: a.score, mod: a.mod })),
+      rules: characterRules(reg.get(ch.classes[0]?.classId ?? "")),
+      whole: keptMatters(ch, reg) === "",
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * The facts a card shows. As last saved, where the loaded content has lost something the character names (a book was
+ * removed: its subclass or feat silently counted for nothing), or has it only as the free rules do while it was saved
+ * with the books themselves; else worked out on the loaded content (or on `readReg`, what the character was built on).
+ */
+export function shownCardFacts(ch: Character, reg: ARegistry | undefined, readReg: ARegistry | undefined, card: unknown): CardFacts | null {
+  const kept = keptCardFacts(card);
+  if (reg && kept) {
+    const lacks = keptMatters(ch, reg);
+    if (lacks && (lacks !== "free rules" || kept.whole)) return kept;
+  }
+  return (reg ? (cardFacts(ch, reg) ?? (readReg ? cardFacts(ch, readReg) : null)) : null) ?? kept;
 }
 
 /** A kept record's facts, if they are whole: a hand-edited or older file is not trusted to be. */

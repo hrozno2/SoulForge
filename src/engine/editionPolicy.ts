@@ -73,8 +73,29 @@ const versionName = (n: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** The options a choice of edition `ed` offers, and the picks already made that the rule leaves out. */
-export function byEdition<T extends AElement>(options: T[], ed: Ed, chosen: string[]): { options: T[]; outOfEdition: Set<string> } {
+/** The versions a registry has of the 2024 rules, by type and name; counted again when content is added. */
+const modernNames = new WeakMap<ARegistry, { size: number; names: Set<string> }>();
+function has2024Version(reg: ARegistry, o: AElement): boolean {
+  let at = modernNames.get(reg);
+  if (!at || at.size !== reg.size) {
+    const names = new Set<string>();
+    for (const e of reg.all()) if (editionOfElement(e) === "2024") names.add(`${e.type}|${versionName(e.name)}`);
+    modernNames.set(reg, (at = { size: reg.size, names }));
+  }
+  return at.names.has(`${o.type}|${versionName(o.name)}`);
+}
+
+/**
+ * The options a choice of edition `ed` offers, and the picks already made that the rule leaves out. With `reg`, a 2014
+ * spell whose 2024 version the content has is no option of a 2024 choice, though the 2024 one is not among the options
+ * itself: the 2024 Dancing Lights is an Illusion, and an Evoker was offered the 2014 one, an Evocation (2026-12-25).
+ */
+export function byEdition<T extends AElement>(
+  options: T[],
+  ed: Ed,
+  chosen: string[],
+  reg?: ARegistry,
+): { options: T[]; outOfEdition: Set<string> } {
   const outOfEdition = new Set<string>();
   if (ed === "none") return { options, outOfEdition };
   const inEdition = new Set(options.filter((o) => editionOfElement(o) === ed).map((o) => `${o.type}|${versionName(o.name)}`));
@@ -82,7 +103,8 @@ export function byEdition<T extends AElement>(options: T[], ed: Ed, chosen: stri
     const oe = editionOfElement(o);
     if (oe === "none" || oe === ed) return true;
     if (offeredAcrossEditions(o)) return true;
-    const ok = !inEdition.has(`${o.type}|${versionName(o.name)}`) && ed === "2024";
+    const ok =
+      !inEdition.has(`${o.type}|${versionName(o.name)}`) && ed === "2024" && !(reg && o.type === "Spell" && has2024Version(reg, o));
     if (!ok && chosen.includes(o.id)) {
       outOfEdition.add(o.id);
       return true;

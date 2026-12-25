@@ -16,6 +16,8 @@ import { stillToChoose, type Resolved } from "../aurora/engine";
 import { standardArrayFor } from "../aurora/guide";
 import { ABILITY_IDS, ABILITY_LABEL, STANDARD_ARRAY, hpConfigured, totalLevel, type AbilityId, type Character } from "../aurora/character";
 import { STANDARD_RULES, canLower, canRaise, clampBase, normalizeRules, spent as pbSpent } from "../aurora/pointBuy";
+import { characterRules } from "../aurora/edition";
+import { hpAtTable } from "../aurora/rest";
 import { buildSheet, prepareTarget } from "../aurora/sheet";
 import { formatRelease, groupVariants, hiddenBy, type Group } from "../aurora/books";
 import { SlotList, tabOfSlot, type SetCharacter, PersonalitySwitch } from "./Slots";
@@ -1408,7 +1410,8 @@ function ClassTabs({
 function PortraitCard({ r, ch, set }: { r: Resolved; ch: Character; set: SetCharacter }) {
   const [open, setOpen] = useState(false);
   const sh = useMemo(() => buildSheet(r), [r]);
-  const hp = Math.max(0, Math.min(sh.hp, ch.play.hp ?? sh.hp));
+  const now = hpAtTable(ch.play, sh.hp, characterRules(r.reg.get(ch.classes[0]?.classId ?? "")));
+  const hp = Math.max(0, Math.min(now.max, now.hp));
   const dice = sh.hitDice.reduce((n, h) => n + h.count, 0);
   const diceLeft = Math.max(0, dice - (ch.play.hitDiceUsed ?? 0));
   const dieNames = sh.hitDice.map((h) => `d${h.die}`).join("+");
@@ -1472,12 +1475,12 @@ function PortraitCard({ r, ch, set }: { r: Resolved; ch: Character; set: SetChar
               <button
                 type="button"
                 className="board-bar hp"
-                title={`Hit points ${hp} of ${sh.hp}${ch.play.tempHp ? `, ${ch.play.tempHp} temporary` : ""}. Click for the hit point rolls.`}
+                title={`Hit points ${hp} of ${now.max}${ch.play.tempHp ? `, ${ch.play.tempHp} temporary` : ""}. Click for the hit point rolls.`}
                 onClick={() => setHpOpen(true)}
               >
-                <span style={{ width: `${(100 * hp) / sh.hp}%` }} />
+                <span style={{ width: `${(100 * hp) / now.max}%` }} />
                 <b>
-                  HP {hp}/{sh.hp}
+                  HP {hp}/{now.max}
                   {ch.play.tempHp ? ` +${ch.play.tempHp}` : ""}
                 </b>
               </button>

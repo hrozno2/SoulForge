@@ -308,7 +308,19 @@ describe.skipIf(!CACHE)("rules", () => {
         // player clears them with the notice's button.
         const selections = { ...taken.selections };
         for (const k of noPlaceKeys(taken, resolve(taken, reg))) delete selections[k];
-        return { ...taken, selections };
+        const cleared = { ...taken, selections };
+        // Spells prepared with an Intelligence those increases gave (a 2014 gnome Wizard's 20 of 19): the app says so,
+        // and a player unticks one.
+        const prepared = { ...cleared.prepared };
+        for (const line of buildSheet(resolve(cleared, reg)).casting) {
+          if (!line.prepare || !prepared[line.name]) continue;
+          const always = new Set(line.granted.map((g) => g.id));
+          let left = line.prepareMax;
+          prepared[line.name] = prepared[line.name].filter(
+            (id) => always.has(id) || Number(reg.get(id)?.setters.level?.value ?? 0) === 0 || left-- > 0,
+          );
+        }
+        return { ...cleared, prepared };
       };
       const tally = new Map<string, number>();
       let n = 0,

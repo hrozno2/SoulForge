@@ -495,7 +495,8 @@ export function applyFoundry(
           );
           // A feature that gives its numbers only in a state entered in play (Wild Shape, shifted): not always on, whatever
           // Foundry marks (textMechanics.ts, stateOnly).
-          const inState = stateOnly(el.description ?? "");
+          // Nor what it gives a creature it calls (Investment of the Chain Master's familiar gave its Warlock a Swim Speed).
+          const inState = stateOnly(el.description ?? "") || /\bgranting the creature the following benefits\b/i.test(el.description ?? "");
           for (const eff of (e.effects as J[]) ?? []) {
             if (inState) break;
             if (onUse.has(String(eff.foundryId ?? eff._id ?? "")) && eff.transfer !== true) continue;
@@ -594,7 +595,10 @@ export function applyFoundry(
           if (max && max !== "0" && period && !spendsAnother && !el.sheet?.usage && !el.sheet?.descriptions?.some((d) => d.usage)) {
             const name = `${el.name.toLowerCase()}:uses`;
             // A bonus group: two elements of the same name (a species and its version) count once.
-            if (!already.has(name)) added.push(stat(name, max, "foundry uses"));
+            // "a number of times equal to your Wisdom modifier (minimum of once)": the data's bare modifier gave the
+            // 2024 Moonlight Step no use at all with Wisdom 10.
+            const bare = /^\{[a-z]+:modifier\}$/.test(max) && /\(minimum of (?:once|one|1)\b/i.test(el.description ?? "");
+            if (!already.has(name)) added.push(stat(name, bare ? `(max(1,${max}))` : max, "foundry uses"));
             el.sheet = { ...(el.sheet ?? { display: true, descriptions: [] }), usage: `{{${name}}}/${period}` };
             usage = true;
           }

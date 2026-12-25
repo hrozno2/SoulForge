@@ -304,3 +304,55 @@ describe("other things a native Foundry file states", () => {
     expect(back.notes.join(" ")).toContain("15 temporary hit points");
   });
 });
+
+describe("the increases a file's background gave", () => {
+  const foundry = (assignments: Record<string, number>) => ({
+    name: "Raised",
+    type: "character",
+    system: {
+      abilities: Object.fromEntries(
+        Object.entries({ str: 17, dex: 14, con: 14, int: 8, wis: 10, cha: 12 }).map(([k, value]) => [k, { value }]),
+      ),
+      details: {},
+    },
+    items: [
+      {
+        name: "Barbarian",
+        type: "class",
+        system: {
+          levels: 1,
+          source: { rules: "2024" },
+          advancement: [{ type: "AbilityScoreImprovement", level: 4, value: { type: "asi" } }],
+        },
+      },
+      { name: "Goliath", type: "race", system: { source: { rules: "2024" } } },
+      {
+        name: "Soldier",
+        type: "background",
+        system: {
+          source: { rules: "2024" },
+          advancement: [{ type: "AbilityScoreImprovement", level: 0, value: { type: "asi", assignments } }],
+        },
+      },
+    ],
+  });
+  const raised = (assignments: Record<string, number>) => {
+    const res = importForeignCharacter(foundry(assignments), reg);
+    const r = resolve(res.character, reg);
+    return {
+      open: res.todo.filter((x) => /ability/i.test(x)),
+      base: res.character.abilityBase,
+      picks: r.slots
+        .filter((s) => s.root === "background" && /ability|increase|[+]\d/i.test(s.rule.name))
+        .flatMap((s) => s.chosen.map((id) => reg.get(id)!.name)),
+    };
+  };
+  it("go where the file put them, and none is left open", () => {
+    const two = raised({ str: 2, con: 1 });
+    expect(two.open).toEqual([]);
+    expect(two.base).toMatchObject({ strength: 15, dexterity: 14, constitution: 13 });
+    const three = raised({ str: 1, dex: 1, con: 1 });
+    expect(three.open).toEqual([]);
+    expect(three.base).toMatchObject({ strength: 16, dexterity: 13, constitution: 13 });
+  });
+});

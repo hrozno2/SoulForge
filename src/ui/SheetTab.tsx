@@ -3,7 +3,8 @@ import { APP_VERSION, ExportRulesNote } from "./RulesCheck";
 import { useMemo, useState } from "react";
 import type { Resolved } from "../aurora/engine";
 import { buildSheet, headerInfo, type SheetData, FEATURE_GROUPS } from "../aurora/sheet";
-import { hitDicePools, longRest, withHitDiceCount } from "../aurora/rest";
+import { characterRules } from "../aurora/edition";
+import { hitDicePools, hpAtTable, longRest, withHitDiceCount } from "../aurora/rest";
 import { ABILITY_LABEL, ABILITY_SHORT, itemLabel, type Character } from "../aurora/character";
 import { downloadText, saveFile } from "../store";
 import { exportFoundry, exportRoll20 } from "../aurora/exportForeign";
@@ -129,7 +130,7 @@ function ExportPanel({ r, sheet }: { r: Resolved; sheet: SheetData }) {
 }
 
 function PlayBar({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; set: SetCharacter; rules: "2014" | "2024" }) {
-  const hp = ch.play.hp ?? sheet.hp;
+  const { hp, max: hpMax } = hpAtTable(ch.play, sheet.hp, rules);
   const setPlay = (patch: Partial<Character["play"]>) => set((c) => ({ ...c, play: { ...c.play, ...patch } }));
   return (
     <div className="playbar noprint">
@@ -141,10 +142,10 @@ function PlayBar({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; s
             aria-label="Current hit points"
             type="number"
             value={hp}
-            onChange={(e) => setPlay({ hp: Math.max(0, Math.min(sheet.hp + ch.play.tempHp, Number(e.target.value) || 0)) })}
+            onChange={(e) => setPlay({ hp: Math.max(0, Math.min(hpMax + ch.play.tempHp, Number(e.target.value) || 0)) })}
             style={{ width: 64 }}
           />
-          <button onClick={() => setPlay({ hp: Math.min(sheet.hp, hp + 1) })}>+</button>
+          <button onClick={() => setPlay({ hp: Math.min(hpMax, hp + 1) })}>+</button>
         </span>
         <button className="more" onClick={() => set((c) => longRest(c, sheet, rules))}>
           Long rest
@@ -238,7 +239,8 @@ function Uses({ id, usage, ch, set }: { id: string; usage?: string; ch: Characte
 export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCharacter }) {
   const sheet = useMemo(() => buildSheet(r), [r]);
   const head = headerInfo(r);
-  const hp = ch.play.hp ?? sheet.hp;
+  const rules = characterRules(r.reg.get(ch.classes[0]?.classId ?? ""));
+  const { hp, max: hpMax } = hpAtTable(ch.play, sheet.hp, rules);
   const hd = sheet.hitDice.map((h) => `${h.count}d${h.die}`).join(" + ") || "-";
   const groups: [string, string[]][] = FEATURE_GROUPS.map((g) => [g.name, g.types]);
   const attuned = ch.inventory.filter((i) => i.attuned).length;
@@ -271,7 +273,7 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
           Export for Roll20
         </button>
       </div>
-      <PlayBar rules={r.reg.get(ch.classes[0]?.classId ?? "")?.edition ?? "2024"} ch={ch} sheet={sheet} set={set} />
+      <PlayBar rules={rules} ch={ch} sheet={sheet} set={set} />
       <div className="sheet">
         <header className="sheet-head">
           {ch.portrait && <img className="portrait" src={ch.portrait} alt="Portrait" />}
@@ -330,7 +332,7 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
             <small>Hit Points</small>
             <b>
               {hp}
-              {ch.play.tempHp ? ` +${ch.play.tempHp}` : ""} / {sheet.hp}
+              {ch.play.tempHp ? ` +${ch.play.tempHp}` : ""} / {hpMax}
             </b>
           </div>
           <div className="box">

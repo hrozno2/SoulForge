@@ -613,6 +613,14 @@ function buildAc(r: Resolved): { value: number; parts: string[] } {
   return { value, parts };
 }
 
+/** The weapons a feature gives the Finesse property, by kind (Revenant Blade: "A double-bladed scimitar has the finesse property when you wield it"). */
+export function finesseGiven(r: Resolved): string[] {
+  return r.active.flatMap((a) => {
+    const m = /\bAn? ([a-z' -]+?) has the finesse property when you wield it/i.exec(a.el.description.replace(/<[^>]+>/g, ""));
+    return m ? [m[1].toLowerCase()] : [];
+  });
+}
+
 /**
  * Features that let a weapon attack use another ability, read from their rules text: "you can use your Charisma
  * modifier, instead of Strength or Dexterity, for the attack and damage rolls" (Hex Warrior, Pact of the Blade), "When
@@ -705,8 +713,14 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
   // Weapons mastered: the chosen Weapon Mastery options, named "Longbow (Slow)".
   const dropped = effectsOfKind(r, "drop-property");
   const mastered = new Set(
-    r.active.filter((a) => a.el.supports.includes("Weapon Mastery")).map((a) => a.el.name.replace(/\s*\(.*$/, "").toLowerCase()),
+    r.active
+      .filter((a) => a.el.supports.includes("Weapon Mastery"))
+      .map((a) => a.el.name.replace(/\s*\(.*$/, "").toLowerCase())
+      .map((n) => (/^(?:wooden )?staff$/.test(n) ? "quarterstaff" : n)),
   );
+  // The weapon a feature gives the Finesse property (Revenant Blade: "A double-bladed scimitar has the finesse property
+  // when you wield it").
+  const madeFinesse = finesseGiven(r);
   // Martial Arts (both rule books, checked against the SRD text): with a monk weapon, Dexterity may stand in for
   // Strength and the Martial Arts die for the weapon's own, while wearing no armor and no shield. Monk weapons are
   // shortswords and simple melee weapons without the two-handed or heavy property (2014), or simple melee weapons
@@ -725,7 +739,7 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     const simple = kind("simple");
     if (monkClass.edition === "2024") return simple || (kind("martial") && has("light"));
     return (
-      /^shortsword$/i.test(el.name.replace(/^[+-]\d+\s*/, "").replace(/\s*,?\s*[+-]\d+$/, "")) ||
+      /^shortsword$/i.test((el.setters["weapon kind"]?.value || el.name).replace(/^[+-]\d+\s*/, "").replace(/\s*,?\s*[+-]\d+$/, "")) ||
       (simple && !has("two-handed") && !has("heavy"))
     );
   };
@@ -736,7 +750,8 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     if (carried && !it.equipped && out.some((o) => o.elId === el.id && (o.magic ?? 0) === (it.magic ?? 0))) continue;
     const tags = el.supports.map(lc);
     const ranged = tags.some((t) => t.includes("ranged"));
-    const finesse = tags.some((t) => t.includes("finesse"));
+    const weaponKind = (el.setters["weapon kind"]?.value || el.name).toLowerCase();
+    const finesse = tags.some((t) => t.includes("finesse")) || madeFinesse.includes(weaponKind);
     // Finesse (a dart too, which is also ranged): the better of Strength and Dexterity, for the attack and the damage.
     const monkWeapon = isMonkWeapon(el, tags, ranged);
     const usual: AbilityId =
@@ -791,10 +806,7 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     const lost = dropped.filter((d) => d.effect.weapons.test(el.name)).map((d) => d.effect.property.toUpperCase());
     const props = el.supports
       .filter(
-        (t) =>
-          /WEAPON_PROPERTY/.test(t) &&
-          (!isMastery(t) || mastered.has(el.name.toLowerCase())) &&
-          !lost.some((p) => t.toUpperCase().endsWith(p)),
+        (t) => /WEAPON_PROPERTY/.test(t) && (!isMastery(t) || mastered.has(weaponKind)) && !lost.some((p) => t.toUpperCase().endsWith(p)),
       )
       .map(
         (t) =>
@@ -816,6 +828,7 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
       if (withRange) rangeShown = true;
       props.push(withRange ? `${word} (${range})` : word);
     }
+    if (madeFinesse.includes(weaponKind) && !props.includes("finesse")) props.push("finesse");
     if (el.origin === "5etools" && range && !rangeShown) props.push(`range ${range}`);
     const versatile = el.setters.versatile?.value;
     const edit = r.character.attackEdits?.[it.uid];
@@ -1274,6 +1287,7 @@ export function preparePool(r: Resolved, line: CastingLine): AElement[] {
     r.reg.find("Spell", `(${entry.lists.join("||")}),(${levels})`),
     owner ? editionOfElement(owner) : "none",
     [],
+    r.reg,
   ).options;
   // One version of each spell, from the class's own edition where both exist (the 2024 Fireball for a 2024 class).
   const want = modern(owner);

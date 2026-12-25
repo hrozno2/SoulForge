@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import type { ARegistry } from "../aurora/registry";
 import { resolve } from "../aurora/engine";
+import { characterRules } from "../aurora/edition";
+import { hpAtTable } from "../aurora/rest";
 import { buildSheet } from "../aurora/sheet";
 import type { CharacterRecord } from "../aurora/storage";
 
@@ -56,8 +58,7 @@ export function PartyView({ list, reg, onOpen }: { list: CharacterRecord[]; reg:
           id: c.id,
           name: c.name || "Unnamed",
           summary: c.summary,
-          hp: play.hp ?? sheet.hp,
-          max: sheet.hp,
+          ...hpAtTable(play, sheet.hp, characterRules(reg.get(c.data.classes[0]?.classId ?? ""))),
           temp: play.tempHp,
           ac: sheet.ac.value,
           initiative: sheet.initiative,

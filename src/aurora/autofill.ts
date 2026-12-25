@@ -4,6 +4,7 @@ import { resolve, stillToChoose } from "./engine";
 import { totalLevel } from "./character";
 import { atLevel } from "../engine/timeline";
 import { conceptOf } from "../engine/concepts";
+import { choiceEdition, editionOfElement } from "../engine/editionPolicy";
 import { buildSheet, preparePool } from "./sheet";
 import { featRepeatable, repeatedPicks } from "./rulesCheck";
 
@@ -144,7 +145,9 @@ export function autoFill(
         !open.rule.inSpellbook &&
         (r.ids.has(o.id) ||
           later.has(o.id) ||
-          (o.type === "Feat" && laterFeats.has(o.name) && !featRepeatable(reg, o.name)) ||
+          // The very element, too, though the feat may repeat: each time is a numbered copy with an id of its own
+          // (Skilled was taken twice under one id, full check 2026-12-25).
+          (o.type === "Feat" && (heldLater.has(o.id) || (laterFeats.has(o.name) && !featRepeatable(reg, o.name)))) ||
           (!!conceptOf(o) && (hadConcepts.has(conceptOf(o)) || laterConcepts.has(conceptOf(o)))));
       const free = open.options.filter(
         (o) => !taken.has(o.id) && !open.blocked.has(o.id) && !o.comingSoon && !had(o) && !bad.has(`${open.key} ${o.id}`),
@@ -157,12 +160,17 @@ export function autoFill(
       // A language choice takes one of the Standard Languages before a rare or a setting's own (the choice offers every
       // language, since a DM may allow any).
       const standard = (o: (typeof free)[number]) => (o.type === "Language" && o.supports.includes("standard") ? 1 : 0);
+      // Nothing else between them: one of the choice's own edition. A 2024 choice may take an option only the 2014 rules
+      // have (Beast Speech), but that is the player's to decide.
+      const edition = choiceEdition(open.owner, open.root, cur, reg);
+      const ownEdition = (o: (typeof free)[number]) => (editionOfElement(o) === edition ? 1 : 0);
       const candidates = (shown.length ? shown : free).sort(
         (a, b) =>
           wanted(b) - wanted(a) ||
           Number(score.get(b.id)! >= 100) - Number(score.get(a.id)! >= 100) ||
           standard(b) - standard(a) ||
-          score.get(b.id)! - score.get(a.id)!,
+          score.get(b.id)! - score.get(a.id)! ||
+          ownEdition(b) - ownEdition(a),
       );
       // If every allowed option leads to a dead end somewhere else, the best allowed one is still better than none;
       // an option the rules rule out is never picked (with none allowed, stillToChoose leaves the choice alone).

@@ -619,6 +619,26 @@ class Importer {
   private featListed = new Map<string, number>();
   /** How many level-up improvements the file records as ability scores rather than feats. */
   asiTaken = 0;
+  /** The increases a background or species of the file gave, by its name (Foundry: Strength 2, Constitution 1). */
+  increases = new Map<string, Partial<Record<AbilityId, number>>>();
+  /**
+   * An option of increases that is what the file's background or species gave: "+2 Strength" where it gave 2, the
+   * "+2, +1" split where it gave those, the set of three abilities that holds them. The highest scores decided it
+   * before, and a background that raised Constitution raised Dexterity here (audit 2026-12-25).
+   */
+  private increaseScore(o: AElement): number {
+    const given = this.slotSources.map((x) => this.increases.get(x)).find(Boolean);
+    if (!given) return 0;
+    const isAbility = (n: string): n is AbilityId => (ABILITY_IDS as readonly string[]).includes(n);
+    const stats = o.rules.flatMap((x) => (x.kind === "stat" && isAbility(x.name) ? [[x.name, Number(x.value)] as const] : []));
+    if (stats.length) return stats.every(([a, n]) => given[a] === n) ? 50 : 0;
+    const shape = (xs: number[]) => xs.sort((a, b) => b - a).join();
+    // "+2, +1" (Aurora), "+2 to one score and +1 to another score" and "+1 to 3 scores" (5e.tools).
+    const split = [...o.name.matchAll(/\+(\d)(?: to (\d) scores)?/g)].flatMap((m) => Array<number>(Number(m[2] ?? 1)).fill(Number(m[1])));
+    if (split.length > 1) return shape(split) === shape(Object.values(given)) ? 50 : 0;
+    const named = ABILITY_IDS.filter((a) => o.name.toLowerCase().includes(a));
+    return named.length > 1 && Object.keys(given).every((a) => (named as string[]).includes(a)) ? 50 : 0;
+  }
   /** Spells no choice can hold yet: tried again once the other choices are made (a Magic Initiate list). */
   private deferring = false;
   private deferred: {
@@ -1226,7 +1246,10 @@ class Importer {
         r.slots.filter((s) => s.rule.type === "Feat").flatMap((s) => s.chosen.filter((id) => isAsi(this.reg.get(id)))).length >=
           this.asiTaken + this.asiUnsaid;
       // Nor is one assumed in a Soul Forge export: it records every pick, so a choice open there was open.
-      const noAsi = (o: AElement) => (asiFull || !!this.record) && featPick && isAsi(o);
+      // A level's improvement comes from the class: a background's own increases ("Ability Score Improvement +2, +1",
+      // Aurora's 2024 custom background) are none of them, and were left open (audit 2026-12-25).
+      const ofLevel = open.root.startsWith("class:");
+      const noAsi = (o: AElement) => (asiFull || !!this.record) && ofLevel && featPick && isAsi(o);
       const candidates = open.options
         .filter((o) => !taken.has(o.id) && !open.blocked.has(o.id) && !had(o) && !spent(o) && !noAsi(o))
         .map((o) => ({
@@ -1234,6 +1257,7 @@ class Importer {
           sc:
             this.score(`${open.key} ${open.rule.name}`, o.name, scores, o) +
             this.trainingScore(o) +
+            this.increaseScore(o) +
             this.setFit(o, hadConcepts) +
             spellScore(o) +
             this.resistScore(o, r.ids) +
@@ -2555,6 +2579,18 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       if (typeof a.value?.type === "string") b.asiKnown = true;
       else if (Number(a.level) > 0 && Number(a.level) <= levels) b.asiUnsaid++;
     }
+  }
+  // What the background or the species raised, for its own choice of increases.
+  for (const it of items) {
+    if (it.type !== "background" && it.type !== "race") continue;
+    const raised: Partial<Record<AbilityId, number>> = {};
+    for (const a of advancementsOf(it))
+      if (a.type === "AbilityScoreImprovement")
+        for (const [k, n] of Object.entries(a.value?.assignments ?? {})) {
+          const ab = ABBR[k];
+          if (ab && Number(n) > 0) raised[ab] = (raised[ab] ?? 0) + Number(n);
+        }
+    if (Object.keys(raised).length) b.increases.set(normalize(String(it.name)), raised);
   }
   // The choices the class, species and background items record: "skills:ath", "tool:art:smith", "languages:exotic:draconic".
   for (const it of items) {

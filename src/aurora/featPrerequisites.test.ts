@@ -48,6 +48,6 @@ describe.skipIf(!C)("prerequisites by category and by kind, on 5e.tools content"
     const opt = reg.ofType("Optional Feature").find((e) => e.name === "Maddening Hex")!;
     const hex = reg.ofType("Spell").find((e) => e.name === "Hex")!;
     expect(opt.requirements).toContain(hex.id);
-    expect(opt.requirements).toContain("[level:5]");
+    expect(opt.requirements).toContain("[level:warlock:5]");
   });
 });

@@ -82,7 +82,7 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
         // Taking an option in place of another leaves the other's picks behind, with no place: told, cleared on a click.
         !(
           forced &&
-          /repeats something|Same feat twice|does not meet its requirements|feature missing|requirements not met|with no place now/.test(
+          /repeats something|Same feat twice|does not meet its requirements|feature missing|requirements not met|with no place now|Increases of one choice on the same ability/.test(
             f.rule,
           )
         )

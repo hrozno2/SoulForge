@@ -95,6 +95,11 @@ const SRD_52_WORDING: [RegExp, string][] = [
   [/<i>Melee Attack:<\/i> (?=Bonus equals)/g, "<i>Melee Attack Roll:</i> "],
   [/doesn't provoke Opportunity Attacks when it/g, "doesn't provoke an Opportunity Attack when it"],
 ];
+/** The 2014 ones: the Ghast's "Turning Defiance" and the Quasit's "Claws", which 5e.tools has otherwise. */
+const SRD_51_WORDING: [RegExp, string][] = [
+  [/\bTurn Defiance\./g, "Turning Defiance."],
+  [/\bClaw \(Bite in Beast Form\)/g, "Claws (Bite in Beast Form)"],
+];
 /** The parts of a creature's stat block that are sentences. */
 const STAT_BLOCK_TEXT = ["traits", "actions"];
 
@@ -138,7 +143,7 @@ export function srdElements(
     for (const k of STAT_BLOCK_TEXT) {
       const was = setters[k]?.value;
       if (!was) continue;
-      const worded = edition === "5.2" ? SRD_52_WORDING.reduce((t, [from, to]) => t.replace(from, to), was) : was;
+      const worded = (edition === "5.2" ? SRD_52_WORDING : SRD_51_WORDING).reduce((t, [from, to]) => t.replace(from, to), was);
       setters[k] = { ...setters[k], value: text(el, worded) };
     }
     return { setters };

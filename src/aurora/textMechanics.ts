@@ -83,6 +83,29 @@ export function readWithout(el: AElement, html: string): void {
 }
 const textOf = (el: AElement): string => OWN_TEXT.get(el) ?? el.description ?? "";
 
+/**
+ * An option made from a list in a feature's text (2024 Aspect of the Wilds: Owl, Panther, Salmon). What its text gives
+ * belongs to the option taken; the feature's own text holds every option's, and gave the Climb Speed and the Swim Speed
+ * at once while the option taken gave nothing (audit 2026-12-25).
+ */
+const isListedOption = (el: AElement) => el.type === "Training Option" && /_CHOICE_/.test(el.id);
+const readable = (el: AElement) => USES_TYPES.has(el.type) || (isListedOption(el) && !!el.description);
+let optionsOf: { of: AElement[]; count: number; by: Map<string, AElement[]> } | undefined;
+/** A feature's text without that of the options listed in it. */
+function ownTextOf(el: AElement, out: AElement[]): string {
+  if (optionsOf?.of !== out || optionsOf.count !== out.length) {
+    const by = new Map<string, AElement[]>();
+    for (const o of out)
+      if (isListedOption(o) && o.description) {
+        const parent = o.id.slice(0, o.id.lastIndexOf("_CHOICE_"));
+        by.set(parent, [...(by.get(parent) ?? []), o]);
+      }
+    optionsOf = { of: out, count: out.length, by };
+  }
+  const text = plain(textOf(el));
+  return (optionsOf.by.get(el.id) ?? []).reduce((t, o) => t.replace(plain(textOf(o)).trim(), " "), text);
+}
+
 const plain = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
@@ -108,7 +131,10 @@ export function stateOnly(html: string): boolean {
       first,
     ) ||
     // "... when you assume a Wild Shape form, granting you the benefits below" (the 2024 Circle Forms).
-    /\bwhen you (?:assume|adopt|enter|take on) (?:a |your )?[a-z' ]*\bform\b[^.]*\b(?:benefits|following)\b/i.test(first)
+    /\bwhen you (?:assume|adopt|enter|take on) (?:a |your )?[a-z' ]*\bform\b[^.]*\b(?:benefits|following)\b/i.test(first) ||
+    // "... granting you the following benefits while you are using it" (Superior Dread), "Your Wrath of the Sea confers
+    // two more benefits while active" (Stormborn): both flew at all times (audit 2026-12-25).
+    /\bbenefits (?:while|when) (?:it(?:'s| is) )?(?:active\b|you(?:'re| are) using it\b)/i.test(first)
   );
 }
 
@@ -131,6 +157,13 @@ export function applyArmorBonus(out: AElement[]): number {
     // "While wearing heavy armor, you gain a +1 bonus to AC" (the Forge Domain's Soul of the Forge, XGE p.19: no rule
     // at all before 2026-12-24).
     [/while (?:you(?:'re| are) )?wearing heavy armor,? you gain a \+(\d+) bonus to (?:ac|armor class)\b/i, "[armor:heavy]"],
+    // The Simic Hybrid's Carapace: "+1 bonus to AC when you're not wearing heavy armor".
+    [/a \+(\d+) bonus to (?:ac|armor class) when you(?:'re| are) not wearing heavy armor\b/i, "![armor:heavy]"],
+    // Revenant Blade: the weapon is two-handed, so holding it is holding it in both hands.
+    [
+      /while you(?:'re| are) holding a double-bladed scimitar with two hands,? you gain a \+(\d+) bonus to (?:ac|armor class)\b/i,
+      "[primary:double-bladed scimitar]",
+    ],
   ];
   // A bonus with no condition, stated as a sentence of its own: "You gain a +1 bonus to your Armor Class." (the 2024
   // Warforged's Integrated Protection, Eberron: Forge of the Artificer; the 2019 one has it from the side data). Not a
@@ -138,10 +171,12 @@ export function applyArmorBonus(out: AElement[]): number {
   const PLAIN = /^(?:[^.:]*: )?you gain a \+(\d+) bonus to (?:your )?(?:ac|armor class)\.$/i;
   for (const el of out) {
     if (el.origin !== "5etools" || /Item|Armor|Weapon/.test(el.type)) continue;
-    const text = plain(textOf(el));
+    const text = plain(ownTextOf(el, out));
+    // A species' own entry holds the text of all its traits and their options; each trait's element carries its bonus.
+    if (/Race/.test(el.type)) continue;
     const form = FORMS.find(([re]) => re.test(text));
     if (!form) {
-      if (!USES_TYPES.has(el.type) || stateOnly(textOf(el))) continue;
+      if (!readable(el) || stateOnly(textOf(el))) continue;
       const m = lastingSentences(text)
         .map((x) => PLAIN.exec(x.trim()))
         .find(Boolean);
@@ -1207,6 +1242,7 @@ export function hitPointsFromText(text: string): ARule[] {
   return [stat("hp", !cls || cls === "character" ? "level" : `level:${cls}`)];
 }
 
+const chosenAtRest = /\bchoose one of the following benefits, which lasts until\b/i;
 /** A lasting bonus to speed, and a speed of another kind "equal to your speed". */
 export function speedFromText(text: string): ARule[] {
   const out: ARule[] = [];
@@ -1257,6 +1293,10 @@ export function speedFromText(text: string): ARule[] {
       /\b(?:vanish|disappear|end)(?:es|s)? at the end of (?:your|the|that) turn\b/i.test(text)
     )
       continue;
+    // The same said of one of several ("while the Dragon is active, you have a flying speed of 20 feet": Twinkling
+    // Constellations), and one of a list chosen anew at each rest ("choose one of the following benefits, which lasts
+    // until ...": Bestial Soul, whose climbing speed every such Barbarian had whatever was chosen).
+    if (/\bwhile (?:the|your) [\w' ]+ is active\b/i.test(s) || chosenAtRest.test(text)) continue;
     // A speed stated as a number: "You have a climbing speed of 25 feet", "a magical flying speed of 60 feet". It is
     // what the speed is ("base": the best of those stated counts), not an amount on top of the same speed in the
     // species' own data: an Aarakocra flew 100 feet, a Triton swam 60, the trait's sentence added to the species'
@@ -1477,12 +1517,12 @@ export function applyTextStats(
   let n = 0;
   const languages = out.filter((e) => e.type === "Language").map((e) => e.name);
   for (const el of out) {
-    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    if (el.origin !== "5etools" || !readable(el)) continue;
     // "You gain proficiency in X. If you already have it, …" is a choice with X as its default (fivetools.ts
     // settleFallbacks), not a plain grant: that sentence is not read here.
     // Numbers that hold only in a state entered in play are not read as lasting ones.
     if (stateOnly(textOf(el))) continue;
-    const text = plain(textOf(el)).replace(/[^.]*\bgain proficiency\b[^.]*\.\s*(?=if you (?:are )?already\b)/gi, "");
+    const text = plain(ownTextOf(el, out)).replace(/[^.]*\bgain proficiency\b[^.]*\.\s*(?=if you (?:are )?already\b)/gi, "");
     const has = (name: string) => el.rules.some((r) => r.kind === "stat" && r.name.toLowerCase() === name);
     const has2 = (id?: string) => el.rules.some((r) => r.kind === "grant" && r.id === id);
     const isNew = (r: ARule) =>

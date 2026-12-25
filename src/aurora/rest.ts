@@ -19,6 +19,28 @@ export interface HitDicePool {
   total: number;
 }
 
+/**
+ * The hit point maximum at the table: halved at exhaustion level 4 and above under the 2014 rules (PHB p.291). The
+ * sheet's own maximum, the printed one and the exports stay what the character is built to.
+ */
+export function hpMaxNow(full: number, exhaustion: number | undefined, rules: RestRules): number {
+  return rules === "2014" && (exhaustion ?? 0) >= 4 ? Math.floor(full / 2) : full;
+}
+
+/** Current hit points and the maximum they are measured against, as play shows them. */
+export function hpAtTable(play: Pick<PlayState, "hp" | "exhaustion">, full: number, rules: RestRules): { hp: number; max: number } {
+  const max = hpMaxNow(full, play.exhaustion, rules);
+  const hp = play.hp ?? max;
+  return { hp: max < full ? Math.min(hp, max) : hp, max };
+}
+
+/** The play state at another exhaustion level: hit points above a maximum it halves are lost, and do not come back with it. */
+export function withExhaustion(play: PlayState, level: number, full: number, rules: RestRules): PlayState {
+  const next = { ...play, exhaustion: Math.max(0, Math.min(6, level)) };
+  const max = hpMaxNow(full, next.exhaustion, rules);
+  return max < full && (play.hp ?? full) > max ? { ...next, hp: max } : next;
+}
+
 /** The character's hit dice by size, largest first (a Fighter 3 / Wizard 2: 3d10 and 2d6). */
 export function hitDicePools(sheet: Pick<SheetData, "hitDice">): HitDicePool[] {
   const by = new Map<number, number>();
@@ -174,10 +196,11 @@ export function longRest(ch: Character, sheet: SheetData, rules: RestRules, roll
   const pools = hitDicePools(sheet);
   const total = pools.reduce((n, p) => n + p.total, 0);
   const back = rules === "2024" ? total : Math.max(1, Math.floor(total / 2));
+  const exhaustion = Math.max(0, (ch.play.exhaustion ?? 0) - 1);
   const play = returnHitDice(
     {
       ...ch.play,
-      hp: sheet.hp,
+      hp: hpMaxNow(sheet.hp, exhaustion, rules),
       tempHp: 0,
       wildShape: undefined,
       companionHp: undefined,
@@ -185,7 +208,7 @@ export function longRest(ch: Character, sheet: SheetData, rules: RestRules, roll
       pactUsed: 0,
       featureUses: chargesStillSpent(ch, sheet, roll),
       deathSaves: { success: 0, fail: 0 },
-      exhaustion: Math.max(0, (ch.play.exhaustion ?? 0) - 1),
+      exhaustion,
       concentration: undefined,
     },
     pools,

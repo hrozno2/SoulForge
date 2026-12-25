@@ -8,6 +8,7 @@ import {
   freeCastKey,
   hitDiceLeft,
   hitDicePools,
+  hpAtTable,
   longRest as restLong,
   shortRest as restShort,
   spendHitDie as spendDie,
@@ -246,8 +247,8 @@ function HeadIcon({ name }: { name: "star" | "starOn" | "up" | "meal" | "tent" |
   );
 }
 
-function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetCharacter }) {
-  const hp = ch.play.hp ?? sheet.hp;
+function Vitals({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; set: SetCharacter; rules: RulesEdition }) {
+  const { hp, max: hpMax } = hpAtTable(ch.play, sheet.hp, rules);
   const [amount, setAmount] = useState("");
   const n = Math.max(0, Math.floor(Number(amount) || 0));
   const patch = (p: Partial<Character["play"]>) => set((c) => ({ ...c, play: { ...c.play, ...p } }));
@@ -264,7 +265,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
       tempHp: next.tempHp,
       hp: next.hp,
       wildShape: next.wildShape,
-      deathSaves: savesAfterDamage({ hp, tempHp: ch.play.tempHp, wildShape: ch.play.wildShape }, n, sheet.hp, ch.play.deathSaves),
+      deathSaves: savesAfterDamage({ hp, tempHp: ch.play.tempHp, wildShape: ch.play.wildShape }, n, hpMax, ch.play.deathSaves),
       ...(next.hp === 0 || endedPoly ? { concentration: undefined } : {}),
     });
     if (ch.play.concentration && next.hp > 0 && (real > 0 || next.wildShape?.hp !== ch.play.wildShape?.hp))
@@ -274,7 +275,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
   };
   const heal = () => {
     if (!n) return;
-    const next = applyHealing({ hp, tempHp: ch.play.tempHp, wildShape: ch.play.wildShape }, n, sheet.hp);
+    const next = applyHealing({ hp, tempHp: ch.play.tempHp, wildShape: ch.play.wildShape }, n, hpMax);
     patch({ hp: next.hp, wildShape: next.wildShape, ...(ch.play.wildShape ? {} : { deathSaves: { success: 0, fail: 0 } }) });
     setAmount("");
   };
@@ -295,9 +296,9 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
         return { ...c, play: { ...c.play, deathSaves, ...(back ? { hp: back } : {}) } };
       }),
     );
-  const pct = sheet.hp ? Math.max(0, Math.min(100, (hp / sheet.hp) * 100)) : 0;
+  const pct = hpMax ? Math.max(0, Math.min(100, (hp / hpMax) * 100)) : 0;
   // Temporary hit points sit after the real ones in blue. If together they pass the maximum, the bar rescales.
-  const room = Math.max(sheet.hp, hp + ch.play.tempHp) || 1;
+  const room = Math.max(hpMax, hp + ch.play.tempHp) || 1;
   const hpPart = (hp / room) * 100;
   const tempPart = Math.min(100 - hpPart, (ch.play.tempHp / room) * 100);
   return (
@@ -309,7 +310,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
             <div style={{ width: `${hpPart}%` }} />
             {ch.play.tempHp > 0 && <div className="temp-fill" style={{ left: `${hpPart}%`, width: `${tempPart}%` }} />}
             <span>
-              {hp} / {sheet.hp}
+              {hp} / {hpMax}
             </span>
           </div>
         ) : (
@@ -323,7 +324,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
             {/* The hit points as they stand, as on the bar it becomes: a character at 0 of 36 read "36" on a full bar. */}
             <div style={{ width: `${hpPart}%` }} />
             <span>
-              {hp} / {sheet.hp} · Configure
+              {hp} / {hpMax} · Configure
             </span>
           </button>
         )}
@@ -347,7 +348,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
       <output
         className="sr-only"
         aria-live="polite"
-      >{`${t("Hit Points")}: ${hp} / ${sheet.hp}${ch.play.tempHp ? `, +${ch.play.tempHp}` : ""}${ch.play.wildShape ? `, ${ch.play.wildShape.name} ${ch.play.wildShape.hp} / ${ch.play.wildShape.maxHp}` : ""}`}</output>
+      >{`${t("Hit Points")}: ${hp} / ${hpMax}${ch.play.tempHp ? `, +${ch.play.tempHp}` : ""}${ch.play.wildShape ? `, ${ch.play.wildShape.name} ${ch.play.wildShape.hp} / ${ch.play.wildShape.maxHp}` : ""}`}</output>
       <div className="hp-manage">
         <input
           type="number"
@@ -462,20 +463,23 @@ function useRests(r: Resolved, ch: Character, sheet: SheetData, set: SetCharacte
   const dice = hitDiceLeft(ch.play, pools);
   const left = dice.reduce((n, d) => n + d.left, 0);
   const dieSize = dice.find((d) => d.left > 0)?.die ?? 0;
-  const hp = ch.play.hp ?? sheet.hp;
   // The first class's rules decide the long rest's hit dice: all of them back (2024) or half (2014).
-  const rules = r.reg.get(ch.classes[0]?.classId ?? "")?.edition ?? "2024";
+  const rules = characterRules(r.reg.get(ch.classes[0]?.classId ?? ""));
+  const { hp, max: hpMax } = hpAtTable(ch.play, sheet.hp, rules);
   const spendHitDie = (die = dieSize) => {
     if (!die || !dice.some((d) => d.die === die && d.left > 0)) return;
     // The tray makes the roll, and the same result is what heals, so the two always agree.
     requestRoll("Hit die", `1d${die}${conMod >= 0 ? "+" : ""}${conMod}`, (res) => {
       const gain = hitDieHeal(res.total, rules);
-      set((c) => ({ ...c, play: { ...spendDie(c.play, pools, die), hp: Math.min(sheet.hp, (c.play.hp ?? sheet.hp) + gain) } }));
+      set((c) => {
+        const now = hpAtTable(c.play, sheet.hp, rules);
+        return { ...c, play: { ...spendDie(c.play, pools, die), hp: Math.min(now.max, now.hp + gain) } };
+      });
     });
   };
   const shortRest = () => set((c) => restShort(c, sheet));
   const longRest = () => set((c) => restLong(c, sheet, rules));
-  return { spendHitDie, shortRest, longRest, left, dieSize, hp, dice };
+  return { spendHitDie, shortRest, longRest, left, dieSize, hp, hpMax, dice };
 }
 
 // ---------------------------------------------------------------- tabs
@@ -1521,7 +1525,7 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
           ) : (
             <div className="portrait-lg ph">{(ch.name || "?").charAt(0)}</div>
           )}
-          <Vitals ch={ch} sheet={sheet} set={set} />
+          <Vitals ch={ch} sheet={sheet} set={set} rules={rules} />
           <div className="hd-row">
             <div className="hd-bar" title={`Hit dice: ${sheet.hitDice.map((h) => `${h.count}d${h.die}`).join(" + ")}`}>
               <div style={{ width: `${sheet.level ? (rests.left / sheet.level) * 100 : 0}%` }} />
@@ -1533,7 +1537,7 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
               className="icon-btn"
               title="Spend a hit die"
               aria-label="Spend a hit die"
-              disabled={!rests.left || rests.hp >= sheet.hp}
+              disabled={!rests.left || rests.hp >= rests.hpMax}
               onClick={() => rests.spendHitDie()}
             >
               +
@@ -1546,7 +1550,7 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
                   className="icon-btn hd-die"
                   title={`Spend a d${d.die} (${d.left} of ${d.total} left)`}
                   aria-label={`Spend a d${d.die}`}
-                  disabled={!d.left || rests.hp >= sheet.hp}
+                  disabled={!d.left || rests.hp >= rests.hpMax}
                   onClick={() => rests.spendHitDie(d.die)}
                 >
                   d{d.die}
@@ -1850,7 +1854,7 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
             {tab === "features" && <Features ch={ch} sheet={sheet} set={set} />}
             {tab === "description" && <Description ch={ch} sheet={sheet} set={set} />}
             {tab === "notes" && <Journal ch={ch} set={set} />}
-            {tab === "conditions" && <ConditionsPanel ch={ch} set={set} rules={rules} />}
+            {tab === "conditions" && <ConditionsPanel ch={ch} set={set} rules={rules} hpMax={sheet.hp} />}
             {tab === "extras" && (
               <>
                 {companions.length === 0 && <p className="muted">No companions. Add them on the Manage tab.</p>}

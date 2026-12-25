@@ -1,17 +1,29 @@
 import type { Character } from "../aurora/character";
+import { withExhaustion } from "../aurora/rest";
 import type { SetCharacter } from "./Slots";
 import { ConditionIcon } from "./conditionIcons";
 import { CONDITIONS, MAX_EXHAUSTION, conditionText, exhaustionText, type RulesEdition } from "./conditions";
 
 /** Conditions with what each does, and the exhaustion level, by the character's rules. Rolls read these automatically. */
-export function ConditionsPanel({ ch, set, rules = "2024" }: { ch: Character; set: SetCharacter; rules?: RulesEdition }) {
+export function ConditionsPanel({
+  ch,
+  set,
+  hpMax,
+  rules = "2024",
+}: {
+  ch: Character;
+  set: SetCharacter;
+  /** The hit point maximum the character is built to; the 2014 rules halve it at exhaustion 4. */
+  hpMax: number;
+  rules?: RulesEdition;
+}) {
   const ex = ch.play.exhaustion ?? 0;
   const toggle = (c: string) =>
     set((x) => ({
       ...x,
       play: { ...x.play, conditions: x.play.conditions.includes(c) ? x.play.conditions.filter((y) => y !== c) : [...x.play.conditions, c] },
     }));
-  const setEx = (n: number) => set((x) => ({ ...x, play: { ...x.play, exhaustion: Math.max(0, Math.min(MAX_EXHAUSTION, n)) } }));
+  const setEx = (n: number) => set((x) => ({ ...x, play: withExhaustion(x.play, n, hpMax, rules) }));
   return (
     <>
       <p className="muted">

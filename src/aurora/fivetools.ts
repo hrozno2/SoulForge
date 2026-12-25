@@ -558,6 +558,16 @@ export function weaponName(text: string): string {
 }
 
 /**
+ * The kind of weapon an item is, which training and mastery go by: a Flame Tongue Longsword is a longsword, a Sun Blade
+ * too, and a staff carried as a focus (or a magic staff) is a quarterstaff (PHB 2024 p.224: "Staff (also a
+ * Quarterstaff)"). By the item's own name a Rogue was untrained with a Flame Tongue Rapier, and a mastered Longsword's
+ * property never showed on a +1 one (audit 2026-12-25).
+ */
+function weaponKind(m: J, b?: J): string {
+  if (m.staff || b?.staff || /^(?:wooden )?staff$/i.test(String(b?.name ?? m.name))) return "Quarterstaff";
+  return String(b?.name ?? m.name).replace(/^[+-]\d+ /, "");
+}
+/**
  * A weapon mastery option's kind, for a class that masters only some weapons (PHB 2024, Barbarian: "Simple or Martial
  * Melee weapons"): "mastery simple" or "mastery martial", "mastery melee" or "mastery ranged". A staff carried as a
  * spellcasting focus is a quarterstaff, a melee weapon.
@@ -590,7 +600,7 @@ function trimMasteryTraining(out: AElement[]): void {
  */
 function masteryTraining(i: J): string {
   const cat = i.weaponCategory === "martial" ? "MARTIAL" : "SIMPLE";
-  const byName = ftId("PROF_WEAPON", String(i.name), "ALL");
+  const byName = ftId("PROF_WEAPON", weaponKind(i), "ALL");
   const table = /^(modern|futuristic)$/i.test(String(i.age ?? ""));
   return `(${[...(table ? [] : [`ID_5ET_PROF_WEAPON_${cat}`]), byName, ...(i.firearm ? ["ID_5ET_PROF_WEAPON_FIREARMS"] : [])].join("||")})`;
 }
@@ -1892,11 +1902,13 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
     for (const p of props) supports.push(PROP[p] ?? p.toLowerCase());
     if (t === "R" || props.includes("A")) supports.push("ranged");
     const cat = m.weaponCategory === "martial" ? "MARTIAL" : "SIMPLE";
+    const kind = weaponKind(m, i.baseItem ? b : undefined);
+    if (kind !== m.name) setters["weapon kind"] = set(kind);
     supports.push(cat.toLowerCase());
     // A firearm is also covered by training with firearms as a kind (Gunner's "firearms": true), as Plutonium reads
     // it: one of the kinds beside simple and martial. Without it a Gunner was "not proficient" with every firearm.
     setters.proficiency = set(
-      `ID_5ET_PROF_WEAPON_${cat},${ftId("PROF_WEAPON", m.name.replace(/^[+-]\d+ /, ""), "ALL")}${m.firearm ? ",ID_5ET_PROF_WEAPON_FIREARMS" : ""}`,
+      `ID_5ET_PROF_WEAPON_${cat},${ftId("PROF_WEAPON", kind, "ALL")}${m.firearm ? ",ID_5ET_PROF_WEAPON_FIREARMS" : ""}`,
     );
     setters.slot = set(props.includes("2H") ? "twohand" : "onehand");
     if (m.range) setters.range = set(String(m.range));
@@ -2146,7 +2158,12 @@ function prerequisiteOf(list: J[] | undefined, out: AElement[]): string | undefi
           }),
         ),
       );
-    if (p.level) all.push(`[level:${typeof p.level === "object" ? p.level.level : p.level}]`);
+    // A level of a class ("level 5+ Warlock", an invocation's) is that class's: without its name Eldritch Adept and
+    // Initiate of High Sorcery counted every level the character has, and a Fighter 11 / Warlock 1 did too.
+    if (p.level) {
+      const cls = typeof p.level === "object" ? String(p.level.class?.name ?? "").toLowerCase() : "";
+      all.push(`[level:${cls ? `${cls}:` : ""}${typeof p.level === "object" ? p.level.level : p.level}]`);
+    }
     if (p.feat)
       all.push(
         any(
@@ -2393,16 +2410,9 @@ function convertFeat(f: J, ctx: Ctx, out: AElement[]): AElement {
     ...(repeatableFeat(f) ? { setters: { "allow duplicate": set("true") } } : {}),
     // "The spells' spellcasting ability is the ability increased by this feat" where the data names no ability (the
     // 2024 Ritual Caster, Vampire Touched, Light Bringer): "inherit", as the data says for Fey Touched. Unread, they
-    // cast with Intelligence whichever ability the feat raised (audit 2026-12, finding 55).
-    spellcasting: spells.rules.length
-      ? castingFor(
-          f.name,
-          spells.ability ??
-            (/spellcasting ability[^.]*\bis the ability increased by this feat/i.test(stripTags(JSON.stringify(f.entries ?? [])))
-              ? "inherit"
-              : undefined),
-        )
-      : undefined,
+    // cast with Intelligence whichever ability the feat raised (audit 2026-12, finding 55). Where no ability is stated
+    // at all (Servo Crafting, Strixhaven Mascot) the same: the character's own class's ability, not Intelligence.
+    spellcasting: spells.rules.length ? castingFor(f.name, spells.ability ?? "inherit") : undefined,
     supports: [featTag(f), ...(f.category ? [`category ${f.category}`] : [])],
     rules,
     requirements: reqs,
@@ -4880,8 +4890,7 @@ const OPTION_COPIES = 12;
 /**
  * An option taken again with a choice of its own each time (Replicate Magic Item's item, Lessons of the First Ones'
  * Origin feat): numbered copies, as a repeatable feat has, since an element counts once. The builder offers one copy
- * at a time. The copies' text is the first's, so the sheet does not print it again. An option that is taken again for
- * a thing it does not ask (the 2024 Agonizing Blast's other cantrip) has none: two would read the same.
+ * at a time. The copies' text is the first's, so the sheet does not print it again.
  */
 function repeatedOption(o: J, el: AElement): AElement[] {
   if (!repeatableOption(o)) return [el];
@@ -4892,6 +4901,15 @@ function repeatedOption(o: J, el: AElement): AElement[] {
       type: "Optional Feature",
       name: `${el.name}: item`,
       supports: planTag(o.name, o.source),
+      number: 1,
+      allowReplace: true,
+    } as ARule);
+  if (KNOWN_CANTRIP.test(plainName(JSON.stringify(o.entries))))
+    el.rules.push({
+      kind: "select",
+      type: "Optional Feature",
+      name: `${el.name}: cantrip`,
+      supports: cantripTag(el.name, el.id),
       number: 1,
       allowReplace: true,
     } as ARule);
@@ -4908,6 +4926,44 @@ function repeatedOption(o: J, el: AElement): AElement[] {
           sheet: { ...el.sheet!, display: false },
         },
   );
+}
+
+const KNOWN_CANTRIP = /\bChoose one of your known (\w+) cantrips that ([^.]+)\./i;
+/** The tag of the cantrips an invocation may be taken for. */
+const cantripTag = (name: string, id: string) => `5et cantrip for ${name} ${/^ID_5ET_OPT_([A-Z0-9]+)_/.exec(id)?.[1] ?? ""}`.toLowerCase();
+
+/**
+ * The 2024 Agonizing Blast, Repelling Blast and Eldritch Spear: "Choose one of your known Warlock cantrips that deals
+ * damage", and "You can gain this invocation more than once. Each time you do so, choose a different eligible cantrip."
+ * Neither the choice nor the second time was there (audit 2026-12-25). An option for each such cantrip, which asks that
+ * the character knows it; a cantrip of both Player's Handbooks is one option.
+ */
+function invocationCantrips(out: AElement[]): void {
+  const spells = out.filter((e) => e.type === "Spell" && e.setters.level?.value === "0" && e.setters.dealsDamage?.value === "true");
+  for (const el of out.filter((e) => e.type === "Optional Feature" && !e.compendiumHidden)) {
+    const tag = cantripTag(el.name, el.id);
+    if (!el.rules.some((r) => r.kind === "select" && r.supports === tag)) continue;
+    const m = KNOWN_CANTRIP.exec(el.description.replace(/<[^>]+>/g, ""));
+    if (!m) continue;
+    const far = Number(/range of (\d+)\+ feet/i.exec(m[2])?.[1] ?? 0);
+    const byName = new Map<string, string[]>();
+    for (const s of spells) {
+      if (!s.supports.some((c) => c.toLowerCase() === m[1].toLowerCase())) continue;
+      if (/attack roll/i.test(m[2]) && s.setters.spellAttack?.value !== "true") continue;
+      if (far && !((Number(/^(\d+) feet/i.exec(s.setters.range?.value ?? "")?.[1]) || 0) >= far)) continue;
+      byName.set(s.name, [...(byName.get(s.name) ?? []), s.id]);
+    }
+    for (const [name, ids] of byName)
+      out.push(
+        base(`${el.id}_CANTRIP_${slug(name)}`, name, "Optional Feature", el.source, {
+          compendiumHidden: true,
+          supports: [tag],
+          requirements: ids.length > 1 ? `(${ids.join("||")})` : ids[0],
+          description: el.description,
+          sheet: { display: true, alt: `${el.name} (${name})`, descriptions: [] },
+        }),
+      );
+  }
 }
 
 /** The tag an option for one item offers to the feature that makes it. */
@@ -5305,7 +5361,8 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
           out.push(
             base(mid, mname, "Class Feature", srcName(ctx, i.source), {
               compendiumHidden: true,
-              supports: ["5et weapon mastery", "Weapon Mastery", ...masteryKinds(i)],
+              // A staff is a quarterstaff, mastered as one: not a choice of its own beside it (kept for a character who has it).
+              supports: [...(weaponKind(i) === i.name ? ["5et weapon mastery"] : []), "Weapon Mastery", ...masteryKinds(i)],
               requirements: masteryTraining(i),
               description: `<p>You can use the ${esc(cap(String(ms).split("|")[0]))} mastery property of the ${esc(i.name)}.</p>`,
             }),
@@ -5493,6 +5550,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
       for (const [k, v] of Object.entries(json as J))
         if (/Fluff$/.test(k) && Array.isArray(v)) (fluff.get(k) ?? fluff.set(k, []).get(k)!).push(...v);
   if (fluff.size) lastLoreReport = applyLore(fluff, out, ftId, entriesHtml);
+  invocationCantrips(out);
   resolvePrerequisites(out);
   trimMasteryTraining(out);
   // Customized Proficiencies reaches a species' traits too (the Elf's Keen Senses grants Perception on its own element,

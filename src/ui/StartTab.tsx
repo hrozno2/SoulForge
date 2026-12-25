@@ -17,7 +17,8 @@ import { t } from "../i18n";
 import { PartyView } from "./PartyView";
 import { askConfirm } from "./Confirm";
 import type { ARegistry } from "../aurora/registry";
-import { cardFacts, keptCardFacts, missingContent } from "../aurora/cardFacts";
+import { cardFacts, missingContent, shownCardFacts } from "../aurora/cardFacts";
+import { hpAtTable } from "../aurora/rest";
 import { standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { auroraOnDisk, fiveToolsRegistry, namesFor, readingFor } from "./readingContent";
 import { isKeptContent, keptContentOf, lacking } from "../aurora/keptContent";
@@ -593,10 +594,11 @@ function CharCard({
   // built on where that is still on this computer (Aurora's), else shown as it was last saved with its content
   // (Chris 2026-11-28: no card goes dark); with neither, the card shows the saved summary only.
   const info = useMemo(() => {
-    const facts = (reg ? (cardFacts(ch, reg) ?? (readReg ? cardFacts(ch, readReg) : null)) : null) ?? keptCardFacts(rec.card);
+    const facts = shownCardFacts(ch, reg, readReg, rec.card);
     if (!facts) return null;
     // Current hit points as the Play tab keeps them (unset: full).
-    return { ...facts, hpNow: Math.max(0, Math.min(facts.hp, ch.play.hp ?? facts.hp)) };
+    const now = hpAtTable(ch.play, facts.hp, facts.rules ?? "2024");
+    return { ...facts, hp: now.max, hpNow: Math.max(0, Math.min(now.max, now.hp)) };
   }, [ch, reg, readReg, rec.card]);
   const missing = reg ? missingContent(ch, reg) : [];
   const cls = info?.firstClass ?? "";

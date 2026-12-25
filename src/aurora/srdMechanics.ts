@@ -165,7 +165,7 @@ export function compareMechanics(elements: AElement[], sections: SrdSection[], x
     const pre = /Prerequisite: *([^)]*)\)?/.exec(s.sub ?? "")?.[1] ?? /Prerequisite: *(.*?)(?: You|$)/.exec(plain(s.html))?.[1] ?? "";
     const req = f.requirements ?? "";
     const level = /Level (\d+)\+/.exec(pre)?.[1];
-    say(`${f.name} level`, level, /\[level:(\d+)\]/.exec(req)?.[1]);
+    say(`${f.name} level`, level, /\[level:(?:[a-z ]+:)?(\d+)\]/.exec(req)?.[1]);
     for (const a of ABILITIES)
       say(`${f.name} needs ${a}`, new RegExp(a).test(pre), new RegExp(`\\[${a.slice(0, 3).toLowerCase()}:`).test(req));
     if (/Fighting Style Feature/.test(pre)) say(`${f.name} needs a Fighting Style`, true, /FIGHTING_STYLE/.test(req));

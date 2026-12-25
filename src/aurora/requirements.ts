@@ -194,6 +194,7 @@ export function explainUnmet(
         if (key === "type") return n.value;
         if (key === "id") return name(n.value);
         if (key === "level" || key === "character") return `level ${n.value}`;
+        if (key.startsWith("level:")) return `${key.slice(6).replace(/\b\w/g, (c) => c.toUpperCase())} level ${n.value}`;
         const stat = ABILITY_ALIAS[key] ?? key;
         return `${ABILITY_NAME[stat] ?? stat} ${n.value}`;
       }

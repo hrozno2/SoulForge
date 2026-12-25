@@ -12,7 +12,7 @@ import { abilityKey, increaseGroups } from "../engine/timeline";
 import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engine/editionPolicy";
 import { bookKey } from "./books";
 import type { Resolved } from "./engine";
-import { preparePool, strayPrepared, weaponAbilityFits, weaponAbilityOptions, type SheetData } from "./sheet";
+import { preparePool, strayPrepared, weaponAbilityFits, finesseGiven, weaponAbilityOptions, type SheetData } from "./sheet";
 import type { AElement } from "./types";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
@@ -1624,12 +1624,12 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
 
   // Attacks from weapons: ability modifier, proficiency if trained, magic bonus.
   const altAbilities = weaponAbilityOptions(r);
+  const madeFinesse = finesseGiven(r);
   for (const a of sh.attacks.filter((x) => x.auto && x.elId)) {
     const el = reg.get(a.elId!)!;
     const it = ch.inventory.find((i) => i.uid === a.id);
     const tags = el.supports.map(lc);
     const ranged = tags.some((t) => t.includes("ranged"));
-    const finesse = tags.some((t) => t.includes("finesse"));
     // A feature may allow another ability for this weapon (Hex Warrior, Pact of the Blade, Battle Ready): the better.
     const twoHandedTag = tags.some((t) => /two.?handed/.test(t));
     const alts = altAbilities
@@ -1641,11 +1641,13 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         }),
       )
       .map((o) => mod(o.ability));
-    const plainName = el.name
+    // The weapon it is: a Flame Tongue Shortsword is a shortsword.
+    const plainName = (el.setters["weapon kind"]?.value || el.name)
       .replace(/^[+-]\d+\s*/, "")
       .replace(/\s*,?\s*[+-]\d+$/, "")
       .replace(/\s*\(.*\)\s*$/, "")
       .toLowerCase();
+    const finesse = tags.some((t) => t.includes("finesse")) || madeFinesse.includes(plainName);
     const prop = (p: string) =>
       tags.some((t) => t === p || t.endsWith(`_${p.replace(/-/g, "_")}`) || t.endsWith(`_${p.replace(/-/g, "")}`));
     // The weapon's kind in either provider's tags: "simple" (5e.tools), "..._weapon_category_simple_melee" (Aurora).

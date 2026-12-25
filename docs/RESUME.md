@@ -5,20 +5,23 @@
 An audit against the printed rules (2026-12-24, nine areas, each finding checked by a second reader) gave 96 real
 faults the gates had not seen, since they compare the app with its own data. All are fixed, in eight groups: spells and
 their editions, feature uses, combat numbers, legal choices, species, missing choices, imports/exports/sheets, recovery.
-Partly: the 2014 exhaustion level 4 (hit point maximum halved) is said in words, the hit point bar does not halve;
-free-rules creatures no feature or spell needs are still left out.
 
 - The Nightly failures (issues 20 to 23) were the test's: the content fuzz changed the bundle its rounds share.
 - Import format 5: 5e.tools content has to be imported again once, for its creatures.
 - **Owed:** a second reader has not checked the fixes against the books (stopped on 2026-12-24 for usage). Planned for
   the last day before the weekly reset (Monday 2026-12-28). Until then they stand on their own tests and the gates.
-- Noticed, not fixed: conditional speeds shown as standing (Superior Dread, Twinkling Constellations, 2024 Stormborn,
-  Bestial Soul); Revenant Blade and Simic Carapace give no AC; the 2024 Agonizing Blast, Repelling Blast and Eldritch
-  Spear do not ask which cantrip and cannot be taken again; auto-fill on the free rules can put a 2014 id in a 2024
-  choice; Initiate of High Sorcery's level 1 requirement lost its class; Staff and Wooden Staff are masteries of their
-  own beside Quarterstaff; Moonlight Step has no minimum of 1; feats with no ability stated cast with Intelligence;
-  `useRests` in PlayTab reads an undated class as 2024 where everything else reads 2014; a library card of a character
-  whose book was removed can show other numbers than its sheet.
+- **What the audit noticed and left is fixed too** (`src/engine/auditNoticed.test.ts`, `importPlacement.test.ts`):
+  speeds that hold only in one form or for one benefit no longer stand; Revenant Blade and Simic Carapace give their
+  armor class (Revenant Blade also Finesse, in the rules check as well); the 2024 Agonizing Blast, Repelling Blast and
+  Eldritch Spear ask which known cantrip and can be taken again for another; an option's level is a level of its class
+  (Eldritch Adept, Initiate of High Sorcery, Squire of Solamnia); a magic weapon is trained, mastered and a monk weapon
+  as the weapon it is, and a Staff is a Quarterstaff; Moonlight Step has its minimum of 1; a feat that states no
+  ability casts with the character's own; a 2014 spell is no option of a 2024 choice where the 2024 one is loaded;
+  2014 exhaustion level 4 halves the hit point maximum in play (not on the printed sheet, in exports or in the rules
+  check); rests read an undated class as everything else does; a library card keeps its saved numbers when a book it
+  needs is gone; the free rules have the creatures their spells and pacts name (37 for 2014, 13 for 2024).
+- **A regression of the same day's import work**: a Foundry file whose background is not in the content had its
+  background's increases left open (Merric). The increases a file's background gave are now read and followed.
 
 ## 2026-12-07, evening: the engine and the rules checker first (Chris: "the perfect mistake-less engine", then feature complete, then post about it on forums)
 

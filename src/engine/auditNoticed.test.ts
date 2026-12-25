@@ -40,6 +40,16 @@ describe("on the free rules", () => {
       expect(new Set(feats).size, `level ${level}`).toBe(feats.length);
     }
   });
+  it("auto-fill keeps the plain score improvement, which is of no edition, before a dated feat", () => {
+    for (const year of [/2014/, /2024/]) {
+      const r = resolve(autoFill(of(srd, "Fighter", year, 4), srd), srd);
+      const level4 = r.slots.find((s) => s.rule.type === "Feat" && s.options.some((o) => o.name === "Ability Score Improvement"))!;
+      expect(
+        level4.chosen.map((id) => srd.get(id)!.name),
+        String(year),
+      ).toEqual(["Ability Score Improvement"]);
+    }
+  });
   it("an invocation asks Warlock levels, not levels", () => {
     expect(find(srd, "Optional Feature", "Lifedrinker", /2024/).requirements).toContain("[level:warlock:9]");
     expect(find(srd, "Optional Feature", "Ascendant Step", /2014/).requirements).toBe("[level:warlock:9]");
@@ -266,6 +276,16 @@ describe.skipIf(!process.env.SOULFORGE_RULES || !existsSync(join(cache, "5etools
       find(reg, "Feat", name, source).rules.find((r) => r.kind === "stat" && /:uses$/.test(r.name));
     expect(uses("Metamagic Adept", /Tasha/)).toMatchObject({ value: "2" });
     expect(uses("Chef", /2024/)).toMatchObject({ value: "{proficiency}" });
+  });
+  it("a speed equal to the walking speed is the whole of it, counted once", () => {
+    const winged = reg
+      .ofType("Race")
+      .filter((x) => x.rules.some((r) => r.kind === "stat" && r.name === "innate speed:fly" && r.value === "speed"));
+    expect(winged.map((x) => x.name)).toContain("Owlin");
+    for (const race of winged) {
+      const st = resolve({ ...of(reg, "Barbarian", /2014/, 5), race: race.id }, reg).stats;
+      expect(st.get("speed:fly"), race.name).toBe(st.get("speed"));
+    }
   });
   it("a feat that states no ability casts with the character's own", () => {
     expect(find(reg, "Feat", "Strixhaven Mascot", /Strixhaven/).spellcasting?.ability).toMatch(/inherit/i);

@@ -1319,7 +1319,7 @@ export function leveledOptionChoices(f: J, idBase: string, ctx: Ctx, out: AEleme
           ["swim", "swimming"],
         ] as const)
           if (new RegExp(`you have a ${word} speed equal to your walking speed`, "i").test(text))
-            opt.rules.push({ kind: "stat", name: `innate speed:${mode}`, value: "innate speed", bonus: "base" } as ARule);
+            opt.rules.push({ kind: "stat", name: `innate speed:${mode}`, value: "speed", bonus: "base" } as ARule);
         out.push(opt);
       }
       return oid;
@@ -2535,7 +2535,7 @@ function speedRules(sp: J): ARule[] {
   if (sp && typeof sp === "object")
     for (const k of ["fly", "swim", "climb", "burrow"]) {
       const v = sp[k];
-      if (v === true) rules.push({ kind: "stat", name: `innate speed:${k}`, value: "innate speed", bonus: "base" });
+      if (v === true) rules.push({ kind: "stat", name: `innate speed:${k}`, value: "speed", bonus: "base" });
       else if (typeof v === "number") rules.push({ kind: "stat", name: `innate speed:${k}`, value: String(v), bonus: "base" });
     }
   return rules;

@@ -163,7 +163,8 @@ export function autoFill(
       // Nothing else between them: one of the choice's own edition. A 2024 choice may take an option only the 2014 rules
       // have (Beast Speech), but that is the player's to decide.
       const edition = choiceEdition(open.owner, open.root, cur, reg);
-      const ownEdition = (o: (typeof free)[number]) => (editionOfElement(o) === edition ? 1 : 0);
+      // What has no edition is of both (the plain Ability Score Improvement, which lost its place to the first dated feat).
+      const ownEdition = (o: (typeof free)[number]) => (["none", edition].includes(editionOfElement(o)) ? 1 : 0);
       const candidates = (shown.length ? shown : free).sort(
         (a, b) =>
           wanted(b) - wanted(a) ||

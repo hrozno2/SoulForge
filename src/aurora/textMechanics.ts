@@ -1602,7 +1602,9 @@ export function applyTextStats(
             !/misc$/.test(r.name) ||
             // The data's own walking bonus stands; the other speeds the same words raise it leaves out.
             !el.rules.some(
-              (x) => x.kind === "stat" && (r.name === "innate speed:misc" ? /^(?:innate )?speed(?::misc)?$/i : /^(?:innate )?speed$/i).test(x.name),
+              (x) =>
+                x.kind === "stat" &&
+                (r.name === "innate speed:misc" ? /^(?:innate )?speed(?::misc)?$/i : /^(?:innate )?speed$/i).test(x.name),
             ),
         ),
       ),

@@ -4965,7 +4965,17 @@ function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]):
         // A kind of item over many base items ("+1 Weapon", "Moon-Touched Sword") is one plan.
         ...((j?.magicvariant as J[]) ?? [])
           .filter((v) => v.inherits?.source)
-          .map((v) => ({ raw: { ...v.inherits, name: v.name, entries: v.inherits.entries ?? v.entries } as J })),
+          .map((v) => {
+            const raw = { ...v.inherits, name: v.name, entries: v.inherits.entries ?? v.entries } as J;
+            // The text's templates take the variant's own numbers ("a {=bonusWeapon} bonus"); there is no base item yet.
+            if (raw.entries)
+              raw.entries = JSON.parse(
+                JSON.stringify(raw.entries).replace(/\{=(\w+)(?:\/\w+)?\}/g, (_m, k: string) =>
+                  k === "baseName" ? "item" : String(raw[k] ?? ""),
+                ),
+              );
+            return { raw };
+          }),
       ]);
       for (const i of items) if (!byRef.has(key(i.raw.name, i.raw.source))) byRef.set(key(i.raw.name, i.raw.source), i);
     }

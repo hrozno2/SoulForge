@@ -520,9 +520,10 @@ test.describe("Soul Forge smoke tests", () => {
     await expect(page.locator(".sheet-preview img")).toHaveCount(0);
     await page.getByRole("button", { name: "Show a preview of the filled sheet" }).click();
     await expect(page.locator(".sheet-preview img")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Page 1 of 2")).toBeVisible();
+    // The sheet's own two pages, and one more: it has no row or box for the character's attacks, so they are added.
+    await expect(page.getByText("Page 1 of 3")).toBeVisible();
     await page.getByRole("button", { name: "Next page" }).click();
-    await expect(page.getByText("Page 2 of 2")).toBeVisible();
+    await expect(page.getByText("Page 2 of 3")).toBeVisible();
     // Adding the very same file again keeps one copy.
     await choose();
     await expect(page.getByText(/already added|replaced/i).first()).toBeVisible();

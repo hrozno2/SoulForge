@@ -29,10 +29,10 @@ const KNOWN: Record<string, number> = {
   "srd never reached: Language": 6,
   "srd-5.1 never reached: Language": 6,
   "srd-5.2 never reached: Language": 7,
-  // A subrace the holder does not pick; NPC species, sidekick classes and older subclass copies are hidden on purpose; house marks need a dragonmark feat's path.
-  "5etools rules: Feat requirements not met": 3,
+  // NPC species, sidekick classes and older subclass copies are hidden on purpose; house marks need a dragonmark feat's path.
   "5etools never reached: Optional Feature": 4,
-  "5etools never reached: Racial Trait": 58,
+  // Kaladesh's Elf Culture among them: both of its elves replace it, and an elf there is one of the two.
+  "5etools never reached: Racial Trait": 59,
   "5etools never reached: Archetype Feature": 16,
   "5etools never reached: Class Feature": 32,
 };
@@ -101,33 +101,50 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
     const same = casters.filter((c) => /2024/.test(c.source) === modern);
     const cands = same.length ? same : casters.length ? casters : reg.ofType("Class").slice(0, 1);
     const need = e.requirements ?? "";
-    const cls =
-      cands.find((c) =>
-        /FIGHTING_STYLE/.test(need)
-          ? c.name === "Fighter"
-          : /SPELLCASTING|type:spell/.test(need)
-            ? c.name === "Wizard"
-            : /ARMOR|WEAPON/.test(need)
-              ? c.name === "Fighter"
-              : true,
-      ) ?? cands[0];
     // What the requirement names: the species, background or feat that comes before it.
     // What it shuts out ("!(...)": one dragonmark only) is not something to give the holder.
     const asked = need.replace(/!\([^()]*\)|![A-Z0-9_]+/g, "");
     const named = [...asked.matchAll(/ID_[A-Z0-9_]+/g)].map((m) => reg.get(m[0])).filter((x): x is AElement => !!x);
     const race = named.find((x) => x.type === "Race");
     const background = named.find((x) => x.type === "Background");
-    const before = named.find((x) => x.type === "Feat");
-    return {
+    // One option of an earlier feat (Ember of the Fire Giant: Strike of the Giants with Fire Strike) is that feat, with
+    // the option chosen in it; a subrace is its species, with the subrace chosen.
+    const option = named.find((x) => /^(Spell Set|Training Option)$/.test(x.type));
+    const before =
+      named.find((x) => x.type === "Feat") ??
+      (option && reg.ofType("Feat").find((f) => option.id.includes(`_${f.id.replace("ID_5ET_FEAT_", "")}_`)));
+    // The class answers for the earlier feat as well (Strike of the Giants asks a martial weapon).
+    const needs = `${need} ${before?.requirements ?? ""}`;
+    // A feature of one class (Blessed Warrior: the 2024 Paladin's Fighting Style) is held by that class.
+    const owner = /ID_5ET_CF_([A-Z0-9]+)_([A-Z]+)_/.exec(need);
+    const owning = owner ? reg.get(`ID_5ET_CLASS_${owner[1]}_${owner[2]}`) : undefined;
+    const cls =
+      owning ??
+      cands.find((c) =>
+        /FIGHTING_STYLE/.test(needs)
+          ? c.name === "Fighter"
+          : /SPELLCASTING|type:spell/.test(needs)
+            ? c.name === "Wizard"
+            : /ARMOR|WEAPON/.test(needs)
+              ? c.name === "Fighter"
+              : true,
+      ) ??
+      cands[0];
+    const sub = race ? undefined : named.find((x) => x.type === "Sub Race" && !x.compendiumHidden && holder(reg, x));
+    const kin = sub && holder(reg, sub);
+    const ch: Character = {
       ...newCharacter(),
       // Strong scores set by hand, so a feat's or class's score requirement holds: no generation method.
       abilityMethod: "manual" as const,
       abilityBase: { ...newCharacter().abilityBase, ...strong },
       classes: [{ classId: cls.id, level: 20 }],
       extras: [...(before ? [before.id] : []), e.id],
-      ...(race ? { race: race.id } : {}),
+      ...(race ? { race: race.id } : kin ? { race: kin.race, selections: kin.selections } : {}),
       ...(background ? { background: background.id } : {}),
     };
+    if (!option) return ch;
+    const at = resolve(ch, reg).slots.find((sl) => sl.options.some((o) => o.id === option.id));
+    return at ? { ...ch, selections: { ...ch.selections, [at.key]: [option.id] } } : ch;
   };
   const replaced = new Set<string>();
   const offeredNames = new Set(

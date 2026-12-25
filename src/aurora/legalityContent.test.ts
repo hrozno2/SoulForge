@@ -88,6 +88,14 @@ describe.skipIf(!C)("legality on 5e.tools content", () => {
       expect(unmet(ember).join()).toContain("Feat requirements not met: Ember of the Fire Giant");
     }, 600000);
 
+    it("a species named with its place asks that species, not every one from there", () => {
+      const need = el(/^Feat$/, "Vampiric Exultation", "Ixalan").requirements ?? "";
+      expect(need).toContain("VAMPIRE_IXALAN");
+      expect(need).not.toMatch(/GOBLIN|MERFOLK/);
+      // "elf" with "drow" still finds the half-elf of drow descent.
+      expect(el(/^Feat$/, "Drow High Magic", "Xanathar").requirements).toContain("HALF_ELF_VARIANT_DROW_DESCENT");
+    });
+
     it("Strike of the Giants with Fire Strike opens Ember of the Fire Giant and no other giant's feat", () => {
       let ch = make("Fighter", false, 8);
       ch = pick(ch, /^Ability Score Improvement or feat \(level 4\)/, [feat("Strike of the Giants", "Glory of the Giants")]);

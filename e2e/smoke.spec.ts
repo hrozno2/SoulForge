@@ -198,7 +198,8 @@ test.describe("Soul Forge smoke tests", () => {
     await page.getByRole("button", { name: "Raise exhaustion" }).click();
     await page.locator(".ab-box").first().click();
     await expect(page.locator(".roll-note").filter({ hasText: "Poisoned: disadvantage" })).toBeVisible();
-    await expect(page.locator(".roll-note").filter({ hasText: "Exhaustion 1: -2" })).toBeVisible();
+    // The fixture class has no dated book, which counts as the 2014 rules: exhaustion 1 is disadvantage on ability checks (the 2024 rules take 2 off).
+    await expect(page.locator(".roll-note").filter({ hasText: "Exhaustion 1: disadvantage" })).toBeVisible();
     await expect(page.locator(".roll-card")).toContainText("(disadvantage)");
     // The sheet's Advantage switch cancels the condition's disadvantage.
     await page.getByRole("button", { name: "Advantage", exact: true }).click();

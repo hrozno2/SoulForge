@@ -2283,29 +2283,6 @@ function resolvePrerequisites(out: AElement[]): void {
         add("cantrip", slug(c), e.id);
         if (e.setters.spellAttack?.value === "true") add("cantrip", `${slug(c)}:ATTACK`, e.id);
       }
-    if (e.type === "Feat")
-      for (const t of e.supports) {
-        const c = /^category (.+)$/.exec(t)?.[1];
-        if (c) add("featcat", slug(c), e.id);
-        if (c === "D") add("dragonmark", "ANY", e.id);
-      }
-    if ((e.type === "Race" || e.type === "Sub Race") && /\bMark of\b/.test(e.name)) add("dragonmark", "ANY", e.id);
-    if (
-      (e.type === "Spell" && e.name === "Hex") ||
-      (e.type === "Archetype Feature" && /^Hexblade's Curse$/.test(e.name)) ||
-      (e.type === "Optional Feature" && e.name === "Sign of Ill Omen")
-    )
-      add("curse", "ANY", e.id);
-    // A class's cantrips that deal damage, and those that deal it through a spell attack.
-    if (
-      e.type === "Spell" &&
-      e.setters.level?.value === "0" &&
-      /\d+d\d+[^.]{0,60}\bdamage\b/i.test((e.description ?? "").replace(/<[^>]+>/g, " "))
-    )
-      for (const c of e.supports) {
-        add("cantrip", slug(c), e.id);
-        if (/\bspell attack\b/i.test(e.description ?? "")) add("cantrip", `${slug(c)}:ATTACK`, e.id);
-      }
   }
   // Condition immunities are granted as markers (Boon of Poison Mastery, Blackrazor), and had no element to point at.
   const made = new Set<string>();
@@ -2344,8 +2321,11 @@ function resolvePrerequisites(out: AElement[]): void {
             ...(ids ?? []),
             ...under.filter((u) => parents.has(u.parent) && u.words.includes(`_${sub}_`)).map((u) => u.id),
             ...(byKind.get("race")?.get(`${sub}_${race}`) ?? []),
-            // With no species of that very name, any subrace named so, as before (a half-elf of drow descent).
-            ...(ids?.length ? [] : [...(byKind.get("subrace") ?? [])].filter(([k]) => k.includes(sub)).flatMap(([, v]) => v)),
+            // With no species of that very name, any subrace named for both (a half-elf of drow descent for "elf" with
+            // "drow"). By the second word alone, "Vampire (Ixalan)" let in Ixalan's goblins and merfolk.
+            ...(ids?.length
+              ? []
+              : [...(byKind.get("subrace") ?? [])].filter(([k]) => k.includes(sub) && k.includes(race)).flatMap(([, v]) => v)),
           ];
         }
         if (kind === "classfeature") {

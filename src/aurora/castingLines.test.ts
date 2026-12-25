@@ -254,7 +254,8 @@ describe("a feat's spells cast with the ability the feat increased", () => {
     });
     const ability = (name: string) => els.find((e) => e.type === "Feat" && e.name === name)!.spellcasting!.ability;
     expect(["Rites", "Mists", "Touched"].map(ability)).toEqual(["Inherit", "Inherit", "Inherit"]);
-    expect(ability("Plain")).toBe("Intelligence");
+    // None stated anywhere (Servo Crafting, Strixhaven Mascot): the character's own class's, not Intelligence.
+    expect(ability("Plain")).toBe("Inherit");
   });
 });
 

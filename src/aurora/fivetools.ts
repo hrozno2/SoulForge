@@ -261,6 +261,9 @@ export function entriesHtml(entries: J, depth = 0): string {
 // ---------------------------------------------------------------- shared synthetic elements
 
 /** 5e.tools markup left in a name ("{@item Hand Crossbow|phb}") becomes its plain text. */
+/** A plain-text field without its links, by the words a link shows: "{@creature mind flayer||mind flayers}" is mind flayers. */
+const plainWords = (s: string) =>
+  s.replace(/\{@(\w+)\s+([^|}]*)(?:\|[^|}]*)?(?:\|([^|}]*))?[^}]*\}/g, (_, t, name, shown) => (t !== "filter" && shown ? shown : name));
 const plainName = (s: string) => s.replace(/\{@\w+\s+([^|}]*)[^}]*\}?/g, "$1");
 
 const base = (id: string, name: string, type: string, source: string, extra: Partial<AElement> = {}): AElement => ({
@@ -1975,7 +1978,7 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
   if (m.bonusSpellAttack) rules.push({ kind: "stat", name: "spellcasting:attack", value: String(bonus(m.bonusSpellAttack)) }); // the name Aurora content and the engine use
   if (m.bonusSpellSaveDc) rules.push({ kind: "stat", name: "spellcasting:dc", value: String(bonus(m.bonusSpellSaveDc)) });
   // Charges, as Aurora's items keep them, and how they come back.
-  if (m.charges !== undefined) setters.charges = set(String(m.charges));
+  if (m.charges !== undefined) setters.charges = set(plainWords(String(m.charges)));
   if (m.recharge) setters.recharge = set(`${m.recharge}${m.rechargeAmount ? ` (${stripTags(String(m.rechargeAmount))})` : ""}`);
   // Who may attune: any one of the tags (a class, any spellcaster); in the requirement syntax the checker reads.
   const attune = ((m.reqAttuneTags as J[]) ?? [])
@@ -2524,7 +2527,10 @@ function languageElement(l: J, ctx: Ctx): AElement {
   return base(`ID_5ET_LANGUAGE_${slug(l.name)}`, l.name, "Language", srcName(ctx, l.source ?? "PHB"), {
     supports: [...((l.types as string[] | undefined) ?? [String(l.type ?? "regional").toLowerCase()]), "5et language"],
     description: entriesHtml(l.entries),
-    setters: { script: set(l.script ?? ""), speakers: set(Array.isArray(l.typicalSpeakers) ? l.typicalSpeakers.join(", ") : "") },
+    setters: {
+      script: set(l.script ?? ""),
+      speakers: set(Array.isArray(l.typicalSpeakers) ? plainWords(l.typicalSpeakers.join(", ")) : ""),
+    },
   });
 }
 
@@ -3296,16 +3302,36 @@ function mod(h: J): string {
 /** A creature entry that is still a copy of one the data does not hold: it states no type, armor class or hit points. */
 export const statless = (m: J): boolean => !!m?._copy && (m.type === undefined || m.ac === undefined || m.hp === undefined);
 
+/**
+ * A creature's speeds as the books print them. Beside the plain ones the data has a speed someone chooses ("Climb or
+ * Fly 20 ft. (DM's choice)", the 2024 Swarm of Insects), other speeds of another form (the 2024 Werewolf's "40 ft. (wolf
+ * form only)") and a note that it hovers: they read "choose undefined ft." and "canHover true ft.".
+ */
+export function creatureSpeed(sp: J): string {
+  if (sp === undefined || sp === null) return "";
+  if (typeof sp !== "object") return `${sp} ft.`;
+  const one = (mode: string, v: J, form = false): string => {
+    const label = mode === "walk" ? "" : `${mode} `;
+    if (typeof v !== "object") return `${label}${v} ft.`;
+    const note = form && v.condition ? ` ${/^\(/.test(v.condition) ? v.condition : `(${v.condition})`}` : "";
+    return `${label}${v.number} ft.${note}`;
+  };
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(sp) as [string, J][]) {
+    if (k === "canHover") continue;
+    if (k === "choose") out.push(`${(v.from ?? []).join(" or ")} ${v.amount} ft.${v.note ? ` ${v.note}` : ""}`);
+    else if (k === "alternate") for (const [mode, list] of Object.entries(v)) for (const x of list as J[]) out.push(one(mode, x, true));
+    else out.push(one(k, v));
+  }
+  return plainWords(out.join(", "));
+}
+
 function convertMonster(m: J, ctx: Ctx): AElement {
   // A summoned creature's numbers are formulas over its summoner ("13 + PB (natural armor)", "5 + five times your
   // ranger level"), in "special"; the companion card works them out (forms.ts companionFormula). Read only as numbers,
   // the Steel Defender of the 2024 rules and every Primal Companion beast had no armor class or hit points.
   const ac = Array.isArray(m.ac) ? (typeof m.ac[0] === "object" ? (m.ac[0].ac ?? m.ac[0].special) : m.ac[0]) : m.ac;
-  const speed = m.speed
-    ? Object.entries(m.speed)
-        .map(([k, v]) => `${k === "walk" ? "" : `${k} `}${typeof v === "object" ? (v as J).number : v} ft.`.trim())
-        .join(", ")
-    : "";
+  const speed = creatureSpeed(m.speed);
   // A type the summoner chooses ("{choose: [celestial, fey, fiend]}", the 2024 Find Steed's Otherworldly Steed) reads
   // as its options; it was "[object Object]" on the stat block.
   const kind = typeof m.type === "object" && m.type ? m.type.type : m.type;
@@ -3319,8 +3345,8 @@ function convertMonster(m: J, ctx: Ctx): AElement {
   const setters: Record<string, SetterValue> = {
     size: set(Array.isArray(m.size) ? m.size[0] : (m.size ?? "")),
     type: set(String(type ?? "")),
-    ac: set(String(ac ?? "")),
-    hp: set(m.hp?.average ? `${m.hp.average} (${m.hp.formula ?? ""})` : String(m.hp?.special ?? "")),
+    ac: set(plainWords(String(ac ?? ""))),
+    hp: set(m.hp?.average ? `${m.hp.average} (${m.hp.formula ?? ""})` : plainWords(String(m.hp?.special ?? ""))),
     speed: set(speed),
     strength: set(mod(m.str)),
     dexterity: set(mod(m.dex)),
@@ -3328,8 +3354,9 @@ function convertMonster(m: J, ctx: Ctx): AElement {
     intelligence: set(mod(m.int)),
     wisdom: set(mod(m.wis)),
     charisma: set(mod(m.cha)),
-    senses: set([...(m.senses ?? []), m.passive ? `passive Perception ${m.passive}` : ""].filter(Boolean).join(", ")),
-    languages: set((m.languages ?? []).join(", ")),
+    // Plain text: the data links words in these too ("unimpeded by magical {@variantrule Darkness|XPHB}", the 2024 Imp).
+    senses: set(plainWords([...(m.senses ?? []), m.passive ? `passive Perception ${m.passive}` : ""].filter(Boolean).join(", "))),
+    languages: set(plainWords((m.languages ?? []).join(", "))),
     challenge: set(String(m.cr?.cr ?? m.cr ?? "")),
     traits: set(traits),
     actions: set(act),

@@ -10,6 +10,7 @@ import { autoFill } from "../aurora/autofill";
 import { cardFacts, shownCardFacts } from "../aurora/cardFacts";
 import { newCharacter, type Character } from "../aurora/character";
 import { resolve } from "../aurora/engine";
+import { creatureSpeed } from "../aurora/fivetools";
 import { ARegistry } from "../aurora/registry";
 import { exportFoundry } from "../aurora/exportForeign";
 import { hpAtTable, longRest, withExhaustion } from "../aurora/rest";
@@ -276,6 +277,23 @@ describe.skipIf(!process.env.SOULFORGE_RULES || !existsSync(join(cache, "5etools
       find(reg, "Feat", name, source).rules.find((r) => r.kind === "stat" && /:uses$/.test(r.name));
     expect(uses("Metamagic Adept", /Tasha/)).toMatchObject({ value: "2" });
     expect(uses("Chef", /2024/)).toMatchObject({ value: "{proficiency}" });
+  });
+  it("a creature's speeds read as the books print them", () => {
+    expect(creatureSpeed({ walk: 20, choose: { from: ["climb", "fly"], amount: 20, note: "(DM's choice)" } })).toBe(
+      "20 ft., climb or fly 20 ft. (DM's choice)",
+    );
+    expect(creatureSpeed({ walk: 30, alternate: { walk: [{ number: 40, condition: "(wolf form only)" }] } })).toBe(
+      "30 ft., 40 ft. (wolf form only)",
+    );
+    expect(creatureSpeed({ walk: 5, fly: { number: 40, condition: "(hover)" }, canHover: true })).toBe("5 ft., fly 40 ft.");
+    expect(srd.all().find((x) => x.type === "Companion" && x.name === "Imp" && /2024|5\.2/.test(x.source))!.setters.senses.value).toBe(
+      "Darkvision 120 ft. (unimpeded by magical Darkness), passive Perception 11",
+    );
+  });
+  it("a language names its speakers without the data's links", () => {
+    const speakers = reg.ofType("Language").map((l) => l.setters.speakers?.value ?? "");
+    expect(speakers.filter((t) => t.includes("{@"))).toEqual([]);
+    expect(speakers).toContain("mind flayers, beholders");
   });
   it("a speed equal to the walking speed is the whole of it, counted once", () => {
     const winged = reg

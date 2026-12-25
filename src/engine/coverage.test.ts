@@ -54,6 +54,10 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
     if (!e.name?.trim()) find("no name", e.id);
     if (isFive(e) && RAW.test(`${e.name} ${e.description ?? ""}`))
       find("raw markup or a broken value in the text", `${e.type}: ${e.name}: ${RAW.exec(`${e.name} ${e.description ?? ""}`)?.[0]}`);
+    // Its fields too: the 2024 Imp's senses had a raw tag, printed on its stat block.
+    if (isFive(e))
+      for (const [k, v] of Object.entries(e.setters))
+        if (RAW.test(v.value)) find("raw markup or a broken value in a field", `${e.type}: ${e.name}: ${k}: ${v.value.slice(0, 80)}`);
     // Aurora grants markers with no element of their own, and its content linter has them listed.
     if (isFive(e))
       for (const r of e.rules)
@@ -118,8 +122,11 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
     // A feature of one class (Blessed Warrior: the 2024 Paladin's Fighting Style) is held by that class.
     const owner = /ID_5ET_CF_([A-Z0-9]+)_([A-Z]+)_/.exec(need);
     const owning = owner ? reg.get(`ID_5ET_CLASS_${owner[1]}_${owner[2]}`) : undefined;
+    // "Sorcerer level 1" of the feat or the one before it (Initiate of High Sorcery): a level of that very class.
+    const levelOf = [...needs.matchAll(/\[level:([a-z]+):/g)].map((m) => m[1]);
     const cls =
       owning ??
+      cands.find((c) => levelOf.includes(c.name.toLowerCase())) ??
       cands.find((c) =>
         /FIGHTING_STYLE/.test(needs)
           ? c.name === "Fighter"

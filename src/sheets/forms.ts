@@ -16,8 +16,9 @@ import {
   type PDFPage,
   rgb,
 } from "pdf-lib";
-import { classAndLevel, splitPersonality, type FillData } from "./data";
+import { classAndLevel, magicBeyond, splitPersonality, type FillData } from "./data";
 import { readWidgets, type Widget } from "./widgets";
+import { appendAttackPages, attackNote } from "./continuation";
 import { attachLabels, autoFill, type AutoField } from "./automap";
 
 /** A field on the sheet: where it is and what kind. Positions are PDF points from the bottom left. */
@@ -142,7 +143,7 @@ function spellRows(
 // ---------------------------------------------------------------- 2024 fillable
 
 /** Fills the official 2024 sheet. Returns notes for the player, such as spells that did not fit. */
-export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRow[] = []): string[] {
+export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRow[] = [], attacksLeft: FillData["weapons"] = []): string[] {
   const notes: string[] = [];
   const s = new Sheet(ws, sink);
   s.set("Name", d.name);
@@ -156,7 +157,7 @@ export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRo
   s.set("Current HP", d.hpCurrent);
   s.set("Max HP", d.hpMax);
   s.set("Temp HP", d.hpTemp || "");
-  s.set("Spent HD", d.hdSpent || "");
+  s.set("Spent HD", d.hdSpentText);
   s.set("Max HD", d.hdMax);
   s.set("init", d.initiative);
   s.set("SPEED", d.speed ? `${d.speed} ft` : "");
@@ -184,6 +185,8 @@ export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRo
     s.set(`DAMAGE/TYPE - WEAPON ${i + 1}`, wp.damage);
     s.set(`NOTES - WEAPON ${i + 1}`, wp.notes);
   });
+  // The attacks beyond the sheet's six rows continue on a page at the end (the caller adds it).
+  attacksLeft.push(...d.weapons.slice(6));
   const feats = d.featureList
     .filter((f) => f.group === "Class features")
     .map((f) => `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}`);
@@ -260,6 +263,8 @@ export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRo
     [
       d.armorWorn && `Armor: ${d.armorWorn}`,
       d.weaponsText && `Weapons: ${d.weaponsText.replace(/\n/g, ", ")}`,
+      // Worn magic items beyond the three attunement rows.
+      magicBeyond(d, 3).length > 0 && `Magic items: ${magicBeyond(d, 3).join(", ")}`,
       d.otherGear.replace(/\n/g, ", "),
     ]
       .filter(Boolean)
@@ -323,7 +328,7 @@ export function fill2014(ws: W[], d: FillData, sink: Sink, overflow: SpellRow[] 
   s.set("HPCurrent", d.hpCurrent);
   s.set("HPTemp", d.hpTemp || "");
   s.set("HDTotal", d.hdMax);
-  s.set("HD", d.hdMax.replace(/^\d+/, String(Math.max(0, parseInt(d.hdMax, 10) - d.hdSpent || 0))));
+  s.set("HD", d.hdLeft);
   s.set("Passive", d.passive);
   const mods: Record<string, string> = {
     strength: "STRmod",
@@ -716,6 +721,8 @@ export async function fillAuto(
   const res = autoFill(fields, data, sink);
   sink.done();
   const notes = [`Matched ${res.matched} entries to ${res.total} fields.`];
+  const added = appendAttackPages(doc, f, res.attacksLeft, data.name || "Character");
+  if (added) notes.push(attackNote(res.attacksLeft.length, added));
   if (res.unmatched.length)
     notes.push(
       `Not matched, fill by hand: ${res.unmatched.slice(0, 12).join(", ")}${res.unmatched.length > 12 ? ` and ${res.unmatched.length - 12} more` : ""}.`,

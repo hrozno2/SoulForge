@@ -3,7 +3,7 @@
  * so the same filler works on a fillable copy (the form's own fields) and on a plain printing copy (text drawn at those positions).
  */
 import { logEvent } from "../logbook";
-import { appendSpellPages } from "./continuation";
+import { appendAttackPages, appendSpellPages, attackNote } from "./continuation";
 import type { SpellRow } from "./data";
 import { PDFDocument, type PDFCheckBox, type PDFFont, type PDFTextField } from "pdf-lib";
 import type { FillData } from "./data";
@@ -97,11 +97,18 @@ const withAliases = (layout: LayoutId, ws: AutoField[]): AutoField[] => {
 };
 
 /** Fills the layout's fields: by hand-made mapping for the two big sheets, by matching names for the rest. */
-function run(layout: LayoutId, ws: AutoField[], data: FillData, sink: Sink, overflow: SpellRow[] = []): string[] {
-  if (layout === "2024") return fill2024Form(ws, data, sink, overflow);
+function run(
+  layout: LayoutId,
+  ws: AutoField[],
+  data: FillData,
+  sink: Sink,
+  overflow: SpellRow[] = [],
+  attacksLeft: FillData["weapons"] = [],
+): string[] {
+  if (layout === "2024") return fill2024Form(ws, data, sink, overflow, attacksLeft);
   else if (layout === "3p") fill2014(ws, data, sink, overflow);
-  else if (layout === "alt2") fillAlt2(ws, data, sink);
-  else autoFill(withAliases(layout, ws), data, sink);
+  else if (layout === "alt2") fillAlt2(ws, data, sink, attacksLeft);
+  else attacksLeft.push(...autoFill(withAliases(layout, ws), data, sink).attacksLeft);
   return [];
 }
 
@@ -112,6 +119,12 @@ function continueSpells(doc: PDFDocument, font: PDFFont, rows: SpellRow[], data:
     notes.push(
       `${rows.length} spell${rows.length === 1 ? "" : "s"} did not fit the sheet's spell table and continue on ${pages === 1 ? "a page" : `${pages} pages`} at the end.`,
     );
+}
+
+/** The same for attacks beyond the sheet's own rows. */
+function continueAttacks(doc: PDFDocument, font: PDFFont, rows: FillData["weapons"], data: FillData, notes: string[]): void {
+  const pages = appendAttackPages(doc, font, rows, data.name || "Character");
+  if (pages) notes.push(attackNote(rows.length, pages));
 }
 
 /** Fills one of the official sheets, fillable or plain. */
@@ -150,7 +163,9 @@ export async function fillOfficialSheet(
     const over = overlaySink(doc, f);
     const pics: W[] = [];
     const overflow: SpellRow[] = [];
-    notes.push(...run(id.layout, known, data, { ...over, image: (w) => void pics.push(w) }, overflow));
+    const attacksLeft: FillData["weapons"] = [];
+    notes.push(...run(id.layout, known, data, { ...over, image: (w) => void pics.push(w) }, overflow, attacksLeft));
+    continueAttacks(doc, f, attacksLeft, data, notes);
     continueSpells(doc, f, overflow, data, notes);
     await placePortrait(doc, data, pics, notes, true);
     notes.push("This copy has no form fields, so the text is written onto the page and cannot be edited afterwards.");
@@ -178,8 +193,10 @@ async function fillAsForm(
     h: w.h,
   }));
   const overflow: SpellRow[] = [];
-  notes.push(...run(layout, ws, data, sink, overflow));
+  const attacksLeft: FillData["weapons"] = [];
+  notes.push(...run(layout, ws, data, sink, overflow, attacksLeft));
   sink.done();
+  continueAttacks(doc, f, attacksLeft, data, notes);
   continueSpells(doc, f, overflow, data, notes);
   await placePortrait(doc, data, sink.images, notes);
   return { bytes: await doc.save({ updateFieldAppearances: false }), notes, layout, form: true };

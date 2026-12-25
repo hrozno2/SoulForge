@@ -3,7 +3,7 @@
  * of the PDF in a table of the same kind, so nothing is cut off (plan principle P6).
  */
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
-import type { SpellRow } from "./data";
+import type { FillData, SpellRow } from "./data";
 
 const INK = rgb(0.1, 0.1, 0.12);
 const MUTED = rgb(0.42, 0.42, 0.45);
@@ -16,6 +16,48 @@ function fit(font: PDFFont, text: string, size: number, width: number): string {
   while (t.length > 1 && font.widthOfTextAtSize(`${t}...`, size) > width) t = t.slice(0, -1);
   return `${t}...`;
 }
+
+/** Adds pages with the attacks the sheet's own attack rows have no room for, with their bonus, damage and notes. */
+export function appendAttackPages(doc: PDFDocument, font: PDFFont, rows: FillData["weapons"], who: string): number {
+  if (!rows.length) return 0;
+  const { width: W, height: H } = doc.getPage(0).getSize();
+  const M = 36;
+  const rowH = 15;
+  const cols = [
+    { key: "name", label: "Attack", w: 150 },
+    { key: "bonus", label: "Bonus / DC", w: 56 },
+    { key: "damage", label: "Damage and type", w: 130 },
+    { key: "notes", label: "Notes", w: W - 2 * M - 336 },
+  ] as const;
+  const perPage = Math.floor((H - 2 * M - 46) / rowH);
+  let pages = 0;
+  for (let start = 0; start < rows.length; start += perPage) {
+    const page: PDFPage = doc.addPage([W, H]);
+    pages++;
+    page.drawText(fit(font, `${who}: Attacks, continued`, 13, W - 2 * M), { x: M, y: H - M - 4, size: 13, font, color: INK });
+    let y = H - M - 30;
+    const line = (cell: (key: (typeof cols)[number]["key"], label: string) => string, size: number, at: number, color = INK) => {
+      let x = M;
+      for (const c of cols) {
+        page.drawText(fit(font, cell(c.key, c.label), size, c.w - 4), { x: x + 2, y: at, size, font, color });
+        x += c.w;
+      }
+    };
+    line((_, label) => label, 7.5, y, MUTED);
+    y -= 5;
+    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: INK });
+    for (const w of rows.slice(start, start + perPage)) {
+      y -= rowH;
+      line((key) => w[key], 8.5, y + 3);
+      page.drawLine({ start: { x: M, y: y - 1 }, end: { x: W - M, y: y - 1 }, thickness: 0.3, color: RULE });
+    }
+  }
+  return pages;
+}
+
+/** What the player is told about them. */
+export const attackNote = (count: number, pages: number) =>
+  `${count} attack${count === 1 ? "" : "s"} did not fit the sheet's attack rows and continue${count === 1 ? "s" : ""} on ${pages === 1 ? "a page" : `${pages} pages`} at the end.`;
 
 /**
  * Adds pages listing `rows` after the last page. `title` names what continues ("Spells, continued"); `who` is the

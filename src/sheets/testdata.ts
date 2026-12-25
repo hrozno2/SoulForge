@@ -54,6 +54,8 @@ export function maximal(): FillData {
     hpTemp: 5,
     hdSpent: 2,
     hdMax: "5d6",
+    hdLeft: "3d6",
+    hdSpentText: "2",
     speed: "30",
     size: "Medium",
     darkvision: "60 ft",

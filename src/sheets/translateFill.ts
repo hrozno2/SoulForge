@@ -29,6 +29,8 @@ const KEEP = new Set([
   "carryCapacity",
   "pushDrag",
   "hdMax",
+  "hdLeft",
+  "hdSpentText",
   "profBonus",
   "initiative",
   "speed",

@@ -3,10 +3,10 @@
  * The PDFs are not part of Soul Forge: the player loads their own copy. Pages are recognised by the names of their
  * form fields, so the five-page file and the separate pages both work.
  */
-import { appendSpellPages } from "./continuation";
+import { appendAttackPages, appendSpellPages, attackNote } from "./continuation";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFArray, PDFDocument, PDFDict, PDFHexString, PDFName, PDFRef, PDFString, type PDFFont, type PDFTextField } from "pdf-lib";
-import type { FillData, SpellRow } from "./data";
+import { magicBeyond, type FillData, type SpellRow } from "./data";
 import { readWidgets, rowsOf, type Widget } from "./widgets";
 
 export type DldmPage = "p1a" | "p1b" | "p2a" | "p2b" | "spells";
@@ -236,7 +236,7 @@ function fillCommon(c: Ctx, d: FillData, map: Record<string, string | string[]>)
   // The sheet writes each value above its label, so Max HP sits just above MAX (and so just below the word TEMP).
   set("hpMax", d.hpMax);
   set("hpTemp", d.hpTemp || "");
-  set("hdSpent", d.hdSpent || "");
+  set("hdSpent", d.hdSpentText);
   set("hdMax", d.hdMax);
   set("speed", d.speed);
   set("exhaustion", d.exhaustion);
@@ -654,6 +654,10 @@ function coins(c: Ctx, d: FillData, names: string[]): void {
   );
 }
 
+/** The gear text, with the worn magic items the page's five rows have no room for. */
+const gearText = (d: FillData) =>
+  [magicBeyond(d, 5).length > 0 && `Magic items: ${magicBeyond(d, 5).join(", ")}`, d.otherGear].filter(Boolean).join("\n");
+
 function magicItems(c: Ctx, d: FillData, attune: string[], names: string[]): void {
   names.forEach((n, i) => {
     const m = d.magicItems[i];
@@ -668,7 +672,7 @@ function page2a(c: Ctx, d: FillData, page: number, next: { at: number }): void {
   next.at += fillSpellRows(c, page, "p2a", d.spells.slice(next.at));
   setText(c, "Armor Worn1", d.armorWorn);
   multiBox(c, "WEAPONS1", d.weaponsText);
-  multiBox(c, "EQUIPMENT1", d.otherGear);
+  multiBox(c, "EQUIPMENT1", gearText(d));
   magicItems(
     c,
     d,
@@ -683,7 +687,7 @@ function page2a(c: Ctx, d: FillData, page: number, next: { at: number }): void {
 function page2b(c: Ctx, d: FillData): void {
   setText(c, "Armor Worn2", d.armorWorn);
   multiBox(c, "Text Field106", d.weaponsText);
-  multiBox(c, "Text Field108", d.otherGear);
+  multiBox(c, "Text Field108", gearText(d));
   magicItems(
     c,
     d,
@@ -808,6 +812,12 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
     } catch {
       notes.push("The portrait could not be placed.");
     }
+  }
+  // So do the attacks beyond page 1's six rows.
+  if (want.has("p1a") || want.has("p1b")) {
+    const more = data.weapons.slice(6);
+    const added = appendAttackPages(doc, font, more, data.name || "Character");
+    if (added) notes.push(attackNote(more.length, added));
   }
   // What the sheet's spell rows cannot hold continues on pages at the end.
   if (want.has("p2a") || want.has("spells")) {

@@ -3,7 +3,7 @@
  * then matched to a piece of the character: name, class, scores, skills, attacks, spells and so on. What cannot be matched
  * is left alone and reported, so the player knows what to type in by hand.
  */
-import { classAndLevel, splitPersonality, type FillData } from "./data";
+import { classAndLevel, magicBeyond, splitPersonality, type FillData } from "./data";
 import type { Sink, W } from "./forms";
 
 export interface AutoField extends W {
@@ -172,6 +172,8 @@ export function classify(f: AutoField): string | undefined {
     [/player/, "player"],
     [/spent.*(hd|hit dice)/, "hd.spent"],
     [/max.*(hd|hit dice)/, "hd.max"],
+    [/(remaining|left|current).*(hd|hit dice)|(hd|hit dice)\s*(remaining|left|current)/, "hd.left"],
+    [/^hd\s*total|total\s*(hd|hit dice)|hit dice total/, "hd.total"],
     [/^(hp|hit points?)\s*(max|maximum)|^max\s*hp|hpmax|hit point maximum/, "hp.max"],
     [/^(hp|hit points?)\s*(cur|current)|^current\s*hp|hpcurrent|current hit/, "hp.current"],
     [/(temp|temporary)\s*(hp|hit)|hptemp/, "hp.temp"],
@@ -183,7 +185,7 @@ export function classify(f: AutoField): string | undefined {
     [/^(prof|proficiency)\s*(bonus)?$|profbonus/, "prof"],
     [/passive/, "passive"],
     [/^inspiration$|heroic inspiration/, "inspiration"],
-    [/hit dice|^hd\b|^hdtotal|total hit dice/, "hd"],
+    [/hit dice|^hd\b/, "hd"],
     [/^(cp|copper)$/, "coin.cp"],
     [/^(sp|silver)$/, "coin.sp"],
     [/^(ep|electrum)$/, "coin.ep"],
@@ -280,6 +282,8 @@ export interface AutoResult {
   total: number;
   /** Field names that could not be matched, for the player to fill in by hand. */
   unmatched: string[];
+  /** Attacks the sheet has no row for, nor a text box for attacks: the caller adds them on a page at the end. */
+  attacksLeft: FillData["weapons"];
 }
 
 /** Writes the character into a sheet using what the field names and tooltips say. */
@@ -314,7 +318,10 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
   put("speed", d.speed ? `${d.speed} ft` : "");
   put("size", d.size);
   put("prof", d.profBonus);
-  put("hd", d.hdMax);
+  // The official 2014 sheets have two boxes, "HDTotal" and "HD": the second is for the dice not spent yet.
+  put("hd.total", d.hdMax);
+  put("hd.left", d.hdLeft);
+  put("hd", plan.has("hd.total") ? d.hdLeft : d.hdMax);
   put("passive", d.passive);
   put("inspiration", d.inspiration ? "1" : "");
   for (const a of abilities) {
@@ -349,7 +356,8 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
     }
   }
   for (const k of ["cp", "sp", "ep", "gp", "pp"] as const) put(`coin.${k}`, d.coins[k] === "0" ? "" : d.coins[k]);
-  d.weapons.slice(0, 8).forEach((w, i) => {
+  const weaponRows = Math.max(0, ...[...plan.keys()].map((k) => Number(/^weapon\.(\d+)\.name$/.exec(k)?.[1] ?? 0)));
+  d.weapons.slice(0, weaponRows).forEach((w, i) => {
     const row = String(i + 1);
     put(`weapon.${row}.name`, w.name);
     put(`weapon.${row}.bonus`, w.bonus);
@@ -362,10 +370,27 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
       .map((f) => `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}`)
       .join("\n");
   const allFeatures = d.featureList.map((f) => `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}`).join("\n");
-  put("features", plan.has("traits") ? feat("Class features") : allFeatures);
+  // Other spellcasting (a feat's own DC, Pact Magic's slots) goes in the attacks box below; without one, before the feats.
+  const otherCasting = plan.has("attacksText") ? "" : d.otherCasting.join("\n");
+  const withCasting = (t: string) => [otherCasting, t].filter(Boolean).join("\n");
+  const features = plan.has("traits") ? feat("Class features") : allFeatures;
+  put("features", plan.has("feats") ? features : withCasting(features));
   put("traits", feat("Species traits"));
-  put("feats", feat("Feats"));
-  put("equipment", [d.armorWorn, d.weaponsText.replace(/\n/g, ", "), d.otherGear.replace(/\n/g, ", ")].filter(Boolean).join("\n"));
+  put("feats", withCasting(feat("Feats")));
+  // Worn magic items go in the attunement rows; where there is no treasure box to name them all, the rest go here.
+  const attuneRows = Math.max(0, ...[...plan.keys()].map((k) => Number(/^attune\.(\d+)$/.exec(k)?.[1] ?? 0)));
+  const magicLeft = plan.has("treasure") ? [] : magicBeyond(d, attuneRows);
+  put(
+    "equipment",
+    [
+      d.armorWorn,
+      d.weaponsText.replace(/\n/g, ", "),
+      magicLeft.length > 0 && `Magic items: ${magicLeft.join(", ")}`,
+      d.otherGear.replace(/\n/g, ", "),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
   put("profs", [d.languages && `Languages: ${d.languages}`, d.tools && `Tools: ${d.tools}`].filter(Boolean).join("\n"));
   put("tools", d.tools);
   put("weaponProf", [d.weaponTraining.simple && "Simple", d.weaponTraining.martial && "Martial"].filter(Boolean).join(", "));
@@ -390,9 +415,14 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
   put("appearance", d.appearance);
   put("notes", d.notes);
   put("treasure", d.magicItems.map((m) => m.name).join(", "));
+  // Attacks beyond the sheet's rows: into its attacks box, or left for the caller.
+  const more = d.weapons.slice(weaponRows);
+  const attacksText = more.map((w) => `${w.name} ${w.bonus}, ${w.damage}`);
   put(
     "attacksText",
-    [d.casting ? `Spell save DC ${d.casting.dc}, spell attack ${d.casting.attack}` : "", ...d.otherCasting].filter(Boolean).join("\n"),
+    [...attacksText, d.casting ? `Spell save DC ${d.casting.dc}, spell attack ${d.casting.attack}` : "", ...d.otherCasting]
+      .filter(Boolean)
+      .join("\n"),
   );
   if (d.casting) {
     put("casting.ability", d.casting.ability);
@@ -419,8 +449,8 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
     const spent = Math.min(total, d.casting?.used[level - 1] ?? 0);
     put(`slots.${n}.used`, spent || "");
   });
-  d.magicItems.slice(0, 5).forEach((m, i) => put(`attune.${i + 1}`, m.name));
-  put("hd.spent", d.hdSpent || "");
+  d.magicItems.slice(0, attuneRows).forEach((m, i) => put(`attune.${i + 1}`, m.name));
+  put("hd.spent", d.hdSpentText);
   put("hd.max", d.hdMax);
   // Spells go into the spell name fields. Where the sheet has a heading per level (slot fields), each spell goes under its own level.
   const names = (plan.get("spell.name") ?? []).slice().sort((x, y) => x.p - y.p || Math.round(y.y / 4) - Math.round(x.y / 4) || x.x - y.x);
@@ -490,5 +520,6 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
     matched,
     total: new Set(fields.filter((f) => f.t === "Tx").map((f) => f.name)).size,
     unmatched: unmatched.map((u) => u.name.trim()),
+    attacksLeft: weaponRows && !plan.has("attacksText") ? more : [],
   };
 }

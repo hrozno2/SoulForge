@@ -2,6 +2,7 @@ import { isModern } from "../aurora/edition";
 import { companionHtml } from "../aurora/companion";
 import { needsAttunement, type Resolved } from "../aurora/engine";
 import { grantSource, headerInfo, preparePool, readySpells, type SheetData, featureTypesOf } from "../aurora/sheet";
+import { hitDiceLeft, hitDicePools } from "../aurora/rest";
 import { ABILITY_IDS, ABILITY_LABEL, SKILL_ABILITY, itemLabel, type AbilityId, type InvItem } from "../aurora/character";
 
 export interface SpellRow {
@@ -64,6 +65,10 @@ export interface FillData {
   hpTemp: number;
   hdSpent: number;
   hdMax: string;
+  /** Hit dice left to spend, by size ("1d6+1d8"); for a multiclass a single number does not say which dice are left. */
+  hdLeft: string;
+  /** What is spent by size ("4d6+2d8") for a character with dice of several sizes; the plain count otherwise. */
+  hdSpentText: string;
   speed: string;
   size: string;
   darkvision: string;
@@ -91,6 +96,11 @@ export interface FillData {
   feats: string[];
   classFeatures: string[];
   weapons: { name: string; bonus: string; damage: string; notes: string }[];
+  /**
+   * `slots` and `used` are the sheet's row of spell slots, levels 1 to 9. Pact Magic's slots are in it only for a
+   * character who has no others: beside a Spellcasting class they are slots of their own (PHB 2014 p. 164 and the 2024
+   * multiclassing rules), and `otherCasting` names them.
+   */
   casting?: { ability: string; mod: string; dc: string; attack: string; focus: string; slots: number[]; used: number[] };
   /** Spellcasting with its own DC besides the main one: "Rune Shaper: save DC 14, attack +6 (Intelligence)". */
   otherCasting: string[];
@@ -102,7 +112,8 @@ export interface FillData {
   armorWorn: string;
   weaponsText: string;
   otherGear: string;
-  magicItems: { name: string; attuned: boolean }[];
+  /** Attuned items first. `listed`: the item is also in the armor, weapons or gear text. */
+  magicItems: { name: string; attuned: boolean; listed?: boolean }[];
   coins: { cp: string; sp: string; ep: string; gp: string; pp: string };
   carryCapacity: string;
   pushDrag: string;
@@ -373,11 +384,18 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
   const first = sh.casting[0];
   const slots = Array(9).fill(0) as number[];
   const used = Array(9).fill(0) as number[];
-  for (const c of sh.casting)
-    for (const s of c.slots) {
-      slots[s.level - 1] = Math.max(slots[s.level - 1], s.total);
-      used[s.level - 1] = s.used;
-    }
+  const slotRows = sh.casting.flatMap((c) => c.slots);
+  const ordinary = slotRows.filter((s) => !s.pact);
+  for (const s of ordinary.length ? ordinary : slotRows) {
+    slots[s.level - 1] = Math.max(slots[s.level - 1], s.total);
+    used[s.level - 1] = Math.max(used[s.level - 1], s.used);
+  }
+  // Pact Magic beside another class's slots: a line of its own, so neither count is lost in the other.
+  const pactLines = ordinary.length
+    ? slotRows
+        .filter((s) => s.pact && s.total > 0)
+        .map((s) => `Pact Magic: ${s.total} slot${s.total === 1 ? "" : "s"} of level ${s.level}, ${Math.min(s.used, s.total)} spent`)
+    : [];
   const casting = first
     ? {
         ability: first.ability ? `${first.ability.charAt(0).toUpperCase()}${first.ability.slice(1)}` : "",
@@ -407,7 +425,20 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     .filter((x) => !(x.el && /magic/i.test(x.el.type) && x.i.equipped))
     .map(nm)
     .join("\n");
-  const magic = inv.filter((x) => x.el?.type === "Magic Item" || needsAttunement(x.el)).map((x) => ({ name: nm(x), attuned: x.i.attuned }));
+  // The sheets have a few rows for magic items, headed "attunement": the attuned ones come first.
+  const magic = inv
+    .filter((x) => x.el?.type === "Magic Item" || needsAttunement(x.el))
+    .map((x) => ({ name: nm(x), attuned: x.i.attuned, listed: !(x.el && /magic/i.test(x.el.type) && x.i.equipped) }))
+    .sort((a, b) => Number(b.attuned) - Number(a.attuned));
+  // Hit dice by size, in the order the maximum lists them.
+  const pools = hitDicePools(sh);
+  const dieOrder = sh.hitDice.map((h) => h.die);
+  const dice = hitDiceLeft(ch.play, pools).sort((a, b) => dieOrder.indexOf(a.die) - dieOrder.indexOf(b.die));
+  const diceText = (count: (d: (typeof dice)[number]) => number) =>
+    dice
+      .filter((d) => count(d) > 0)
+      .map((d) => `${count(d)}d${d.die}`)
+      .join("+");
 
   const firstComp = r.active.find((a) => a.el.type === "Companion")?.el ?? (ch.companions[0] ? r.reg.get(ch.companions[0].id) : undefined);
   const comp = firstComp
@@ -431,6 +462,8 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     hpTemp: ch.play.tempHp,
     hdSpent: ch.play.hitDiceUsed,
     hdMax: sh.hitDice.map((h) => `${h.count}d${h.die}`).join("+"),
+    hdLeft: diceText((d) => d.left) || (dice.length ? `0d${dice[0].die}` : ""),
+    hdSpentText: dice.length > 1 ? diceText((d) => d.total - d.left) : String(ch.play.hitDiceUsed || ""),
     speed: String(sh.speed),
     size: head.size,
     darkvision: (() => {
@@ -443,7 +476,8 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     })(),
     inspiration: ch.play.inspiration,
     conditions: ch.play.conditions.join(", "),
-    exhaustion: ch.play.conditions.find((c) => /exhaustion/i.test(c)) ? "1" : "",
+    // The level lives in play.exhaustion; a condition of that name can only come from elsewhere, and means one level.
+    exhaustion: ch.play.exhaustion ? String(ch.play.exhaustion) : ch.play.conditions.some((c) => /exhaustion/i.test(c)) ? "1" : "",
     deathSuccess: ch.play.deathSaves.success,
     deathFail: ch.play.deathSaves.fail,
     profBonus: signed(sh.proficiency),
@@ -479,6 +513,7 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
       .join(" "),
     casting,
     otherCasting: [
+      ...pactLines,
       ...sh.casting
         .slice(1)
         .filter((c) => main && (c.dc !== main.dc || c.attack !== main.attack))
@@ -601,6 +636,14 @@ export function splitPersonality(text: string): { traits: string; ideals: string
     }
   }
   return { traits: out.traits.join("\n"), ideals: out.ideals.join("\n"), bonds: out.bonds.join("\n"), flaws: out.flaws.join("\n"), found };
+}
+
+/** The magic items a sheet's `rows` item rows cannot hold and no other box names: "Boots of Elvenkind", "Ring of Protection (attuned)". */
+export function magicBeyond(d: FillData, rows: number): string[] {
+  return d.magicItems
+    .slice(rows)
+    .filter((m) => !m.listed || m.attuned)
+    .map((m) => `${m.name}${m.attuned ? " (attuned)" : ""}`);
 }
 
 /** Catalog names read naturally in a comma-separated list: "Clothes, Traveler's" is "Traveler's Clothes", "Rope, Hempen (50 feet)" is "Hempen Rope (50 feet)". */

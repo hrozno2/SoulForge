@@ -5,7 +5,7 @@ import { skillName } from "../aurora/skillName";
 
 const find = (ws: W[], name: string) => ws.find((w) => w.name === name);
 
-export function fillAlt2(ws: W[], d: FillData, sink: Sink): void {
+export function fillAlt2(ws: W[], d: FillData, sink: Sink, attacksLeft: FillData["weapons"] = []): void {
   const put = (name: string, value: string | number | undefined) => {
     const w = find(ws, name);
     if (w && value !== undefined && String(value) !== "") sink.text(w, String(value));
@@ -34,7 +34,7 @@ export function fillAlt2(ws: W[], d: FillData, sink: Sink): void {
   put("hp.total", d.hpMax);
   put("hp.current", d.hpCurrent);
   put("hd.total", d.hdMax);
-  put("hd.remaining", d.hdMax.replace(/^\d+/, String(Math.max(0, (parseInt(d.hdMax, 10) || 0) - d.hdSpent))));
+  put("hd.remaining", d.hdLeft);
   put("ac", d.ac);
   // The AC without armor (10 + Dexterity) and the experience the next level needs (PHB level table).
   put("acnoarmor", 10 + (parseInt(d.abilities.dexterity.mod, 10) || 0));
@@ -50,6 +50,7 @@ export function fillAlt2(ws: W[], d: FillData, sink: Sink): void {
     put(`wpn${i + 1}.dmg`, m?.[1] ?? wp.damage);
     put(`wpn${i + 1}.type`, m?.[2] ?? "");
   });
+  attacksLeft.push(...d.weapons.slice(4));
   if (d.casting) {
     put("savedc", d.casting.dc);
     d.casting.slots.forEach((n, i) => {
@@ -121,7 +122,8 @@ export function fillAlt2(ws: W[], d: FillData, sink: Sink): void {
   gear.slice(0, 6).forEach((g, i) => put(`eq${i + 1}.name`, g));
   put("treasure", d.magicItems.map((m) => m.name).join("\n"));
   put("gems", gear.slice(6).join(", "));
-  put("feats", group("Feats"));
+  // Spellcasting besides the main one (a feat's own DC, Pact Magic's slots) has no box on this sheet.
+  put("feats", [...d.otherCasting, group("Feats")].filter(Boolean).join("\n"));
   put("notes", d.notes);
   put("background", [d.personality, d.backstory].filter(Boolean).join("\n\n"));
   const pic = find(ws, "portrait");

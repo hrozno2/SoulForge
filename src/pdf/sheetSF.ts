@@ -4,7 +4,7 @@
  * Anything that does not fit flows onto a continuation page, so nothing is cut off.
  */
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
-import type { FillData } from "../sheets/data";
+import { magicBeyond, type FillData } from "../sheets/data";
 import { skillName } from "../aurora/skillName";
 
 interface Fonts {
@@ -346,7 +346,12 @@ function page1(sh: Sheet, d: FillData): Flow[] {
   let px = x + hpPart;
   sh.line(px, top + 4, px, top + hh - 4, GILT, 0.6);
   sh.text("HIT DICE", px + hdPart / 2, top + 11, { size: 6.4, bold: true, color: ACCENT, align: "center" });
-  sh.text(d.hdSpent ? String(d.hdSpent) : "", px + hdPart / 2, top + 30, { size: 9, bold: true, align: "center" });
+  sh.text(d.hdSpentText, px + hdPart / 2, top + 30, {
+    size: 9,
+    bold: true,
+    align: "center",
+    maxW: hdPart - 8,
+  });
   sh.text("SPENT", px + 6, top + 38, { size: 5, bold: true, color: MUTED });
   sh.text(d.hdMax, px + hdPart / 2, top + 56, { size: 9, bold: true, align: "center", maxW: hdPart - 8 });
   sh.text("MAX", px + 6, top + 64, { size: 5, bold: true, color: MUTED });
@@ -484,6 +489,18 @@ function page1(sh: Sheet, d: FillData): Flow[] {
   const add = (head: string, rest: Flow[]) => {
     if (rest.length) cont.push({ text: head.toUpperCase(), head: true, gap: cont.length ? 5 : 0 }, ...rest);
   };
+  // The attacks beyond the panel's eight rows, first: they are used every round.
+  add(
+    "Attacks, continued",
+    flowLines(
+      sh,
+      d.weapons
+        .slice(nW)
+        .map((w) => ({ lead: `${w.name}.`, body: [[w.bonus, w.damage].filter(Boolean).join(", "), w.notes].filter(Boolean).join("; ") })),
+      (W - 12) / 2 - 12,
+      8,
+    ),
+  );
   add("Class features, continued", restClass);
   add("Species traits, continued", restSpecies);
   add("Feats, continued", restFeats);
@@ -644,6 +661,8 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
   };
   addList("Armor worn", d.armorWorn);
   addList("Weapons", d.weaponsText);
+  const magicLeft = magicBeyond(d, mCount);
+  if (magicLeft.length) addList("More magic items", magicLeft.join("\n"));
   addList("Other gear", d.otherGear);
   const gearRest = drawFlow(sh, gear, rcX + 8, eIn, rcW - 16, ry + eqH - magicH - 4, 7.2);
   let my = ry + eqH - magicH;

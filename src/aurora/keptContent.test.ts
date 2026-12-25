@@ -6,11 +6,24 @@ import "fake-indexeddb/auto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeCharacter } from "./character";
+import { normalizeCharacter, type Character } from "./character";
 import { resolve } from "./engine";
 import { makeBackup, restoreBackup } from "./backup";
 import { newCharacter } from "./character";
-import { isKeptContent, keptAsSource, keptContentOf, lacking, registryWithKept, withGone } from "./keptContent";
+import {
+  isKeptContent,
+  keptAsSource,
+  keptContentOf,
+  keptMatters,
+  lacking,
+  registryWithKept,
+  withGone,
+  type KeptContent,
+} from "./keptContent";
+import { ARegistry } from "./registry";
+import { checkCharacter } from "./rulesCheck";
+import type { AElement } from "./types";
+import { seeded } from "../engine/fuzzKit";
 import { closeDb, keptStore, listCharacters, purgeTrashed, saveCharacterRecord, trashCharacter } from "./storage";
 import { randomCharacter } from "./randomCharacter";
 import { buildSheet } from "./sheet";
@@ -204,4 +217,148 @@ describe("a thing the character carries, whose content was removed", () => {
     ch.inventory.push({ uid: "blade", id: blade.id, qty: 1, equipped: true, attuned: false });
     expect(withGone(srd, ch, undefined)).toBe(srd);
   });
+});
+
+// Found by the audit of 2026-12-24 (90, 93): a book is removed, and the free rules have the character's class,
+// species and background under the same ids, so it still counts as whole.
+describe("a character of a removed book, on the free rules that have its class", () => {
+  const srd = loadContentSet("", "srd");
+  const stored = (k: KeptContent) => JSON.parse(JSON.stringify(k)) as KeptContent;
+  const MONK = "ID_5ET_CLASS_PHB_MONK";
+  const base = (id: string, type: string, rules: AElement["rules"]): AElement => ({
+    ...srd.get(MONK)!,
+    id,
+    name: id,
+    type,
+    source: "Gone Book",
+    supports: [],
+    description: "",
+    setters: {},
+    multiclass: undefined,
+    rules,
+  });
+  const gift = base("ID_5ET_TEST_GIFT", "Class Feature", [{ kind: "stat", name: "wisdom:save:proficiency", value: "1" } as never]);
+  const option = base("ID_5ET_TEST_OPTION", "Class Feature", [{ kind: "grant", type: gift.type, id: gift.id } as never]);
+  const other = base("ID_5ET_TEST_OTHER", "Class Feature", []);
+  const choice = {
+    kind: "select",
+    type: "Class Feature",
+    name: "Test choice",
+    supports: `${option.id}|${other.id}`,
+    number: 1,
+    default: option.id,
+  } as never;
+  const bookMonk: AElement = { ...srd.get(MONK)!, source: "Player's Handbook (2014)", rules: [...srd.get(MONK)!.rules, choice] };
+  const full = new ARegistry();
+  full.addElements([...srd.all(), gift, option, other, bookMonk]);
+  full.build();
+  const ch = normalizeCharacter({ ...newCharacter(), classes: [{ classId: MONK, level: 5 }] });
+  const names = (r: ReturnType<typeof resolve>) => r.active.map((a) => a.el.id).sort();
+
+  it("keeps the default nobody picked, the choice's other options, and the class as the book had it", () => {
+    const r = resolve(ch, full);
+    expect(names(r)).toContain(gift.id);
+    const kept = stored(keptContentOf(r, "test"));
+    expect(kept.elements.map((e) => e.id)).toEqual(expect.arrayContaining([option.id, other.id, gift.id]));
+    expect(lacking(ch, srd)).toEqual([]);
+    for (const reg of [withGone(srd, ch, kept), registryWithKept(srd, [kept])]) {
+      expect(names(resolve(ch, reg))).toEqual(names(r));
+      // The next saves forget nothing either.
+      const again = keptContentOf(resolve(ch, reg), "test", kept);
+      expect(again.elements.map((e) => e.id).sort()).toEqual(kept.elements.map((e) => e.id).sort());
+      expect(again.elements.find((e) => e.id === MONK)!.rules).toHaveLength(bookMonk.rules.length);
+    }
+    // Also a save made on the free rules alone, before the kept content was read into the page.
+    const blind = keptContentOf(resolve(ch, srd), "test", kept);
+    expect(names(resolve(ch, withGone(srd, ch, blind)))).toEqual(names(r));
+  });
+
+  it("the loaded book has the last word over what was kept, and free rules over free rules", () => {
+    const kept = stored(keptContentOf(resolve(ch, full), "test"));
+    const corrected = new ARegistry();
+    corrected.addElements([...full.all(), { ...bookMonk, name: "Corrected Monk" }]);
+    corrected.build();
+    expect(withGone(corrected, ch, kept)).toBe(corrected);
+    expect(registryWithKept(corrected, [kept]).get(MONK)!.name).toBe("Corrected Monk");
+    expect(withGone(srd, ch, stored(keptContentOf(resolve(ch, srd), "test")))).toBe(srd);
+  });
+
+  it("says when the kept content has to be read", () => {
+    expect(keptMatters(ch, full)).toBe("");
+    expect(keptMatters(ch, srd)).not.toBe("");
+    // A taken choice is named by its key: its owner is there, so nothing is missing.
+    expect(keptMatters({ ...ch, taken: [`${MONK}#abc`] }, full)).toBe("");
+    expect(keptMatters({ ...ch, race: "ID_GONE" }, full)).toBe("ID_GONE");
+  });
+
+  it("a damaged kept element leads nowhere and breaks nothing", () => {
+    const kept = stored(keptContentOf(resolve(ch, full), "test"));
+    for (const e of kept.elements) if (e.id === option.id) (e as { rules: unknown }).rules = [null, 5, { kind: "grant", id: 7 }];
+    expect(() => resolve(ch, withGone(srd, ch, kept))).not.toThrow();
+  });
+});
+
+describe.skipIf(!CACHE)("a 5e.tools character opened on the free rules", () => {
+  const FILTERS = { legacy: true, playtest: false, unusual: false, scifi: false };
+  const onKept = (ch: Character, five: ARegistry, srd: ARegistry) => {
+    const r = resolve(ch, five);
+    const kept = JSON.parse(JSON.stringify(keptContentOf(r, "test"))) as KeptContent;
+    const reg = lacking(ch, srd).length ? registryWithKept(srd, [kept]) : withGone(srd, ch, kept);
+    return { r, kept, reg, again: resolve(ch, reg) };
+  };
+  const shown = (r: ReturnType<typeof resolve>) => {
+    const sh = buildSheet(r);
+    return {
+      numbers: [sh.hp, sh.ac.value, sh.speed, sh.abilities, sh.skills],
+      attacks: sh.attacks.map((a) => [a.name, a.bonus, a.damage]),
+      features: sh.features.map((f) => [f.name, f.text]),
+      findings: checkCharacter(r, sh, []).map((f) => `${f.rule}: ${f.detail}`),
+    };
+  };
+  const five = CACHE ? loadContentSet(CACHE, "5etools") : new ARegistry();
+  const srd = loadContentSet("", "srd");
+  const human = { raceId: "ID_5ET_RACE_PHB_HUMAN", backgroundId: "ID_5ET_BG_PHB_ACOLYTE" };
+
+  it("a Gloom Stalker keeps Iron Mind's Wisdom saving throw, at this save and the next", () => {
+    const made = randomCharacter(five, 7, FILTERS, seeded(11), { classId: "ID_5ET_CLASS_PHB_RANGER", ...human, prefer: ["Gloom Stalker"] });
+    const ch = normalizeCharacter(JSON.parse(JSON.stringify(made)));
+    const { r, kept, reg, again } = onKept(ch, five, srd);
+    expect(lacking(ch, srd)).toEqual([]);
+    const wis = (x: typeof r) => buildSheet(x).abilities.find((a) => a.id === "wisdom");
+    expect(JSON.stringify(wis(r))).toMatch(/true/);
+    expect(wis(again)).toEqual(wis(r));
+    expect(shown(again)).toEqual(shown(r));
+    const next = keptContentOf(again, "test", kept);
+    expect(next.elements.map((e) => e.id).sort()).toEqual(kept.elements.map((e) => e.id).sort());
+    expect(shown(resolve(ch, reg))).toEqual(shown(r));
+  });
+
+  it("a Monk keeps the optional class features of Tasha's", () => {
+    const c = randomCharacter(five, 5, FILTERS, seeded(5), { classId: "ID_5ET_CLASS_PHB_MONK", ...human });
+    const taken = [...(c.taken ?? [])];
+    const selections = { ...c.selections };
+    for (const s of resolve(c, five).slots)
+      if (/optional class feature/i.test(s.rule.name ?? "")) {
+        taken.push(s.key);
+        selections[s.key] = [s.options.find((x) => !s.blocked.has(x.id))!.id];
+      }
+    const ch = normalizeCharacter(JSON.parse(JSON.stringify({ ...c, taken, selections })));
+    const { r, again } = onKept(ch, five, srd);
+    const has = buildSheet(again).features.map((f) => f.name);
+    expect(has).toEqual(expect.arrayContaining(["Dedicated Weapon", "Focused Aim", "Ki-Fueled Attack", "Quickened Healing"]));
+    expect(shown(again)).toEqual(shown(r));
+  });
+
+  it("every class of either edition works out the same", () => {
+    const bad: string[] = [];
+    for (const cls of five.ofType("Class").filter((c) => !/UA|Unearthed|playtest/i.test(c.source)))
+      for (const level of [4, 9, 20]) {
+        const made = randomCharacter(five, level, FILTERS, seeded(level * 31 + 1), { classId: cls.id });
+        const { r, again } = onKept(normalizeCharacter(JSON.parse(JSON.stringify(made))), five, srd);
+        const [a, b] = [shown(r), shown(again)];
+        for (const k of Object.keys(a) as (keyof typeof a)[])
+          if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) bad.push(`${cls.name} (${cls.source}) ${level}: ${k}`);
+      }
+    expect(bad).toEqual([]);
+  }, 600_000);
 });

@@ -112,7 +112,10 @@ export function borrowMechanics(byId: Map<string, AElement>): MechanicsReport {
   const keyOf = (el: AElement) => `${el.type}|${norm(el.name)}|${isModern(el) ? "2024" : "2014"}`;
   const aurora = new Map<string, AElement[]>();
   for (const el of all)
-    if (el.origin !== "5etools" && FEATURE_TYPES.has(el.type))
+    // Never what Soul Forge itself added to a 5e.tools feature (aurora/additions.ts), which is there already when kept
+    // content is built again: it has the feature's own name, and the feature took its rules a second time (a Path of
+    // the Giant barbarian then knew Giant twice over, and was asked for another language).
+    if (el.origin !== "5etools" && el.origin !== "soulforge" && FEATURE_TYPES.has(el.type))
       (aurora.get(keyOf(el)) ?? aurora.set(keyOf(el), []).get(keyOf(el))!).push(el);
   const conceptsOf = (el: AElement) =>
     new Set(

@@ -23,7 +23,8 @@ export interface KeptContent {
 const idsIn = (v: unknown, out: Set<string>, depth = 0): void => {
   if (depth > 6 || v == null) return;
   if (typeof v === "string") {
-    if (v.startsWith("ID_")) out.add(v);
+    // A choice's key is its owner's id and a mark after "#" (`taken` lists them).
+    if (v.startsWith("ID_")) out.add(v.split("#")[0]);
   } else if (Array.isArray(v)) for (const x of v) idsIn(x, out, depth + 1);
   else if (typeof v === "object")
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
@@ -40,8 +41,29 @@ export function namedIds(ch: Character): Set<string> {
   return out;
 }
 
-/** `first` and everything its elements grant, as `get` has them. */
-function withGrants(first: Iterable<string>, get: (id: string) => AElement | undefined): Map<string, AElement> {
+/**
+ * The ids an element's own rules lead to, every way the engine follows a rule (src/aurora/engine.ts): what it grants,
+ * what a choice takes when nothing is picked (its default), and the options a choice lists by id. Only grants were
+ * followed (the audit of 2026-12-24): a subclass of a removed book came back without the default of its own choice
+ * (Gloom Stalker's Iron Mind: no Wisdom saving throw), and the next save forgot it.
+ */
+function leadsTo(el: AElement): string[] {
+  const out: string[] = [];
+  // Kept content is read as it was stored or carried in a file: a damaged element leads nowhere, and breaks nothing.
+  const rules = (v: unknown): Partial<Record<"kind" | "id" | "default" | "supports", unknown>>[] =>
+    Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : [];
+  for (const rule of [...rules(el.rules), ...rules(el.multiclass?.rules)])
+    if (rule.kind === "grant") {
+      if (typeof rule.id === "string" && rule.id) out.push(rule.id);
+    } else if (rule.kind === "select") {
+      if (typeof rule.default === "string" && rule.default) out.push(rule.default);
+      if (typeof rule.supports === "string") out.push(...(rule.supports.match(/ID_[^\s,|()!]+/g) ?? []));
+    }
+  return out;
+}
+
+/** `first` and everything its elements lead to, as `get` has them. */
+function withAllTheyLeadTo(first: Iterable<string>, get: (id: string) => AElement | undefined): Map<string, AElement> {
   const out = new Map<string, AElement>();
   const add = (id: string) => {
     const el = out.has(id) ? undefined : get(id);
@@ -53,42 +75,76 @@ function withGrants(first: Iterable<string>, get: (id: string) => AElement | und
     const el = add(id);
     if (el) layer.push(el);
   }
-  // What those grant or name in their own rules, so that nothing they lead to is missing when worked out again.
-  for (let depth = 0; depth < 12 && layer.length; depth++) {
+  // What those grant or name in their own rules, so that nothing they lead to is missing when worked out again. To
+  // the end, however long the chain: each element is taken once, so it ends.
+  while (layer.length) {
     const next: AElement[] = [];
     for (const el of layer)
-      for (const rule of [...el.rules, ...(el.multiclass?.rules ?? [])])
-        if (rule.kind === "grant" && rule.id) {
-          const got = add(rule.id);
-          if (got) next.push(got);
-        }
+      for (const id of leadsTo(el)) {
+        const got = add(id);
+        if (got) next.push(got);
+      }
     layer = next;
   }
   return out;
 }
 
+/** The free rules that come with the app: their elements carry "SRD 5.1 (2014)" or "SRD 5.2.1 (2024)" as the book. */
+const isFree = (el: AElement): boolean => /^SRD \d/.test(el.source);
+
 /**
- * What a character names that `reg` no longer has, as it was kept with it: an item of homebrew that was deleted, a
- * spell of a book that was removed. With what those grant, and their books.
+ * Whether the copy of an element kept with a character has the last word over the loaded one. It has where nothing
+ * loaded has the id. And where the loaded copy is only the free rules' cut of a book's entry that the character
+ * kept whole: the Player's Handbook's Monk asks for four optional features of Tasha's that the free rules' Monk does
+ * not, and read on the latter a Monk who had them lost all four and an attack with no word said, and the next save
+ * kept the smaller class (the audit of 2026-12-24). Everywhere else what is loaded has the last word, so that a
+ * correction to the content reaches every character.
+ */
+const stands = (kept: AElement, loaded: AElement | undefined): boolean => !loaded || (isFree(loaded) && !isFree(kept));
+
+/**
+ * What a character stands on that its kept content has the last word on (`stands`): an item of homebrew that was
+ * deleted, a spell of a book that was removed, its class as the book had it where only the free rules are loaded.
+ * Everything the character names and all that leads to, each element followed as the copy the character will be
+ * worked out on, so that what a kept element leads to comes with it; and their books.
  */
 export function goneButKept(ch: Character, reg: ARegistry, kept: KeptContent | undefined): AElement[] {
   if (!kept?.elements.length) return [];
-  const was = new Map(kept.elements.map((e) => [e.id, e]));
-  const gone = [...namedIds(ch)].filter((id) => !reg.get(id) && was.has(id));
-  if (!gone.length) return [];
-  const out = withGrants(gone, (id) => (reg.get(id) ? undefined : was.get(id)));
+  const was = new Map<string, AElement>();
+  for (const e of kept.elements) if (stands(e, reg.get(e.id))) was.set(e.id, e);
+  if (!was.size) return [];
+  const out = new Map<string, AElement>();
+  for (const [id, el] of withAllTheyLeadTo(namedIds(ch), (id) => was.get(id) ?? reg.get(id))) if (was.get(id) === el) out.set(id, el);
+  if (!out.size) return [];
   const books = new Set([...out.values()].map((e) => e.source));
   for (const el of kept.elements) if (el.type === "Source" && books.has(el.name) && !reg.get(el.id)) out.set(el.id, el);
   return [...out.values()];
 }
 
 /**
- * The loaded content, with what the character names and it lacks put under it from the character's kept content.
- * `loaded` itself where nothing is gone. Only what this character names comes back: the rest of what was removed stays out.
+ * The loaded content, with what the character stands on and its kept content has the last word on (`goneButKept`)
+ * put in from there. `loaded` itself where there is nothing of the kind. Only what this character names, and what
+ * that leads to, comes back: the rest of what was removed stays out.
  */
 export function withGone(loaded: ARegistry, ch: Character, kept: KeptContent | undefined): ARegistry {
   const gone = goneButKept(ch, loaded, kept);
   return gone.length ? registryWithKept(loaded, [{ version: kept!.version, elements: gone }]) : loaded;
+}
+
+/**
+ * Whether the content kept with a character has to be read to work the character out on `reg`, as a text that
+ * changes when the answer may ("" when it need not be read): the ids the character names that `reg` lacks, and a mark
+ * when anything it names is there only as the free rules have it, since the kept content may hold the book's own.
+ */
+export function keptMatters(ch: Character, reg: ARegistry): string {
+  const gone: string[] = [];
+  let free = false;
+  for (const id of namedIds(ch)) {
+    const el = reg.get(id);
+    if (!el) gone.push(id);
+    else free ||= isFree(el);
+  }
+  return [...(free ? ["free rules"] : []), ...gone.sort()].join(" ");
 }
 
 /**
@@ -105,8 +161,9 @@ export function keptContentOf(r: Resolved, version: string, before?: KeptContent
     for (const id of s.chosen) ids.add(id);
   }
   for (const id of namedIds(r.character)) ids.add(id);
-  const out = withGrants(ids, (id) => reg.get(id));
-  for (const el of goneButKept(r.character, reg, before)) if (!out.has(el.id)) out.set(el.id, el);
+  const out = withAllTheyLeadTo(ids, (id) => reg.get(id));
+  // What was kept before has the last word on these (`stands`), also where `reg` has a copy of its own.
+  for (const el of goneButKept(r.character, reg, before)) out.set(el.id, el);
   // The books, for each element's edition and kind.
   const books = new Set([...out.values()].map((e) => e.source));
   for (const el of reg.ofType("Source")) if (books.has(el.name)) out.set(el.id, el);
@@ -126,12 +183,23 @@ export function isKeptContent(v: unknown): v is KeptContent {
 
 /**
  * The loaded content with kept content under it: what is loaded now has the last word on an id both hold, and the
- * kept elements fill in what is gone. `loaded` may be empty (no content at all).
+ * kept elements fill in what is gone. But for a book's entry of which only the free rules' cut is loaded: there the
+ * kept copy has the last word (`stands`). `loaded` may be empty (no content at all).
  */
 export function registryWithKept(loaded: ARegistry | undefined, kept: readonly KeptContent[]): ARegistry {
   const reg = new ARegistry();
   for (const k of kept) reg.addElements(k.elements);
-  if (loaded) reg.addElements(loaded.all());
+  if (loaded) {
+    reg.addElements(loaded.all());
+    // Once more after what is loaded, which the later of two with one id replaces.
+    const over = new Map<string, AElement>();
+    for (const k of kept)
+      for (const el of k.elements) {
+        const now = loaded.get(el.id);
+        if (now && stands(el, now)) over.set(el.id, el);
+      }
+    if (over.size) reg.addElements([...over.values()]);
+  }
   reg.build();
   return reg;
 }

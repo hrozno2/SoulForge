@@ -48,7 +48,7 @@ import { MoveDialog } from "./MoveDialog";
 import { SheetGlance } from "./SheetGlance";
 import { cardFacts } from "../aurora/cardFacts";
 import { idbFileCache, keptStore, trashCharacter } from "../aurora/storage";
-import { keptAsSource, keptContentOf, lacking, namedIds, withGone, type KeptContent } from "../aurora/keptContent";
+import { keptAsSource, keptContentOf, keptMatters, lacking, withGone, type KeptContent } from "../aurora/keptContent";
 import { updatedRecord } from "./moveAll";
 import { moveOffered, standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { holdsAurora } from "../aurora/sourceFamily";
@@ -270,27 +270,20 @@ export function App() {
 
   // Working out the character; logged only when slow (A2.11), with what the character is made of.
   // What the character names and the loaded content no longer has (homebrew that was deleted, a book that was
-  // removed): read from the content kept with it, so the thing keeps its name and its numbers (never unrecoverable).
-  const goneIds = useMemo(
-    () =>
-      content.ready
-        ? [...namedIds(character)]
-            .filter((x) => !content.reg.get(x))
-            .sort()
-            .join(" ")
-        : "",
-    [character, content.reg, content.ready],
-  );
-  const [keptRead, setKeptRead] = useState<{ id: string; gone: string; kept?: KeptContent }>();
+  // removed), or has only as the free rules' cut of the book it was built on: read from the content kept with it, so
+  // the thing keeps its name, its numbers and all its parts (never unrecoverable).
+  const goneIds = useMemo(() => (content.ready ? keptMatters(character, content.reg) : ""), [character, content.reg, content.ready]);
+  const [keptRead, setKeptRead] = useState<{ id: string; gone: string; reg: typeof content.reg; kept?: KeptContent }>();
   useEffect(() => {
     let live = true;
-    if (goneIds) void keptStore.get(id).then((kept) => live && setKeptRead({ id, gone: goneIds, kept }));
+    const reg = content.reg;
+    if (goneIds) void keptStore.get(id).then((kept) => live && setKeptRead({ id, gone: goneIds, reg, kept }));
     return () => {
       live = false;
     };
-  }, [id, goneIds]);
+  }, [id, goneIds, content.reg]);
   /** Kept content was asked for and is not read yet: nothing is kept afresh until it is, or it would be forgotten. */
-  const keptPending = !!goneIds && (keptRead?.id !== id || keptRead.gone !== goneIds);
+  const keptPending = !!goneIds && (keptRead?.id !== id || keptRead.gone !== goneIds || keptRead.reg !== content.reg);
   const charReg = useMemo(
     () => (goneIds && keptRead?.id === id ? withGone(content.reg, character, keptRead.kept) : content.reg),
     [goneIds, keptRead, id, content.reg], // eslint-disable-line react-hooks/exhaustive-deps

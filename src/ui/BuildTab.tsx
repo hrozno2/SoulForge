@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AElement } from "../aurora/types";
 import type { Resolved } from "../aurora/engine";
+import { withClasses } from "../aurora/hpRolls";
 import { totalLevel, type Character } from "../aurora/character";
 import { SlotList, tabOfSlot, type SetCharacter } from "./Slots";
 import { ChosenBanner, PickCards } from "./PickCards";
@@ -34,10 +35,16 @@ export function ClassPanel({
   const setLevel = (i: number, delta: number) =>
     set((c) => {
       const next = c.classes.map((x, j) => (j === i ? { ...x, level: Math.max(1, Math.min(20, x.level + delta)) } : x));
-      return { ...c, classes: next };
+      return withClasses(c, next);
     });
-  const remove = (i: number) => set((c) => ({ ...c, classes: c.classes.filter((_, j) => j !== i) }));
-  const add = (id: string) => set((c) => ({ ...c, classes: [...c.classes, { classId: id, level: 1 }] }));
+  const remove = (i: number) =>
+    set((c) =>
+      withClasses(
+        c,
+        c.classes.filter((_, j) => j !== i),
+      ),
+    );
+  const add = (id: string) => set((c) => withClasses(c, [...c.classes, { classId: id, level: 1 }]));
   const have = new Set(ch.classes.map((c) => c.classId));
   return (
     <>

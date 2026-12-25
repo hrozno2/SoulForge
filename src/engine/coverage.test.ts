@@ -232,6 +232,7 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
         level: lv,
         castLevel: Math.min(9, lv + 1),
         characterLevel: 11,
+        damageBonus: 0,
       }))
         if (/NaN|undefined/.test(x.expr)) find("a spell roll with a broken number", `${s.name}: ${x.expr}`);
       reached.add(s.id);

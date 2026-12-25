@@ -17,7 +17,7 @@ type SpellCtx = {
   castLevel: number;
   characterLevel: number;
   /** What the character always adds to this spell's damage rolls (Agonizing Blast, Potent Spellcasting). */
-  damageBonus?: number;
+  damageBonus: number;
 };
 const plus = (expr: string, n: number | undefined) => (n ? `${expr}${sign(n)}` : expr);
 

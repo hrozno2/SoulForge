@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { newCharacter } from "../src/aurora/character";
+import { newCharacter, type Character } from "../src/aurora/character";
 import { resolve } from "../src/aurora/engine";
 import { ARegistry } from "../src/aurora/registry";
 import { reloadWithCurrent, tab, stored } from "./helpers";
@@ -143,4 +143,62 @@ test("a moved character's open calls: which language goes, and what takes an emp
   await expect(place).toHaveCount(0);
   await expect.poll(async () => (await saved()).selections[slot.key]?.length).toBe(1);
   expect((await saved()).moveDecisions).toBeUndefined();
+});
+
+// Full check, 2026-12-25: a Fighter 2 / Wizard 2 who took a third Fighter level had the new d10 on the Wizard's d6, and
+// the rules check called an honest roll wrong.
+test("a multiclass character's hit point rolls stay with the class that made them", async ({ page }) => {
+  const [fighter, wizard] = ["Fighter", "Wizard"].map((n) => pick(bundle("5.2"), "Class", n));
+  const ch = {
+    ...newCharacter(),
+    name: "Two Dice",
+    abilityMethod: "manual" as const,
+    classes: [
+      { classId: fighter, level: 2 },
+      { classId: wizard, level: 2 },
+    ],
+    hpMode: "roll" as const,
+    hpRolls: { "2": 9, "3": 5, "4": 3 },
+  };
+  await page.goto("/");
+  await reloadWithCurrent(page, JSON.stringify({ id: "rolls-test", ch }));
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+  await tab(page, "Play");
+  await page.locator(".hero-icons").getByRole("button", { name: "Level up" }).click();
+  const dialog = page.getByRole("dialog", { name: "Level up" });
+  await dialog.getByRole("button", { name: "Level up", exact: true }).first().click();
+  await expect(dialog.locator(".lu-tile.hp")).toContainText("average of the d10");
+  await dialog.getByRole("button", { name: "Roll the d10 instead" }).click();
+  await expect(dialog.locator(".lu-tile.hp")).toContainText(/rolled \d+ on the d10/);
+  const rolls = await page.evaluate(
+    () => (JSON.parse(localStorage.getItem("charforge.current.v2")!) as { ch: { hpRolls: Record<string, number> } }).ch.hpRolls,
+  );
+  const { "3": rolled, ...rest } = rolls;
+  expect(rest).toEqual({ "2": 9, "4": 5, "5": 3 });
+  expect(rolled).toBeGreaterThanOrEqual(1);
+  expect(rolled).toBeLessThanOrEqual(10);
+});
+
+test("Agonizing Blast is on Eldritch Blast's damage in Play, and on no other cantrip", async ({ page }) => {
+  const reg = new ARegistry();
+  reg.addElements(bundle("5.1") as never);
+  reg.build();
+  let ch: Character = {
+    ...newCharacter(),
+    name: "Agony",
+    abilityMethod: "manual",
+    abilityBase: { strength: 8, dexterity: 14, constitution: 14, intelligence: 10, wisdom: 10, charisma: 16 },
+    classes: [{ classId: pick(bundle("5.1"), "Class", "Warlock"), level: 2 }],
+  };
+  for (const name of ["Eldritch Blast", "Chill Touch", "Agonizing Blast"]) {
+    const slot = resolve(ch, reg).slots.find((s) => s.chosen.length < s.rule.number && s.options.some((o) => o.name === name))!;
+    const id = slot.options.find((o) => o.name === name)!.id;
+    ch = { ...ch, selections: { ...ch.selections, [slot.key]: [...slot.chosen, id] } };
+  }
+  await page.goto("/");
+  await reloadWithCurrent(page, JSON.stringify({ id: "agony-test", ch }));
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+  await tab(page, "Play");
+  await expect(page.getByText(/1d10\s*\+\s*3/).first()).toBeVisible();
+  await expect(page.getByText(/1d8\s*\+\s*3/)).toHaveCount(0);
 });

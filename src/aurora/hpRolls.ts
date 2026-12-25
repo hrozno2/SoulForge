@@ -17,6 +17,48 @@ export function dieForLevel(ch: Character, reg: ARegistry, n: number): number {
   return 0;
 }
 
+/** The character level a class's last level is, by the classes in the order they were taken; 0 without the class. */
+export function lastLevelOf(ch: Pick<Character, "classes">, classId: string): number {
+  let n = 0;
+  for (const c of ch.classes) {
+    n += c.level;
+    if (c.classId === classId) return n;
+  }
+  return 0;
+}
+
+/**
+ * The character with other classes or class levels, each hit point roll still on the class level it was made for. The
+ * rolls are kept by character level, counted through the classes in their order, so a level more in the first of two
+ * classes put every roll of the second on the wrong die (full check 2026-12-25). Every change of the classes goes
+ * through here. A class put in another's place keeps the rolls there; the rules check names one its die cannot give.
+ */
+export function withClasses(c: Character, classes: Character["classes"]): Character {
+  const next = { ...c, classes };
+  if (!Object.keys(c.hpRolls ?? {}).length) return next;
+  const starts = (list: Character["classes"]) => {
+    let n = 0;
+    return list.map((k) => ({ ...k, from: (n += k.level) - k.level }));
+  };
+  const old = starts(c.classes);
+  const hpRolls: Character["hpRolls"] = {};
+  const hpRollLog: NonNullable<Character["hpRollLog"]> = {};
+  starts(classes).forEach((k, i) => {
+    const swapped = old[i] && !classes.some((x) => x.classId === old[i].classId) ? old[i] : undefined;
+    const was = old.find((o) => o.classId === k.classId) ?? swapped;
+    if (!was) return;
+    for (let l = 1; l <= Math.min(k.level, was.level); l++) {
+      const from = String(was.from + l);
+      const to = k.from + l;
+      // The character's first level is always the die's maximum.
+      if (to === 1 || c.hpRolls[from] === undefined) continue;
+      hpRolls[String(to)] = c.hpRolls[from];
+      if (c.hpRollLog?.[from]) hpRollLog[String(to)] = c.hpRollLog[from];
+    }
+  });
+  return { ...next, hpRolls, hpRollLog };
+}
+
 /** The character with a roll set for a level (or removed, with no value), and the record of who made it. */
 export function withHpRoll(
   c: Character,

@@ -16,6 +16,7 @@ import { PDFDocument, PDFTextField } from "pdf-lib";
 import { resolve } from "./engine";
 import { buildSheet } from "./sheet";
 import { autoFill } from "./autofill";
+import { withClasses } from "./hpRolls";
 import { normalizeCharacter, type Character } from "./character";
 import { randomBatch } from "./randomBatch";
 import { randomCharacter } from "./randomCharacter";
@@ -448,7 +449,10 @@ describe.skipIf(!CACHE)("rules", () => {
           const steps = 1 + Math.floor(rng() * 3);
           for (let s = 0; s < steps; s++) {
             const i = Math.floor(rng() * ch.classes.length);
-            ch = { ...ch, classes: ch.classes.map((k, j) => (j === i ? { ...k, level: k.level + 1 } : k)) };
+            ch = withClasses(
+              ch,
+              ch.classes.map((k, j) => (j === i ? { ...k, level: k.level + 1 } : k)),
+            );
             ch = autoFill(ch, reg, () => rng());
           }
           return [`${c.name} +${steps}`, ch];

@@ -14,6 +14,7 @@ import { bookKey } from "./books";
 import type { Resolved } from "./engine";
 import { preparePool, strayPrepared, weaponAbilityFits, finesseGiven, weaponAbilityOptions, type SheetData } from "./sheet";
 import type { AElement } from "./types";
+import { itemsHeldFromText } from "./textMechanics";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
 import { meets } from "./requirements";
@@ -1111,11 +1112,17 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     for (const [col, feat] of USES)
       if (x.ref?.counters && Object.keys(x.ref.counters).some((k) => col.test(lc(k))))
         fromClasses.set(feat, (fromClasses.get(feat) ?? 0) + 1);
+  const itemsHeld = r.active.flatMap((a) => itemsHeldFromText((a.el.description ?? "").replace(/<[^>]+>/g, " ")) ?? []);
   for (const x of refs) {
     if (!x.ref?.counters) continue;
     for (const [label, values] of Object.entries(x.ref.counters)) {
       const pair = USES.find(([col]) => col.test(lc(label)));
-      const want = values[x.c.level - 1];
+      // What a subclass adds to the number of items held (the Armorer), on top of the table's.
+      const cell = values[x.c.level - 1];
+      const want =
+        typeof cell === "number" && pair
+          ? cell + itemsHeld.filter((h) => pair[1].test(h.feature)).reduce((sum, h) => sum + h.more, 0)
+          : cell;
       if (!pair || (fromClasses.get(pair[1]) ?? 0) > 1) continue;
       // A cell in words or dice: "Unlimited" (the 2014 Barbarian's Rages at level 20: PHB 2014, the Barbarian table)
       // must show as no count; dice ("6d6", the Sneak Attack column) must be the dice the sheet shows.

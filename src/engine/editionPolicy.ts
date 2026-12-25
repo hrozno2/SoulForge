@@ -89,12 +89,15 @@ function has2024Version(reg: ARegistry, o: AElement): boolean {
  * The options a choice of edition `ed` offers, and the picks already made that the rule leaves out. With `reg`, a 2014
  * spell whose 2024 version the content has is no option of a 2024 choice, though the 2024 one is not among the options
  * itself: the 2024 Dancing Lights is an Illusion, and an Evoker was offered the 2014 one, an Evocation (2026-12-25).
+ * Not one of the ids the choice itself names (`named`): Rune Shaper's list is thirteen 2014 spells, and a 2024
+ * character was left with none.
  */
 export function byEdition<T extends AElement>(
   options: T[],
   ed: Ed,
   chosen: string[],
   reg?: ARegistry,
+  named?: Set<string>,
 ): { options: T[]; outOfEdition: Set<string> } {
   const outOfEdition = new Set<string>();
   if (ed === "none") return { options, outOfEdition };
@@ -104,7 +107,9 @@ export function byEdition<T extends AElement>(
     if (oe === "none" || oe === ed) return true;
     if (offeredAcrossEditions(o)) return true;
     const ok =
-      !inEdition.has(`${o.type}|${versionName(o.name)}`) && ed === "2024" && !(reg && o.type === "Spell" && has2024Version(reg, o));
+      !inEdition.has(`${o.type}|${versionName(o.name)}`) &&
+      ed === "2024" &&
+      !(reg && o.type === "Spell" && !named?.has(o.id) && has2024Version(reg, o));
     if (!ok && chosen.includes(o.id)) {
       outOfEdition.add(o.id);
       return true;

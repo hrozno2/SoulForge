@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Resolved } from "../aurora/engine";
-import { withHpRoll } from "../aurora/hpRolls";
+import { lastLevelOf, withClasses, withHpRoll } from "../aurora/hpRolls";
 import { hitDieOf, resolve, stillToChoose } from "../aurora/engine";
 import { buildSheet } from "../aurora/sheet";
 import { totalLevel, type Character } from "../aurora/character";
@@ -53,12 +53,12 @@ export function LevelUp({
   }, [onClose]);
 
   const advance = (classId: string, isNew: boolean) => {
-    set((c) => ({
-      ...c,
-      classes: isNew
-        ? [...c.classes, { classId, level: 1 }]
-        : c.classes.map((x) => (x.classId === classId ? { ...x, level: x.level + 1 } : x)),
-    }));
+    set((c) =>
+      withClasses(
+        c,
+        isNew ? [...c.classes, { classId, level: 1 }] : c.classes.map((x) => (x.classId === classId ? { ...x, level: x.level + 1 } : x)),
+      ),
+    );
     setApplied(classId);
   };
   const cancel = () => {
@@ -85,7 +85,9 @@ export function LevelUp({
     : [];
   const die = applied ? hitDieOf(r.reg.get(applied)) : 0;
   const newLevel = level; // the character level after applying
-  const rolled = ch.hpRolls[String(newLevel)];
+  // Where the roll of that level is kept: the last level of the class that took it, which another class may follow.
+  const rollLevel = applied ? lastLevelOf(ch, applied) : newLevel;
+  const rolled = ch.hpRolls[String(rollLevel)];
 
   return (
     <div className="modal-back" role="dialog" aria-label="Level up" onClick={cancel}>
@@ -163,13 +165,13 @@ export function LevelUp({
               <button
                 onClick={() => {
                   const v = 1 + Math.floor(Math.random() * die);
-                  set((c) => withHpRoll(c, newLevel, v, "app", die));
+                  set((c) => withHpRoll(c, rollLevel, v, "app", die));
                 }}
               >
                 Roll the d{die} instead
               </button>
               {ch.hpMode === "roll" && rolled !== undefined && (
-                <button onClick={() => set((c) => ({ ...withHpRoll(c, newLevel, undefined, "app", die), hpMode: c.hpMode }))}>
+                <button onClick={() => set((c) => ({ ...withHpRoll(c, rollLevel, undefined, "app", die), hpMode: c.hpMode }))}>
                   Use the average
                 </button>
               )}

@@ -3,7 +3,7 @@
  * they have the case; the rest on 5e.tools content, where the test cache has it.
  */
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { autoFill } from "../aurora/autofill";
@@ -19,6 +19,7 @@ import { buildSheet, cantripDamageBonus } from "../aurora/sheet";
 import { spellRolls } from "../ui/RollChips";
 import { applyArmorBonus, speedFromText, stateOnly } from "../aurora/textMechanics";
 import type { AElement } from "../aurora/types";
+import { byEdition } from "./editionPolicy";
 import { loadContentSet } from "./testContent";
 
 const srd = loadContentSet("", "srd");
@@ -51,6 +52,11 @@ describe("on the free rules", () => {
         String(year),
       ).toEqual(["Ability Score Improvement"]);
     }
+  });
+  it("a 2014 spell a choice names by its id stays, though a 2024 version exists", () => {
+    const old = find(srd, "Spell", "Fog Cloud", /2014|5\.1/);
+    expect(byEdition([old], "2024", [], srd).options).toEqual([]);
+    expect(byEdition([old], "2024", [], srd, new Set([old.id])).options).toEqual([old]);
   });
   it("an invocation asks Warlock levels, not levels", () => {
     expect(find(srd, "Optional Feature", "Lifedrinker", /2024/).requirements).toContain("[level:warlock:9]");
@@ -363,6 +369,24 @@ describe.skipIf(!has5e)("on 5e.tools content", () => {
       const st = resolve({ ...of(reg, "Barbarian", /2014/, 5), race: race.id }, reg).stats;
       expect(st.get("speed:fly"), race.name).toBe(st.get("speed"));
     }
+  });
+  it("an Armorer of level 9 holds more items at once than the class table says", () => {
+    const shown = (source: RegExp, held: RegExp, level: number) => {
+      const start = of(reg, "Artificer", source, level);
+      const slot = resolve(start, reg).slots.find((s) => s.options.some((o) => o.name === "Armorer"))!;
+      const armorer = slot.options.find((o) => o.name === "Armorer")!;
+      const r = resolve({ ...start, selections: { [slot.key]: [armorer.id] } }, reg);
+      const sheet = buildSheet(r);
+      const ref = JSON.parse(readFileSync(join(cache, "rules-ref.json"), "utf8"));
+      expect(checkCharacter(r, sheet, ref).filter((f) => f.rule === "Feature uses by level")).toEqual([]);
+      return sheet.features.find((f) => held.test(f.name))!.usage;
+    };
+    // TCE p.13: three from the table at level 8, two more at 9, "part of your Arcane Armor".
+    expect(shown(/Tasha/, /^Infuse Item/, 8)).toBe("3 infused items");
+    expect(shown(/Tasha/, /^Infuse Item/, 9)).toBe("5 infused items");
+    // The 2024 Armorer: "you can create an additional item with that feature".
+    const before = Number.parseInt(shown(/2024|Artificer|Forge/, /^Replicate Magic Item/, 8)!);
+    expect(shown(/2024|Artificer|Forge/, /^Replicate Magic Item/, 9)).toBe(`${before + 1} magic items`);
   });
   it("a feat that states no ability casts with the character's own", () => {
     expect(find(reg, "Feat", "Strixhaven Mascot", /Strixhaven/).spellcasting?.ability).toMatch(/inherit/i);

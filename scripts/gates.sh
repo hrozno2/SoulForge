@@ -27,6 +27,9 @@ t move-cases unit src/engine/moveCases.test.ts src/aurora/featPrerequisites.test
 RULES_CONTENT=5etools t sweep sweep src/engine/coverage.test.ts
 RULES_NOPDF=1 RULES_CONTENT=srd t imports-srd rules src/aurora/rules.suite.test.ts -t "imported characters"
 RULES_NOPDF=1 RULES_CONTENT=5etools t imports-5etools rules src/aurora/rules.suite.test.ts -t "imported characters"
+# The same suite's own characters on Aurora's content, which the test app loads beside 5e.tools: the edition rule left
+# Rune Shaper and Strixhaven Initiate without a single spell there, and only the full check saw it (2026-12-25).
+RULES_NOPDF=1 RULES_CONTENT=aurora t rules-aurora rules src/aurora/rules.suite.test.ts -t "level 20 in every class|levelling up five|every element on its own"
 sed -n 3p "$SOULFORGE_RULES/engine/parity.md" 2>/dev/null
 sed -n 3p "$SOULFORGE_RULES/engine/parity-effect.md" 2>/dev/null
 # The plain unit run, as CI has it: without the test cache, so the content suites skip (the tiers above ran them).

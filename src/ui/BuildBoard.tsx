@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import type { AElement } from "../aurora/types";
 import { stillToChoose, type Resolved } from "../aurora/engine";
 import { standardArrayFor } from "../aurora/guide";
+import { withClasses } from "../aurora/hpRolls";
 import { ABILITY_IDS, ABILITY_LABEL, STANDARD_ARRAY, hpConfigured, totalLevel, type AbilityId, type Character } from "../aurora/character";
 import { STANDARD_RULES, canLower, canRaise, clampBase, normalizeRules, spent as pbSpent } from "../aurora/pointBuy";
 import { characterRules } from "../aurora/edition";
@@ -1834,11 +1835,16 @@ export function BuildBoard({ r, ch, set }: { r: Resolved; ch: Character; set: Se
       if (replacing && ch.classes.length) {
         // The starting class swaps, keeping its level; a class already taken further down is not doubled.
         if (have.has(el.id)) return;
-        set((c) => ({ ...c, classes: c.classes.map((k, i) => (i === 0 ? { ...k, classId: el.id } : k)) }));
+        set((c) =>
+          withClasses(
+            c,
+            c.classes.map((k, i) => (i === 0 ? { ...k, classId: el.id } : k)),
+          ),
+        );
         setReplacing(false);
       } else {
         if (have.has(el.id) || classLock(el)) return;
-        set((c) => ({ ...c, classes: [...c.classes, { classId: el.id, level: 1 }] }));
+        set((c) => withClasses(c, [...c.classes, { classId: el.id, level: 1 }]));
       }
     } else if (kind === "equipment") addItem(set, el);
     // The lists move on to the next empty core space only when the card is kept (Done, in finish): closing it with ×
@@ -1883,7 +1889,12 @@ export function BuildBoard({ r, ch, set }: { r: Resolved; ch: Character; set: Se
     if (kind === "race") set((c) => ({ ...c, race: to.id }));
     else if (kind === "background") set((c) => ({ ...c, background: to.id }));
     else if (kind === "class")
-      set((c) => ({ ...c, classes: c.classes.map((k) => (k.classId === from.id ? { ...k, classId: to.id } : k)) }));
+      set((c) =>
+        withClasses(
+          c,
+          c.classes.map((k) => (k.classId === from.id ? { ...k, classId: to.id } : k)),
+        ),
+      );
   };
   const clear = (kind: Kind) =>
     set((c) =>
@@ -1892,7 +1903,7 @@ export function BuildBoard({ r, ch, set }: { r: Resolved; ch: Character; set: Se
         : kind === "background"
           ? { ...c, background: undefined }
           : kind === "class"
-            ? { ...c, classes: [] }
+            ? withClasses(c, [])
             : c,
     );
 
@@ -2117,7 +2128,7 @@ export function BuildBoard({ r, ch, set }: { r: Resolved; ch: Character; set: Se
               className="board-ico"
               title="Remove"
               aria-label={`Remove ${el.name}`}
-              onClick={() => (kind === "class" ? set((c) => ({ ...c, classes: c.classes.slice(1) })) : clear(kind))}
+              onClick={() => (kind === "class" ? set((c) => withClasses(c, c.classes.slice(1))) : clear(kind))}
             >
               ×
             </button>

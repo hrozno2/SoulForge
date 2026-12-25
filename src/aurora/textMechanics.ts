@@ -1513,6 +1513,19 @@ export function languagesFromText(text: string, known: string[]): string[] {
 }
 
 /**
+ * More items held at once than the class table gives, and the feature that counts them: the Armorer's two infusions
+ * (TCE p.13) and one replicated item (the 2024 Artificer's), which must be part of the armor. Both showed the table's
+ * number (full check 2026-12-25).
+ */
+export function itemsHeldFromText(text: string): { feature: string; more: number } | undefined {
+  const m = /\bthe maximum number of items you can infuse at once increases by (\d+)\b/i.exec(text);
+  if (m) return { feature: "infuse item", more: Number(m[1]) };
+  if (/\breplicate magic item\b/i.test(text) && /\byou can create an additional item with that feature\b/i.test(text))
+    return { feature: "replicate magic item", more: 1 };
+  return undefined;
+}
+
+/**
  * The lasting numbers a feature's text states and the engine reads (Stage D4): what 5e.tools states only in prose and a
  * character otherwise had only when Aurora was loaded too (Jack of All Trades, Unarmored Defense, Diamond Soul, Fast
  * Movement). Whatever the Foundry pass already set stays as it is.
@@ -1582,6 +1595,7 @@ export function applyTextStats(
           : r,
       );
     }
+    const held = itemsHeldFromText(text);
     const add = [
       ...read("bonuses to every saving throw", saves),
       ...read("carrying capacity", carryingFromText(text)),
@@ -1617,6 +1631,7 @@ export function applyTextStats(
       ...read("hit points for each level", hitPointsFromText(text)),
       ...read("bonuses to checks", checkBonusFromText(text)),
       ...read("score maximums and other limits", limitsFromText(text)),
+      ...read("items held at once", held ? [stat(`${held.feature}:table`, String(held.more))] : []),
     ];
     // A sense, unless the data gave the feature one already. Not a species' trait: 5e.tools states a species' senses
     // in its data, on the species itself, and the trait only describes them.

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { spellRolls } from "./RollChips";
 const rolls = (html: string, level: number, castLevel: number, characterLevel = 11) =>
-  spellRolls("X", html, {} as never, 5, { level, castLevel, characterLevel }).map((r) => r.expr);
+  spellRolls("X", html, {} as never, 5, { level, castLevel, characterLevel, damageBonus: 0 }).map((r) => r.expr);
 
 it("a 2024 cantrip's dice rise with the character, as a 2014 one's do", () => {
   expect(

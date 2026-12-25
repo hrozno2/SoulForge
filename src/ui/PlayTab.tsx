@@ -610,7 +610,12 @@ function Actions({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: She
           html={e.description}
           ctx={dcContext(sheet, lineOf.get(e.id)?.dc)}
           attackBonus={(lineOf.get(e.id) ?? sheet.casting[0])?.attack}
-          spell={{ level: 0, castLevel: 0, characterLevel: sheet.level }}
+          spell={{
+            level: 0,
+            castLevel: 0,
+            characterLevel: sheet.level,
+            damageBonus: cantripDamageBonus(r, e.id, lineOf.get(e.id)?.name ?? ""),
+          }}
         />
       </span>
       <span>{e.setters.range?.value ? shortRange(e.setters.range.value) : "–"}</span>

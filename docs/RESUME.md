@@ -30,6 +30,14 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   check. The unit gate runs with an empty home folder, as GitHub has it (a test that found ~/.soulforge-test passed
   here and failed there).
 - An imported file's Optional Feature is taken as often as the file lists it (Sefris had Agonizing Blast nine times).
+- **The evening's full check (c01843c) failed on Aurora's content** and found three more, fixed: a 2014 spell a choice
+  names by its id stays for a 2024 character (Rune Shaper and Strixhaven Initiate had none); hit point rolls follow the
+  class level they were made for when a multiclass character changes its classes (`hpRolls.ts` `withClasses`: every
+  change of the classes goes through it); an Armorer holds two infused items more (2014) or one replicated item more
+  (2024), on the sheet and in the rules check. A character saved before with rolls on the wrong die keeps them; the
+  rules check names one the die cannot give. The gates run those tests on Aurora's content now.
+  Seen in the app itself, not in its tests: Play's Action list drew its own chips without Agonizing Blast's bonus. The
+  bonus is a required field now, and `e2e/legal.spec.ts` checks both it and the rolls on the running app.
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its
   background's increases left open (Merric). The increases a file's background gave are now read and followed.
 

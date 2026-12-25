@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { BookIndex } from "../aurora/books";
+import { withClasses } from "../aurora/hpRolls";
 import type { Character } from "../aurora/character";
 import { stillToChoose, type Resolved } from "../aurora/engine";
 import { guideLine, guideOptions, mainScore, recommendedScores, type GuideKind } from "../aurora/guide";
@@ -53,7 +54,7 @@ export function GuideCoach({
   const take = (kind: GuideKind, el: AElement) =>
     set((c) =>
       kind === "Class"
-        ? { ...c, classes: [{ classId: el.id, level: 1 }] }
+        ? withClasses(c, [{ classId: el.id, level: 1 }])
         : kind === "Race"
           ? { ...c, race: el.id }
           : { ...c, background: el.id },
@@ -86,7 +87,7 @@ export function GuideCoach({
   );
   // What is picked so far, each with a way back.
   const picked: [string, AElement | undefined, (c: Character) => Character][] = [
-    ["class", cls, (c) => ({ ...c, classes: [] })],
+    ["class", cls, (c) => withClasses(c, [])],
     ["species", species, (c) => ({ ...c, race: undefined })],
     ["background", background, (c) => ({ ...c, background: undefined })],
   ];

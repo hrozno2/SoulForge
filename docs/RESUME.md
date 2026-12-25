@@ -1,5 +1,25 @@
 # Where we left off
 
+## 2026-12-25: the rules audit's 96 findings are fixed; the second reading is still owed
+
+An audit against the printed rules (2026-12-24, nine areas, each finding checked by a second reader) gave 96 real
+faults the gates had not seen, since they compare the app with its own data. All are fixed, in eight groups: spells and
+their editions, feature uses, combat numbers, legal choices, species, missing choices, imports/exports/sheets, recovery.
+Partly: the 2014 exhaustion level 4 (hit point maximum halved) is said in words, the hit point bar does not halve;
+free-rules creatures no feature or spell needs are still left out.
+
+- The Nightly failures (issues 20 to 23) were the test's: the content fuzz changed the bundle its rounds share.
+- Import format 5: 5e.tools content has to be imported again once, for its creatures.
+- **Owed:** a second reader has not checked the fixes against the books (stopped on 2026-12-24 for usage). Planned for
+  the last day before the weekly reset (Monday 2026-12-28). Until then they stand on their own tests and the gates.
+- Noticed, not fixed: conditional speeds shown as standing (Superior Dread, Twinkling Constellations, 2024 Stormborn,
+  Bestial Soul); Revenant Blade and Simic Carapace give no AC; the 2024 Agonizing Blast, Repelling Blast and Eldritch
+  Spear do not ask which cantrip and cannot be taken again; auto-fill on the free rules can put a 2014 id in a 2024
+  choice; Initiate of High Sorcery's level 1 requirement lost its class; Staff and Wooden Staff are masteries of their
+  own beside Quarterstaff; Moonlight Step has no minimum of 1; feats with no ability stated cast with Intelligence;
+  `useRests` in PlayTab reads an undated class as 2024 where everything else reads 2014; a library card of a character
+  whose book was removed can show other numbers than its sheet.
+
 ## 2026-12-07, evening: the engine and the rules checker first (Chris: "the perfect mistake-less engine", then feature complete, then post about it on forums)
 
 Standing order from Chris, same evening: after every finished run say what remains for the app to be completely

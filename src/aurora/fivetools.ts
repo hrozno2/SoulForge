@@ -567,6 +567,19 @@ function masteryKinds(i: J): string[] {
   return [`mastery ${i.weaponCategory === "martial" ? "martial" : "simple"}`, `mastery ${ranged ? "ranged" : "melee"}`];
 }
 /**
+ * A mastery's training by the weapon's name is asked for only where something gives it: no class, species or feat trains
+ * a Musket or a Staff by name, and an id nothing has is a dead end in the requirement. The last one stands even so.
+ */
+function trimMasteryTraining(out: AElement[]): void {
+  const given = new Set(out.flatMap((e) => [e.id, ...e.rules.flatMap((r) => (r.kind === "grant" && r.id ? [r.id] : []))]));
+  for (const e of out) {
+    if (!e.id.startsWith("ID_5ET_MASTERY_") || !e.requirements) continue;
+    const ways = e.requirements.slice(1, -1).split("||");
+    const real = ways.filter((id) => given.has(id));
+    if (real.length && real.length < ways.length) e.requirements = real.length > 1 ? `(${real.join("||")})` : real[0];
+  }
+}
+/**
  * What a weapon mastery option asks: training with the weapon (PHB 2024, the Rogue's, Paladin's and Ranger's Weapon
  * Mastery: "weapons of your choice with which you have proficiency"; the Weapon Master feat: "provided you have
  * proficiency with it"; a Barbarian and a Fighter are trained with every Simple and Martial weapon, so theirs asks
@@ -5471,6 +5484,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
         if (/Fluff$/.test(k) && Array.isArray(v)) (fluff.get(k) ?? fluff.set(k, []).get(k)!).push(...v);
   if (fluff.size) lastLoreReport = applyLore(fluff, out, ftId, entriesHtml);
   resolvePrerequisites(out);
+  trimMasteryTraining(out);
   // Customized Proficiencies reaches a species' traits too (the Elf's Keen Senses grants Perception on its own element,
   // beside the species): their skills and tools are swapped with the species'. One the species did not count is added.
   for (const sp of out) {

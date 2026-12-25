@@ -917,6 +917,43 @@ function featureValues(el: AElement, r: Resolved): string {
   return [...new Set(out)].join("; ");
 }
 
+/**
+ * What the character always adds to a cantrip's damage: the Warlock's Agonizing Blast on Eldritch Blast (2014) or on
+ * the cantrip chosen for it (2024), and Potent Spellcasting on any cantrip of its class. Features that add to one roll
+ * the player picks (Elemental Affinity, Empowered Evocation) stay in their text. `casting` is the line it is cast from.
+ */
+export function cantripDamageBonus(r: Resolved, spellId: string, casting: string): number {
+  const spell = r.reg.get(spellId);
+  if (!spell || Number(spell.setters.level?.value ?? 0) !== 0) return 0;
+  const name = spell.name.toLowerCase();
+  let total = 0;
+  const counted = new Set<string>();
+  for (const { el } of r.active) {
+    const text = stripHtml(el.description ?? "").replace(/\s+/g, " ");
+    // The feature itself, not one whose text lists it as an option (Blessed Strikes with Divine Strike chosen).
+    const potent = /^potent /i.test(el.name)
+      ? /\badd your (\w+) modifier to the damage you deal with any (\w+) cantrip/i.exec(text)
+      : undefined;
+    const one = /\bwhen you cast ([a-z' ]+), add your (\w+) modifier to the damage it deals/i.exec(text);
+    // The 2024 option is an element of its own, named for its cantrip, with the invocation's text.
+    const chosen =
+      el.type === "Optional Feature" && el.name.toLowerCase() === name
+        ? /\badd your (\w+) modifier to that spell's damage rolls/i.exec(text.replace(/’/g, "'"))
+        : undefined;
+    const ability =
+      potent && potent[2].toLowerCase() === casting.toLowerCase()
+        ? potent[1]
+        : one && one[1].trim().toLowerCase() === name
+          ? one[2]
+          : chosen?.[1];
+    const kind = potent ? "potent" : "agonizing";
+    if (!ability || counted.has(kind)) continue;
+    counted.add(kind);
+    total += r.stats.get(`${ability.toLowerCase()}:modifier`);
+  }
+  return total;
+}
+
 const SAID: [string, string, (v: number) => string][] = [
   ["infusions:vanish", "infuse item", (v) => `infusions last ${v} ${v === 1 ? "day" : "days"} after your death`],
 ];

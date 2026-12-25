@@ -12,7 +12,14 @@ const SHORT: Record<string, string> = {
   Charisma: "CHA",
 };
 
-type SpellCtx = { level: number; castLevel: number; characterLevel: number };
+type SpellCtx = {
+  level: number;
+  castLevel: number;
+  characterLevel: number;
+  /** What the character always adds to this spell's damage rolls (Agonizing Blast, Potent Spellcasting). */
+  damageBonus?: number;
+};
+const plus = (expr: string, n: number | undefined) => (n ? `${expr}${sign(n)}` : expr);
 
 /** The dice a spell asks for when it is cast, ready to roll: the attack, then damage and healing, scaled to the slot used. */
 export function spellRolls(
@@ -29,14 +36,17 @@ export function spellRolls(
   for (const d of info.damage)
     out.push({
       label: `${name} ${d.type || "damage"}`,
-      expr: scaleDamage(d.expr, {
-        cantrip: spell.level === 0,
-        cantripScaling: info.cantripScaling,
-        characterLevel: spell.characterLevel,
-        castLevel: spell.castLevel,
-        spellLevel: spell.level,
-        upcast: upcastOf(info, d),
-      }),
+      expr: plus(
+        scaleDamage(d.expr, {
+          cantrip: spell.level === 0,
+          cantripScaling: info.cantripScaling,
+          characterLevel: spell.characterLevel,
+          castLevel: spell.castLevel,
+          spellLevel: spell.level,
+          upcast: upcastOf(info, d),
+        }),
+        spell.damageBonus,
+      ),
     });
   // Healing rises with the slot as damage does (a 2024 Cure Wounds at 2nd level is 4d8).
   for (const h of info.healing)
@@ -70,21 +80,24 @@ export function RollChips({
   ctx: DcContext;
   /** To-hit bonus for text that names a spell attack. */
   attackBonus?: number;
-  spell?: { level: number; castLevel: number; characterLevel: number };
+  spell?: SpellCtx;
 }) {
   const info = useMemo(() => parseRollInfo(html, ctx), [html, ctx]);
   const attack = info.attack === "spell" && attackBonus !== undefined ? attackBonus : undefined;
   const dmg = info.damage.map((d) => ({
     ...d,
     expr: spell
-      ? scaleDamage(d.expr, {
-          cantrip: spell.level === 0,
-          cantripScaling: info.cantripScaling,
-          characterLevel: spell.characterLevel,
-          castLevel: spell.castLevel,
-          spellLevel: spell.level,
-          upcast: upcastOf(info, d),
-        })
+      ? plus(
+          scaleDamage(d.expr, {
+            cantrip: spell.level === 0,
+            cantripScaling: info.cantripScaling,
+            characterLevel: spell.characterLevel,
+            castLevel: spell.castLevel,
+            spellLevel: spell.level,
+            upcast: upcastOf(info, d),
+          }),
+          spell.damageBonus,
+        )
       : d.expr,
   }));
   const heal = info.healing.map((h) =>

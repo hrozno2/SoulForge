@@ -2,7 +2,7 @@ import { companionBonuses } from "../aurora/companion";
 import { TextArea, TextInput } from "./TextField";
 import { useEffect, useMemo, useState } from "react";
 import { needsAttunement, type Resolved } from "../aurora/engine";
-import { buildSheet, headerInfo, type CastingLine, type FeatureLine, type SheetData } from "../aurora/sheet";
+import { buildSheet, cantripDamageBonus, headerInfo, type CastingLine, type FeatureLine, type SheetData } from "../aurora/sheet";
 import {
   castsAtWill,
   freeCastKey,
@@ -861,7 +861,12 @@ function SpellRow({
   // to cast it higher ("If you want to cast either spell at a higher level, you must expend a spell slot as normal").
   const atWill = level > 0 && castsAtWill(pick?.uses);
   const free = level > 0 && (atWill ? slot === 0 || !options.length : freeLeft > 0);
-  const spellCtx = { level, castLevel: free ? (pick?.castAt ?? level) : (chosen?.level ?? level), characterLevel: sheet.level };
+  const spellCtx = {
+    level,
+    castLevel: free ? (pick?.castAt ?? level) : (chosen?.level ?? level),
+    characterLevel: sheet.level,
+    damageBonus: level === 0 ? cantripDamageBonus(r, id, casting.name) : 0,
+  };
   const rolls = spellRolls(el.name, el.description, dc, casting.attack, spellCtx);
   const asRitual = ritual ?? (pick && level > 0 ? ritualUse(r, casting, pick) : undefined);
   const canCast = level === 0 ? concentrates || rolls.length > 0 : true;

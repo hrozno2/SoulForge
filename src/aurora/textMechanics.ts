@@ -297,6 +297,8 @@ export function usesFromText(text: string): string | undefined {
     const mod = `{${m[2].toLowerCase()}:modifier}${m[1] ? ` * ${count(m[1])}` : ""}`;
     return `max(${m[3] ? count(m[3]) : 1}, ${mod})`;
   }
+  // The ability a feat raised, known only once it is chosen: the engine gives it (`<feat>:raised:modifier`).
+  if (/a number of times equal to the ability modifier of the score increased by this feat/i.test(text)) return "max(1, {raised:modifier})";
   m = /a (?:total )?number of times equal to (?:(twice|three times) )?your proficiency bonus/i.exec(text);
   if (m) return `{proficiency}${m[1] ? ` * ${count(m[1])}` : ""}`;
   // A pool of dice sized the same way: "You have a number of these dice equal to twice your proficiency bonus" (the
@@ -746,7 +748,9 @@ export function applyTextUses(out: AElement[]): number {
     const table = tableUsesFromHtml(textOf(el));
     // Then a count that grows by level in the text itself; then a plain count; with neither, one use.
     const grows = table ? undefined : stepsOfUsesFromText(text);
-    const max = table ? String(table[0][1]) : (grows?.base ?? usesFromText(text) ?? "1");
+    const max = table
+      ? String(table[0][1])
+      : (grows?.base ?? usesFromText(text)?.replace("{raised:", `{${el.name.toLowerCase()}:raised:`) ?? "1");
     const shared = `${el.name.toLowerCase()}:uses`;
     if (el.rules.some((r) => r.kind === "stat" && r.name.toLowerCase() === shared)) {
       note("limited uses and their rest", el, false);

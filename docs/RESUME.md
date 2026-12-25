@@ -20,6 +20,16 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   2014 exhaustion level 4 halves the hit point maximum in play (not on the printed sheet, in exports or in the rules
   check); rests read an undated class as everything else does; a library card keeps its saved numbers when a book it
   needs is gone; the free rules have the creatures their spells and pacts name (37 for 2014, 13 for 2024).
+- **The rest of that list, later the same day:** "your speed increases" reaches climbing, flying, swimming and burrowing
+  speeds, and a speed equal to the walking speed is the whole of it; the sheet and the Foundry export have condition
+  immunities; Metamagic Adept and Chef count what they give; Spell Subterfuge is used as often as the modifier of the
+  ability it raised; Play's damage chips add Agonizing Blast's Charisma and Potent Spellcasting's Wisdom to the
+  cantrips they reach (Elemental Affinity, Empowered Evocation and the like stay text: the player picks the roll).
+- **The sweep reads an element's fields too**, not only its text: raw tags in creatures' senses, languages' speakers and
+  rolled charges, "choose undefined ft." for speeds. The gates sweep 5e.tools only; the free sets are swept by the full
+  check. The unit gate runs with an empty home folder, as GitHub has it (a test that found ~/.soulforge-test passed
+  here and failed there).
+- An imported file's Optional Feature is taken as often as the file lists it (Sefris had Agonizing Blast nine times).
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its
   background's increases left open (Merric). The increases a file's background gave are now read and followed.
 

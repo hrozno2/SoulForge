@@ -641,9 +641,7 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
   // taken at a class's level the owner is the class, and every increase gained through that class was counted, so
   // Fey Touched with +1 Wisdom cast with Strength once the class had given +2 Strength (audit 2026-12, finding 38).
   const ABIL = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
-  for (const [key, entry] of spellcasting) {
-    if (entry.ability !== "inherit") continue;
-    const giver = entry.giver ?? entry.owner;
+  const raisedBy = (giver: string): Map<string, number> => {
     const raised = new Map<string, number>();
     for (const a of active) {
       if (a.el.id === giver || !(via.get(a.el.id) ?? []).some((chain) => chain.includes(giver))) continue;
@@ -654,6 +652,21 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
     for (const rule of reg.get(giver)?.rules ?? [])
       if (rule.kind === "stat" && ABIL.includes(rule.name.toLowerCase()) && Number(rule.value) > 0)
         raised.set(rule.name.toLowerCase(), (raised.get(rule.name.toLowerCase()) ?? 0) + Number(rule.value));
+    return raised;
+  };
+  // "A number of times equal to the ability modifier of the score increased by this feat" (Spell Subterfuge).
+  for (const a of active)
+    for (const rule of a.el.rules) {
+      const name = rule.kind === "stat" ? /\{([^{}]+:raised):modifier\}/.exec(String(rule.value))?.[1] : undefined;
+      if (!name || stats.has(`${name}:modifier`)) continue;
+      const own = [...raisedBy(a.el.id)].sort((x, y) => y[1] - x[1])[0]?.[0];
+      if (!own) continue;
+      stats.add(`${name}:modifier`, { value: `${own}:modifier`, from: a.el.name, fromId: a.el.id });
+      stats.clearCache();
+    }
+  for (const [key, entry] of spellcasting) {
+    if (entry.ability !== "inherit") continue;
+    const raised = raisedBy(entry.giver ?? entry.owner);
     const own = [...raised].sort((x, y) => y[1] - x[1])[0]?.[0];
     entry.inherits = [...raised.keys()];
     const fromClass = [...spellcasting.values()].find(

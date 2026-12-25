@@ -15,7 +15,8 @@ import { ARegistry } from "../aurora/registry";
 import { exportFoundry } from "../aurora/exportForeign";
 import { hpAtTable, longRest, withExhaustion } from "../aurora/rest";
 import { checkCharacter } from "../aurora/rulesCheck";
-import { buildSheet } from "../aurora/sheet";
+import { buildSheet, cantripDamageBonus } from "../aurora/sheet";
+import { spellRolls } from "../ui/RollChips";
 import { applyArmorBonus, speedFromText, stateOnly } from "../aurora/textMechanics";
 import type { AElement } from "../aurora/types";
 import { loadContentSet } from "./testContent";
@@ -54,6 +55,48 @@ describe("on the free rules", () => {
   it("an invocation asks Warlock levels, not levels", () => {
     expect(find(srd, "Optional Feature", "Lifedrinker", /2024/).requirements).toContain("[level:warlock:9]");
     expect(find(srd, "Optional Feature", "Ascendant Step", /2014/).requirements).toBe("[level:warlock:9]");
+  });
+  /** The character with the options of these names taken wherever a choice offers them, one after another. */
+  const taking = (reg: ARegistry, start: Character, names: string[]): Character =>
+    names.reduce((ch, name) => {
+      const s = resolve(ch, reg).slots.find(
+        (x) =>
+          x.chosen.length < x.rule.number && x.options.some((o) => o.name === name && !x.blocked.has(o.id) && !x.chosen.includes(o.id)),
+      );
+      if (!s) throw new Error(`${name} is not offered`);
+      return { ...ch, selections: { ...ch.selections, [s.key]: [...s.chosen, s.options.find((o) => o.name === name)!.id] } };
+    }, start);
+  const bonus = (ch: Character, cantrip: string, casting: string, year: RegExp) =>
+    cantripDamageBonus(resolve(ch, srd), find(srd, "Spell", cantrip, year).id, casting);
+  it("Agonizing Blast adds Charisma to its cantrip's damage, and to no other", () => {
+    const strong = (year: RegExp, level: number) => {
+      const ch = of(srd, "Warlock", year, level);
+      return { ...ch, abilityMethod: "manual" as const, abilityBase: { ...ch.abilityBase, charisma: 16 } };
+    };
+    const old = taking(srd, strong(/2014/, 2), ["Eldritch Blast", "Poison Spray", "Agonizing Blast"]);
+    expect(bonus(old, "Eldritch Blast", "Warlock", /2014/)).toBe(3);
+    expect(bonus(old, "Poison Spray", "Warlock", /2014/)).toBe(0);
+    // The 2024 one: the cantrip chosen, here not Eldritch Blast.
+    let now = taking(srd, strong(/2024/, 2), ["Eldritch Blast", "Poison Spray", "Agonizing Blast"]);
+    expect(bonus(now, "Poison Spray", "Warlock", /2024/), "nothing chosen yet").toBe(0);
+    const s = resolve(now, srd).slots.find((x) => x.rule.name === "Agonizing Blast: cantrip")!;
+    now = { ...now, selections: { ...now.selections, [s.key]: [s.options.find((o) => o.name === "Poison Spray")!.id] } };
+    expect(bonus(now, "Poison Spray", "Warlock", /2024/)).toBe(3);
+    expect(bonus(now, "Eldritch Blast", "Warlock", /2024/)).toBe(0);
+  });
+  it("Potent Spellcasting adds Wisdom to the class's cantrips, Divine Strike does not", () => {
+    const start = of(srd, "Cleric", /2024/, 7);
+    const cleric = { ...start, abilityMethod: "manual" as const, abilityBase: { ...start.abilityBase, wisdom: 16 } };
+    const potent = taking(srd, cleric, ["Potent Spellcasting"]);
+    expect(bonus(potent, "Sacred Flame", "Cleric", /2024/)).toBe(3);
+    expect(bonus(potent, "Sacred Flame", "Magic Initiate", /2024/)).toBe(0);
+    expect(bonus(taking(srd, cleric, ["Divine Strike"]), "Sacred Flame", "Cleric", /2024/)).toBe(0);
+  });
+  it("the bonus is on the damage roll, after the cantrip's own dice", () => {
+    const el = find(srd, "Spell", "Sacred Flame", /2024/);
+    const ctx = { proficiency: 3, mods: {}, spellDc: 14 };
+    const rolls = spellRolls(el.name, el.description, ctx, 6, { level: 0, castLevel: 0, characterLevel: 5, damageBonus: 3 });
+    expect(rolls.map((x) => x.expr)).toEqual(["2d8+3"]);
   });
   it("2024 Agonizing Blast asks for its cantrip and may be taken again for another", () => {
     let ch = of(srd, "Warlock", /2024/, 5);
@@ -291,6 +334,20 @@ describe.skipIf(!has5e)("on 5e.tools content", () => {
     expect(srd.all().find((x) => x.type === "Companion" && x.name === "Imp" && /2024|5\.2/.test(x.source))!.setters.senses.value).toBe(
       "Darkvision 120 ft. (unimpeded by magical Darkness), passive Perception 11",
     );
+  });
+  it("Spell Subterfuge is used as often as the modifier of the ability it raised", () => {
+    const start = of(reg, "Wizard", /2024/, 4);
+    const base = { ...start.abilityBase, intelligence: 17, wisdom: 12, charisma: 15 };
+    const feat = find(reg, "Feat", "Spell Subterfuge", /./);
+    const ch: Character = { ...start, abilityMethod: "manual", abilityBase: base, extras: [feat.id] };
+    const s = resolve(ch, reg).slots.find((x) => x.owner.id === feat.id && x.rule.type === "Ability Score Improvement")!;
+    const uses = (ability: RegExp) => {
+      const id = s.options.find((o) => o.rules.some((r) => r.kind === "stat" && ability.test(r.name)))!.id;
+      return resolve({ ...ch, selections: { [s.key]: [id] } }, reg).stats.get("spell subterfuge:uses");
+    };
+    expect(uses(/^intelligence$/i)).toBe(4);
+    expect(uses(/^charisma$/i)).toBe(3);
+    expect(uses(/^wisdom$/i)).toBe(1);
   });
   it("a language names its speakers without the data's links", () => {
     const speakers = reg.ofType("Language").map((l) => l.setters.speakers?.value ?? "");

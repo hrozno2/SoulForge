@@ -7,7 +7,7 @@
 import { logEvent } from "../logbook";
 import { isRoll20Store, storeToAttribs, type Attrib } from "./roll20Store";
 import { repeatedPicks } from "./rulesCheck";
-import { ABILITY_IDS, newCharacter, uid, type AbilityId, type Character } from "./character";
+import { ABILITY_IDS, newCharacter, uid, type AbilityId, type Character, type PlayState } from "./character";
 import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
 import { hitDieOf, resolve, stillToChoose } from "./engine";
@@ -16,6 +16,8 @@ import { ItemIndex, resolveChosenTools } from "./startingEquipment";
 import { isModern, isPlaytest } from "./edition";
 import { conceptOf, nameKey } from "../engine/concepts";
 import { FLANG, FTOOL } from "./foundryKeys";
+import { readRecord, type ExportRecord } from "./exportRecord";
+import { hitDicePools, withHitDiceCount, withHitDiceSpent } from "./rest";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -26,6 +28,29 @@ type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-ex
  */
 const each = <T = any>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // eslint-disable-line @typescript-eslint/no-explicit-any
 const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "");
+
+/**
+ * Where the file says a pick was made: the part of the character ("class:<id>", "race", "background"), or the file's
+ * own item that gave it (a Foundry advancement's class, species or background item, itemRoots), and the class level.
+ * `only`: the file is firm about it (Foundry's advancement record), so the pick goes there or is added by hand; a
+ * background's feat does not take a class level's place.
+ */
+type Where = { root?: string; item?: string; level?: number; only?: boolean };
+
+/**
+ * The kind of a feat by the 2024 rules: origin, general, epic boon or fighting style (5e.tools' "category O", Aurora's
+ * "Origin"). A 2014 feat has none.
+ */
+type FeatKind = "origin" | "general" | "epic" | "style";
+function featKind(el: AElement): FeatKind | undefined {
+  for (const s of el.supports) {
+    if (/^(category O|Origin)$/i.test(s)) return "origin";
+    if (/^(category G|General)$/i.test(s)) return "general";
+    if (/^(category EB|Epic Boon)$/i.test(s)) return "epic";
+    if (/^(category FS\b.*|Fighting Style)$/i.test(s)) return "style";
+  }
+  return undefined;
+}
 
 export interface ForeignImport {
   character: Character;
@@ -100,6 +125,32 @@ export interface FileNumbers {
   speed?: number;
   /** Weapon attacks the file lists, by name, with their bonus to hit. */
   attacks?: { name: string; bonus: number }[];
+}
+
+/**
+ * A text the other program keeps as HTML (a biography), as plain text: a paragraph, a line break and a list item each
+ * end the line, and the whole of it is kept. It was cut at 3000 characters with every break turned into a space.
+ */
+function plainText(v: unknown): string {
+  if (typeof v !== "string") return "";
+  // In HTML a line break in the source is only a space; in a text without tags it is a line break.
+  const source = /<\s*(p|br|div|li|h[1-6])\b/i.test(v) ? v.replace(/\s+/g, " ") : v;
+  return source
+    .replace(/\r/g, "")
+    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/\s*(p|div|li|h[1-6]|tr|blockquote)\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, "&")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /** Every element with this name, by the closest match first: exact, then without parentheses, then without spaces. */
@@ -183,15 +234,51 @@ function editionByTraits(reg: ARegistry, names: Set<string>): Edition | undefine
   return modern > legacy ? "2024" : legacy > modern ? "2014" : undefined;
 }
 
-/** Of the versions of a species, the one whose own traits the file lists (MPMM Orc: Adrenaline Rush; Volo's: Menacing). */
-function raceByTraits(reg: ARegistry, candidates: AElement[], traitNames: Set<string>, edition?: Edition): AElement | undefined {
+/**
+ * Of the versions of a species, the one whose own traits the file lists (MPMM Orc: Adrenaline Rush; Volo's: Menacing).
+ * Versions with the same traits (the Lorwyn Elf is the 2024 Elf with other lineages) are told apart by the lineage the
+ * file names ("Elf, High": the Elf that has a High Elf lineage), and after that it is the one a search by name gives.
+ * The first in the content was taken: a 2024 High Elf became a Lorwyn Elf with its lineage left to choose.
+ */
+function raceByTraits(
+  reg: ARegistry,
+  candidates: AElement[],
+  traitNames: Set<string>,
+  edition?: Edition,
+  lineages: string[] = [],
+): AElement | undefined {
   if (candidates.length < 2) return candidates[0];
+  // The species' own name says nothing about the lineage: the 2024 Elf's is "Drow Lineage", the file's "Drow Elf".
+  const GENERIC = new Set(["lineage", "legacy", "descent", "variant", "heritage", "ancestry", "the", "of"]);
+  for (const x of normalizeFull(candidates[0].name).split(" ")) GENERIC.add(x);
+  const words = (t: string) =>
+    normalizeFull(t)
+      .split(" ")
+      .filter((x) => x && !GENERIC.has(x));
+  const named = lineages.map(words).filter((w) => w.length);
+  const offers = (c: AElement) => {
+    if (!named.length) return false;
+    const bare = newCharacter();
+    bare.race = c.id;
+    const options = resolve(bare, reg)
+      .slots.filter((s) => s.root === "race" && /^(Sub Race|Race Variant|Racial Trait)$/.test(s.rule.type))
+      .flatMap((s) => s.options.map((o) => new Set(words(o.name))));
+    return named.some((w) => options.some((o) => w.every((x) => o.has(x))));
+  };
+  const byName = findByName(reg, ["Race"], candidates[0].name, edition);
   const score = (c: AElement) => {
     let n = 0;
     for (const name of grantedNames(reg, c)) if (traitNames.has(name)) n++;
-    return n - (isPlaytest(c) ? 0.5 : 0) + (edition && isModern(c) === (edition === "2024") ? 0.25 : 0);
+    return (
+      n -
+      (isPlaytest(c) ? 0.5 : 0) +
+      (edition && isModern(c) === (edition === "2024") ? 0.25 : 0) +
+      (offers(c) ? 0.5 : 0) +
+      (c === byName ? 0.01 : 0)
+    );
   };
-  return [...candidates].sort((a, b) => score(b) - score(a))[0];
+  const scored = new Map(candidates.map((c) => [c, score(c)]));
+  return [...candidates].sort((a, b) => scored.get(b)! - scored.get(a)!)[0];
 }
 
 /**
@@ -443,7 +530,50 @@ class Importer {
     edition?: Edition;
     early?: boolean;
     exactId?: string;
+    where?: Where;
   }[] = [];
+  /**
+   * The part of the character each of the file's own items stands for (a Foundry class, species or background item, by
+   * its id): "class:<class id>", "race" or "background". A pick the file ties to one of them goes to a choice there.
+   */
+  itemRoots = new Map<string, string>();
+  /**
+   * What a Soul Forge export says about itself (flags.soulforge on the actor, the "soulforge" attribute of a Roll20
+   * file): every choice by its key with what was picked in it, and what each list has prepared.
+   */
+  record?: ExportRecord;
+  /**
+   * The file records each level's improvement as scores or as a feat (Foundry's class advancement), so the number of
+   * plain score improvements is known (asiTaken) and none is assumed beyond it.
+   */
+  asiKnown = false;
+  /** Levels with an improvement the file reached but records nothing for: assumed to be score improvements, as before. */
+  asiUnsaid = 0;
+  /**
+   * The state of play the file records besides current hit points: what is spent and what is on the character now.
+   * Spell slots as what is left of each level (Foundry's spells.spellN.value; Roll20's lvlN_slots_expended, which its
+   * sheet counts down from the total), with the file's own total where it states one. `pactInRows`: the file has one
+   * row of slots per level and Pact Magic's are in it (Roll20). Hit dice spent by size where the file says (Foundry's
+   * classes), else as one number.
+   */
+  filePlay: {
+    tempHp?: number;
+    inspiration?: boolean;
+    exhaustion?: number;
+    deathSaves?: { success: number; fail: number };
+    slotsLeft?: Record<string, { left: number; total?: number }>;
+    pactLeft?: { left: number; total?: number };
+    pactInRows?: boolean;
+    hitDiceByDie?: Record<string, number>;
+    hitDiceSpent?: number;
+    conditions?: string[];
+    concentration?: string;
+    appearance?: string;
+  } = {};
+  /** Spells the file has ready outside the prepared list (Foundry's "at will" and "innate": a Mystic Arcanum). */
+  atWill = new Set<string>();
+  /** Spells left to a class's whole list rather than placed (name key to name): named in a note if not prepared in the end. */
+  private onList = new Map<string, string>();
   /** Which rules the character was made with, when the file says. Picks the 2014 or 2024 version of a name. */
   edition?: Edition;
   /** Weapons the character carries, for weapon mastery when the file names none. */
@@ -480,11 +610,27 @@ class Importer {
   private ambiguous = new Set<string>();
   /** How many times the file lists each feat: a repeatable feat (Skilled, Magic Initiate) is taken no more often. */
   private featCount = new Map<string, number>();
+  /**
+   * A Soul Forge export names a feat twice: among the picks of the class or species that took it, and as an item of
+   * its own. Counted apart, and the larger number is how often it was taken (once, for the species' Skilled; counted
+   * together it was two, and a level left open took Skilled a second time).
+   */
+  private featPicked = new Map<string, number>();
+  private featListed = new Map<string, number>();
   /** How many level-up improvements the file records as ability scores rather than feats. */
   asiTaken = 0;
   /** Spells no choice can hold yet: tried again once the other choices are made (a Magic Initiate list). */
   private deferring = false;
-  private deferred: { types: string[]; name: string; label: string; alts?: string[]; from?: string; edition?: Edition }[] = [];
+  private deferred: {
+    types: string[];
+    name: string;
+    label: string;
+    alts?: string[];
+    from?: string;
+    edition?: Edition;
+    exactId?: string;
+    where?: Where;
+  }[] = [];
   /** What the file says the character has, used to fill open choices (skills, languages, tools, expertise, saves). */
   hints = {
     skills: new Set<string>(),
@@ -575,6 +721,7 @@ class Importer {
     edition?: Edition,
     early?: boolean,
     exactId?: string,
+    where?: Where,
   ): void {
     // A subclass the 2024 rules renamed, named the old way on a 2024 character ("Sorcerer 20 (Aberrant Mind)"): the
     // 2024 subclass first, the old name as the fallback (FastCharacter fc141 took Tasha's Aberrant Mind).
@@ -584,8 +731,13 @@ class Importer {
       name = renamed;
     }
     if (name && label === "spell") this.hints.spells.add(normalize(name));
-    if (name && label === "feat") this.featCount.set(normalize(name), (this.featCount.get(normalize(name)) ?? 0) + 1);
-    if (name) this.wantedChoices.push({ types, name, label, alts, from, edition, early, exactId });
+    if (name && label === "feat") {
+      const k = normalize(name);
+      const tally = exactId && where?.root ? this.featPicked : this.featListed;
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+      this.featCount.set(k, Math.max(this.featPicked.get(k) ?? 0, this.featListed.get(k) ?? 0));
+    }
+    if (name) this.wantedChoices.push({ types, name, label, alts, from, edition, early, exactId, where });
   }
 
   addItem(
@@ -610,6 +762,7 @@ class Importer {
     }
     // "Crossbow Bolts (20)" and "Blowgun Needles (50)" are a count of the item.
     const count = /^(.*\S)\s*\((\d{1,4})\)$/.exec(name);
+    const given = Math.max(1, qty);
     if (count && qty <= 1) {
       name = count[1];
       qty = Number(count[2]);
@@ -648,6 +801,15 @@ class Importer {
       /^(rusty|cracked|pale|old|worn|broken|battered|tattered|dirty|torn|small|large|little|simple|plain|wooden|iron|steel|leather|silk|black|white|red|blue|green|pink|gr[ae]y|brown|golden|gold|silver|copper|travel|spare|cheap|sturdy)$/i;
     if (!el && words.length === 2 && plainWord.test(words[0]))
       el = findAllByName(this.reg, ["Item"], words[1]).find((e) => !e.compendiumHidden);
+    // Ammunition comes in bundles: the content's "Arrows (20)" is twenty arrows as one item of one pound. A file that
+    // names the bundle counts bundles (1 "Arrows (20)"); one that counts pieces ("Arrows", 60) has that many arrows,
+    // three bundles. The count was multiplied either way: 60 arrows became 60 bundles (60 lb), and Soul Forge's own
+    // "Arrows (20)" came back as twenty of them.
+    const bundle = Number(/\((\d{1,4})\)\s*$/.exec(el?.name ?? "")?.[1]) || 0;
+    if (bundle > 1) {
+      const named = count ? Number(count[2]) : 0;
+      qty = named === bundle ? given : Math.ceil((named ? given * named : given) / bundle);
+    }
     // "+1 Shield", "Rapier +1" and "Requital (+2 The Emerald Blade)" are a base item with a bonus.
     // An element that is already the magic version ("Rhythm-Maker's Drum, +2") carries its own bonus.
     // So does a magic weapon whose bonus is on the element ("+1 Shortsword of Vengeance": 5e.tools' Shortsword of
@@ -683,6 +845,13 @@ class Importer {
     const n = optionName.toLowerCase().trim();
     const inner = /\((.*)\)\s*$/.exec(n)?.[1]?.trim() ?? n;
     const h = this.hints;
+    // A choice of expertise whose options are named by the bare skill (the 2024 Wizard's Scholar: "Arcana",
+    // "Investigation"): the skill the file has expertise in, not merely one it is proficient in. The choice's own name
+    // says it (the key in front of it is an element id, and "Expertise" there says nothing).
+    const forExpertise = /\bexpertise\b/i.test(slotName.replace(/^\S*#\S*\s/, "")) && SKILL_NAMES.includes(n);
+    // A Soul Forge export records every pick (this.record): a choice open there was open, and is not settled by the
+    // scores or by a default.
+    const guess = !this.record;
     // A choice whose source the file says chose something of this kind takes from those picks only: a class's
     // skill list does not take the skills a feat chose.
     const kind: "skills" | "expertise" | "tools" | "languages" | undefined =
@@ -690,7 +859,7 @@ class Importer {
         ? "languages"
         : /^tool proficiency/.test(n)
           ? "tools"
-          : /^skill expertise/.test(n)
+          : /^skill expertise/.test(n) || forExpertise
             ? "expertise"
             : /^skill proficiency/.test(n) || SKILL_NAMES.includes(n) || SKILL_NAMES.includes(inner)
               ? "skills"
@@ -704,6 +873,7 @@ class Importer {
       }
     }
     if (/^skill expertise/.test(n)) return h.expertise.has(inner) ? 100 : 0;
+    if (forExpertise) return h.expertise.has(n) ? 100 : 0;
     if (/^skill proficiency/.test(n)) return h.skills.has(inner) ? 90 : 0;
     if (/^tool proficiency/.test(n)) {
       // The same tool by name first; then a name inside the other one, but only as whole words: "dice" is the "Dice
@@ -740,7 +910,7 @@ class Importer {
       const total = scores[ab] ?? 0;
       // A feat that grants a saving throw proficiency is best spent on one the class does not already give.
       if (/resilient/i.test(slotName) || /^resilient/.test(n)) return h.saves.has(ab) ? 60 - total : -total;
-      return total;
+      return guess ? total : 0;
     }
     // A saving throw choice (5e.tools' Resilient: "Saving Throw Proficiency (Constitution)"): a save the file is
     // proficient in. The ones the character already has are not offered.
@@ -756,9 +926,9 @@ class Importer {
       const total = scores[mentioned[0]] ?? 0;
       return h.saves.has(mentioned[0]) ? 60 - total : -total;
     }
-    if (mentioned.length && /[+]\d/.test(n)) return 2 + mentioned.reduce((t, a) => t + (scores[a] ?? 0), 0) / 10;
+    if (guess && mentioned.length && /[+]\d/.test(n)) return 2 + mentioned.reduce((t, a) => t + (scores[a] ?? 0), 0) / 10;
     // Without data, a level choice takes the plain score improvement rather than an arbitrary feat, and Medium size.
-    if (/^ability score improvement/.test(n) || n === "medium") return 1;
+    if (guess && (/^ability score improvement/.test(n) || n === "medium")) return 1;
     return 0;
   }
 
@@ -979,6 +1149,8 @@ class Importer {
           (s) =>
             !skip.has(s.key) &&
             !(skipSpells && s.rule.type === "Spell") &&
+            // Open in the Soul Forge export this file is: it stays open, to choose.
+            !this.record?.open.includes(s.key) &&
             !s.rule.optional &&
             !s.defaulted &&
             s.chosen.length < s.rule.number &&
@@ -1037,14 +1209,26 @@ class Importer {
       // Divine Soul's affinity, a Circle of the Land's terrain) still is.
       // The class list inside a feat already taken (the 2024 Magic Initiate's "Wizard", a feat-type option) is scored.
       const LIST = /^(artificer|bard|cleric|druid|paladin|ranger|sorcerer|warlock|wizard)$/i;
+      // Nor is an Eldritch Invocation: a Warlock's own prepared Bane is no reason for Thief of Five Fates.
+      const invocation = /invocation/i.test(open.rule.name);
       const named = (o: AElement) =>
-        o.type !== "Feat" ||
+        (o.type !== "Feat" && !invocation) ||
         LIST.test(o.name.trim()) ||
         this.featCount.has(normalize(o.name)) ||
         this.hints.names.has(normalizeFull(o.name));
       const spellScore = (o: AElement) => (named(o) ? this.spellListScore(o) + this.grantedSpellScore(o) : 0);
+      // A Foundry file records each level's improvement as scores or as a feat: no more plain improvements are
+      // assumed than it records as scores. A level it records as a feat whose feat found no place stays open, to
+      // choose, rather than become a score improvement the file never had.
+      const isAsi = (e: AElement | undefined) => !!e && /^ability score (improvement|increase)/i.test(e.name.trim());
+      const asiFull =
+        this.asiKnown &&
+        r.slots.filter((s) => s.rule.type === "Feat").flatMap((s) => s.chosen.filter((id) => isAsi(this.reg.get(id)))).length >=
+          this.asiTaken + this.asiUnsaid;
+      // Nor is one assumed in a Soul Forge export: it records every pick, so a choice open there was open.
+      const noAsi = (o: AElement) => (asiFull || !!this.record) && featPick && isAsi(o);
       const candidates = open.options
-        .filter((o) => !taken.has(o.id) && !open.blocked.has(o.id) && !had(o) && !spent(o))
+        .filter((o) => !taken.has(o.id) && !open.blocked.has(o.id) && !had(o) && !spent(o) && !noAsi(o))
         .map((o) => ({
           o,
           sc:
@@ -1061,11 +1245,17 @@ class Importer {
         .map((c) => (c.o.type === "Spell" && c.sc > 0.5 ? { o: c.o, sc: c.sc + Number(c.o.setters.level?.value ?? 0) / 1000 } : c))
         .sort((a, b) => b.sc - a.sc);
       const best = candidates[0] ?? { o: open.options.find((o) => !taken.has(o.id)), sc: 0 };
+      // Every improvement the file records is placed, and no feat of its is left: this level stays open.
+      if (!candidates.length && best.o && noAsi(best.o)) {
+        skip.add(open.key);
+        continue;
+      }
       if (!best.o) break;
       // The one guess allowed: a level's improvement with nothing to go on stays the score improvement, never another feat.
       if (
         best.sc <= 0.5 &&
-        !(/^\s*ability score/i.test(open.rule.name) && (best.o.type !== "Feat" || /^ability score improvement/i.test(best.o.name)))
+        (!!this.record ||
+          !(/^\s*ability score/i.test(open.rule.name) && (best.o.type !== "Feat" || /^ability score improvement/i.test(best.o.name))))
       ) {
         skip.add(open.key);
         continue;
@@ -1242,7 +1432,7 @@ class Importer {
     const SUB = ["Sub Race", "Race Variant"];
     const pick = (n: string) =>
       this.speciesTraits.size
-        ? raceByTraits(this.reg, findAllByName(this.reg, RACE, n), this.speciesTraits, this.edition)
+        ? raceByTraits(this.reg, findAllByName(this.reg, RACE, n), this.speciesTraits, this.edition, extras)
         : findByName(this.reg, RACE, n, this.edition);
     let race = pick(main) ?? (inner.length ? pick(`${inner[0]} ${base}`) : undefined);
     let rest = race && race.name.toLowerCase() !== base.toLowerCase() ? [] : extras;
@@ -1267,10 +1457,175 @@ class Importer {
     return true;
   }
 
+  /**
+   * A feat that comes as one version per spell list ("Magic Initiate (Cleric)", "(Druid)", "(Wizard)"): how well a
+   * version's list holds the spells the file says came from the feat (Foundry: Shield, Mage Hand and True Strike from
+   * Magic Initiate are the Wizard's). Where the file does not say which spells the feat gave, the list holding most of
+   * its spells from outside the character's own classes. The first version in the content was taken, the Cleric's.
+   */
+  private listFit(e: AElement, feat: string): number {
+    const cls = /\(([^)]+)\)\s*$/.exec(e.name)?.[1]?.toLowerCase();
+    if (e.type !== "Feat" || !cls || !this.reg.ofType("Class").some((c) => c.name.toLowerCase() === cls)) return 0;
+    const from = normalize(feat);
+    const own = this.wantedChoices
+      .filter((x) => x.label === "spell" && !!x.from && normalize(x.from) === from)
+      .map((x) => normalize(x.name));
+    if (!own.length) return this.spellListScore(e);
+    const onList = (n: string) =>
+      this.reg.ofType("Spell").some((sp) => normalize(sp.name) === n && sp.supports.some((x) => x.toLowerCase() === cls));
+    return own.filter(onList).length * 10;
+  }
+
+  /**
+   * Puts back what a Soul Forge export records (exportRecord.ts): each pick into the choice it was made in, by the
+   * choice's key. A choice exists only once what offers it is chosen (a subclass's, a feat's own), so this goes round
+   * until nothing new opens. A spell the file no longer lists stays out (deleted in the other program), and a pick
+   * the loaded content lacks is left to be found by name as before.
+   */
+  private applyRecord(start: Character): Character {
+    const rec = this.record;
+    if (!rec) return start;
+    const known = (id: string) => {
+      const e = this.reg.get(id);
+      return !!e && (e.type !== "Spell" || this.hints.spells.has(normalize(e.name)));
+    };
+    let ch = start;
+    const seen = new Set<string>();
+    for (let round = 0; round < 20; round++) {
+      const r = resolve(ch, this.reg);
+      const selections = { ...ch.selections };
+      let more = false;
+      for (const s of r.slots) {
+        const want = rec.picks[s.key];
+        if (!want || seen.has(s.key)) continue;
+        seen.add(s.key);
+        const ids = want.filter((id) => (s.listItems ? s.listItems.some((x) => x.id === id) : known(id)));
+        if (!ids.length) continue;
+        selections[s.key] = ids;
+        more = true;
+      }
+      if (!more) break;
+      ch = { ...ch, selections };
+    }
+    const extras = rec.extras.filter((id) => known(id) && !ch.extras.includes(id));
+    if (extras.length) ch = { ...ch, extras: [...ch.extras, ...extras] };
+    if (rec.declined.length) ch = { ...ch, declined: [...new Set([...(ch.declined ?? []), ...rec.declined])] };
+    if (rec.taken.length) ch = { ...ch, taken: [...new Set([...(ch.taken ?? []), ...rec.taken])] };
+    // What the other format has no field for.
+    if (rec.conditions.length) ch = { ...ch, play: { ...ch.play, conditions: [...new Set([...ch.play.conditions, ...rec.conditions])] } };
+    if (rec.notes && !ch.notes) ch = { ...ch, notes: rec.notes };
+    if (rec.allies && !ch.info.allies) ch = { ...ch, info: { ...ch.info, allies: rec.allies } };
+    if (rec.playerName && !ch.playerName) ch = { ...ch, playerName: rec.playerName };
+    return ch;
+  }
+
+  /**
+   * The state of play the file records, on the finished character (filePlay): temporary hit points, inspiration,
+   * exhaustion, death saves, conditions, spell slots and hit dice spent. Only current hit points were read, and a
+   * character came over from a session with everything else fresh. The report says what was taken over.
+   */
+  private applyPlay(ch: Character): Character {
+    const f = this.filePlay;
+    const whole = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+    let play: PlayState = { ...ch.play };
+    const took: string[] = [];
+    if (whole(f.tempHp)) {
+      play.tempHp = whole(f.tempHp);
+      took.push(`${play.tempHp} temporary hit points`);
+    }
+    if (f.inspiration) {
+      play.inspiration = true;
+      took.push("Heroic Inspiration");
+    }
+    const exhaustion = Math.min(6, whole(f.exhaustion));
+    if (exhaustion) {
+      play.exhaustion = exhaustion;
+      took.push(`exhaustion level ${exhaustion}`);
+    }
+    const passed = Math.min(3, whole(f.deathSaves?.success));
+    const failed = Math.min(3, whole(f.deathSaves?.fail));
+    if (passed || failed) {
+      play.deathSaves = { success: passed, fail: failed };
+      took.push(`death saves (${passed} passed, ${failed} failed)`);
+    }
+    const conditions = (f.conditions ?? []).filter((c) => !play.conditions.includes(c));
+    if (conditions.length) {
+      play.conditions = [...play.conditions, ...conditions];
+      took.push(conditions.join(", "));
+    }
+    if (f.concentration && !play.concentration) {
+      play.concentration = f.concentration;
+      took.push(`concentrating on ${f.concentration}`);
+    }
+    const sheet = buildSheet(resolve(ch, this.reg));
+    // Spell slots: the shared row of the classes that cast with slots, and Pact Magic's own.
+    const ordinary = new Map<number, number>();
+    let pact: { level: number; total: number } | undefined;
+    for (const line of sheet.casting)
+      for (const row of line.slots) {
+        if (row.pact) {
+          if (!pact || row.level > pact.level) pact = { level: row.level, total: row.total };
+        } else ordinary.set(row.level, Math.max(ordinary.get(row.level) ?? 0, row.total));
+      }
+    const slotsUsed = { ...play.slotsUsed };
+    const spent: string[] = [];
+    let pactUsed = 0;
+    for (const [level, row] of Object.entries(f.slotsLeft ?? {})) {
+      const n = Number(level);
+      const own = ordinary.get(n) ?? 0;
+      const pactHere = f.pactInRows && pact?.level === n ? pact.total : 0;
+      const have = own + pactHere;
+      if (!have) continue;
+      let used = Math.min(have, Math.max(0, (whole(row.total) || have) - whole(row.left)));
+      if (!used) continue;
+      if (pactHere) {
+        // One row for both kinds: the spell slots first, unless a Soul Forge export says how many were Pact Magic's.
+        const least = Math.max(0, used - own);
+        const most = Math.min(pactHere, used);
+        const said = this.record?.pactUsed ?? least;
+        pactUsed = Math.min(most, Math.max(least, said));
+        used -= pactUsed;
+      }
+      if (used) {
+        slotsUsed[String(n)] = used;
+        spent.push(`level ${n}: ${used} of ${own}`);
+      }
+    }
+    if (f.pactLeft && pact) pactUsed = Math.min(pact.total, Math.max(0, (whole(f.pactLeft.total) || pact.total) - whole(f.pactLeft.left)));
+    if (pactUsed && pact) spent.push(`Pact Magic: ${pactUsed} of ${pact.total}`);
+    if (spent.length) {
+      play.slotsUsed = slotsUsed;
+      if (pactUsed) play.pactUsed = pactUsed;
+      took.push(`spell slots spent (${spent.join(", ")})`);
+    }
+    // Hit dice: by size where the file keeps them by class; one number is spent from the largest dice, as the app does.
+    const pools = hitDicePools(sheet);
+    const byDie = f.hitDiceByDie ?? {};
+    const total = pools.reduce((t, p) => t + p.total, 0);
+    const one = Math.min(total, whole(f.hitDiceSpent));
+    if (Object.values(byDie).some((n) => whole(n) > 0)) play = withHitDiceSpent(play, pools, byDie);
+    else if (one) {
+      const said = this.record?.hitDiceByDie ?? {};
+      const fits =
+        pools.reduce((t, p) => t + whole(said[String(p.die)]), 0) === one && pools.every((p) => whole(said[String(p.die)]) <= p.total);
+      play = fits ? withHitDiceSpent(play, pools, said) : withHitDiceCount(play, pools, one);
+    }
+    if (play.hitDiceUsed) took.push(`${play.hitDiceUsed} hit ${play.hitDiceUsed === 1 ? "die" : "dice"} spent`);
+    let out: Character = { ...ch, play };
+    // Soul Forge has no free text for the looks (its sheet builds that box from age, height, eyes and so on): the
+    // file's description is kept in the notes.
+    if (f.appearance) {
+      out = { ...out, notes: [out.notes, `Appearance: ${f.appearance}`].filter(Boolean).join("\n\n") };
+      this.notes.push("The file's description of the character's appearance is kept in the notes (Soul Forge has no field for it).");
+    }
+    if (took.length) this.notes.push(`Taken over from the file as it stood in play: ${took.join("; ")}.`);
+    return out;
+  }
+
   /** Puts one wanted thing into a choice that can hold it. Spells and feats nothing can hold are added by hand. */
   private place(
     ch: Character,
-    w: { types: string[]; name: string; label: string; alts?: string[]; from?: string; edition?: Edition; exactId?: string },
+    w: { types: string[]; name: string; label: string; alts?: string[]; from?: string; edition?: Edition; exactId?: string; where?: Where },
   ): Character {
     // "Magic Initiate: Warlock" is the Magic Initiate feat with Warlock chosen inside it.
     const base = w.name.split(/[:(]/)[0].trim();
@@ -1318,6 +1673,15 @@ class Importer {
         }
       }
     }
+    // A name something on the character already has (an invocation a Soul Forge export's record put back, listed
+    // again among the file's traits) is not missing.
+    if (!all.length && w.label === "feat") {
+      const have = resolve(ch, this.reg).active.find((a) => normalizeFull(a.el.name) === normalizeFull(clean));
+      if (have) {
+        this.matched.push(`${have.el.name} (already granted)`);
+        return ch;
+      }
+    }
     if (!all.length) {
       this.missing.push(`${w.name} (${w.label})`);
       return ch;
@@ -1333,6 +1697,13 @@ class Importer {
       })
     ) {
       this.matched.push(`${all[0].name} (already granted)`);
+      return ch;
+    }
+    // A spell a Soul Forge export has prepared from a class's whole list (in the record's prepared lists, in no
+    // choice): it is prepared again at the end and takes no choice now.
+    if (exact?.type === "Spell" && Object.values(this.record?.prepared ?? {}).some((ids) => ids.includes(exact.id))) {
+      this.onList.set(normalize(exact.name), exact.name);
+      this.matched.push(`${exact.name} (on the class spell list)`);
       return ch;
     }
     // Of the elements with this name, the one an open choice can take wins (a 2014 subclass for a 2014 class);
@@ -1370,9 +1741,16 @@ class Importer {
       const ab = ABILITY_IDS.find((a) => a === inner);
       if (ab && /resilient/i.test(e.name))
         return this.hints.saves.has(ab) && !r.ids.has(`ID_PROFICIENCY_SAVINGTHROW_${ab.toUpperCase()}`) ? 100 : 0;
-      return this.score(w.label, e.name, this.scores);
+      return this.score(w.label, e.name, this.scores) + this.listFit(e, base);
     };
     const el = list.length > 1 ? [...list].sort((x, y) => rank(y) - rank(x))[0] : list[0];
+    // What the file marks on a spell under the name it uses ("Tiny Hut", prepared) holds for the spell found for it
+    // ("Leomund's Tiny Hut"): the marks were looked up by the found name only, and such a spell counted as not prepared.
+    if (el.type === "Spell") {
+      const said = normalize(clean),
+        found = normalize(el.name);
+      if (said !== found) for (const marks of [this.prepared, this.always, this.atWill]) if (marks.has(said)) marks.add(found);
+    }
     if (r.ids.has(el.id)) {
       this.matched.push(`${el.name} (already granted)`);
       return ch;
@@ -1415,16 +1793,24 @@ class Importer {
         Number(el.setters.level?.value ?? 0) > 0
       );
     };
-    const filePrepared = this.prepared.has(normalize(el.name)) || !this.preparedKnown;
+    // A spell the file has ready at will (Foundry's Mystic Arcanum) is the character's own too, not merely on the list.
+    const filePrepared = this.prepared.has(normalize(el.name)) || this.atWill.has(normalize(el.name)) || !this.preparedKnown;
     // A wizard's spellbook holds more than the level-up picks (copied spells): those are kept, as additions.
     const spellbookOf = (e: { name: string }) =>
       r.slots.some((s) => /spellbook/i.test(s.rule.name) && (s.rule.spellcasting ?? "").toLowerCase() === e.name.toLowerCase());
     // On the list by name: another book's copy of the spell (Princes of the Apocalypse's Catapult) may lack the tag.
     const copies = el.type === "Spell" ? findAllByName(this.reg, ["Spell"], el.name) : [];
+    // A class's own spellcasting only: a feat's list of the same class (Magic Initiate (Wizard), which a 2024 feat
+    // "prepares" by this reading) is three chosen spells, not a list the character prepares from. A Fighter with that
+    // feat lost every other wizard spell the file listed as "on the class spell list".
     const onListBy = (tagged: AElement[], strict = false) =>
       el.type === "Spell" &&
       [...r.spellcasting.values()].some(
-        (e) => (strict ? !!e.prepare : prepares(e)) && !spellbookOf(e) && e.lists.some((l) => tagged.some((c) => c.supports.includes(l))),
+        (e) =>
+          e.fromClass &&
+          (strict ? !!e.prepare : prepares(e)) &&
+          !spellbookOf(e) &&
+          e.lists.some((l) => tagged.some((c) => c.supports.includes(l))),
       );
     const onClassList = onListBy([el]);
     // Left to the prepared list only where the sheet keeps one (the class's spellcasting prepares, as the sheet reads
@@ -1439,27 +1825,42 @@ class Importer {
     const markedPrepared = this.preparedKnown && this.prepared.has(normalize(el.name));
     // A choice of spells that are always prepared (Magical Discoveries) is not where one of the class's own prepared
     // spells goes: a Lore Bard's prepared Shatter filled it, and the spell the feature did give was left outside.
-    const fits2 = r.slots.filter(
-      (s) =>
-        s.chosen.length < s.rule.number &&
-        s.options.some((o) => o.id === el.id) &&
-        (filePrepared || !isPrepareChoice(s)) &&
-        !(s.rule.prepared && markedPrepared && onClassListByName),
-    );
+    // Where the file says the pick was made: a Soul Forge export lists it under its class, species or background,
+    // Foundry's advancement record names the item that gave it. Firm (`only`), it goes to a choice there or is added
+    // by hand: a feat the file's background gave does not take a class level's improvement.
+    const wantRoot = w.where?.root ?? (w.where?.item ? this.itemRoots.get(w.where.item) : undefined);
+    const allowed = (s: (typeof r.slots)[number]) => !(wantRoot && w.where?.only) || s.root === wantRoot;
     // A spell the file marks always prepared is the character's own (a Lore Bard's Magical Discoveries, a feat's
     // spell), also when the class's list has it (a Bard's from level 10 has the Wizard's): it is kept, not left to the
     // list.
     const alwaysHad = this.always.has(normalize(el.name));
+    const fits2 = r.slots.filter(
+      (s) =>
+        s.chosen.length < s.rule.number &&
+        s.options.some((o) => o.id === el.id) &&
+        allowed(s) &&
+        (filePrepared || !isPrepareChoice(s)) &&
+        !(s.rule.prepared && markedPrepared && onClassListByName) &&
+        // Nor one of the class's list that the file has unprepared: it is only on the list. Two of those filled a Lore
+        // Bard's Magical Discoveries, and the spells the file marks always prepared were added by hand.
+        !(s.rule.prepared && onClassList && !filePrepared && !alwaysHad),
+    );
     // A spell of a spellbook's list (a Wizard's Cone of Cold) is in the book or it is not the character's: it is never
     // "simply on the class list", whatever other list of the same name the character has (Magic Initiate's Wizard).
     const inSpellbook =
       el.type === "Spell" && [...r.spellcasting.values()].some((e) => spellbookOf(e) && e.lists.some((l) => el.supports.includes(l)));
+    // Unless it is prepared and another class of the character prepares from a list that has it (a Wizard 5/Warlock 3's
+    // Mirror Image): with no place left in the book it is that class's, not one added by hand.
+    const otherPrepares =
+      markedPrepared &&
+      [...r.spellcasting.values()].some((e) => e.fromClass && e.prepare && !spellbookOf(e) && e.lists.some((l) => el.supports.includes(l)));
     if (
       !fits2.length &&
-      !inSpellbook &&
+      (!inSpellbook || otherPrepares) &&
       ((onClassList && !filePrepared && !alwaysHad) || (onClassListByName && leveled && !this.deferring && markedPrepared))
     ) {
       if (markedPrepared) this.leftToPrepare.set(normalize(el.name), el.id);
+      this.onList.set(normalize(el.name), el.name);
       this.matched.push(`${el.name} (on the class spell list)`);
       return ch;
     }
@@ -1490,7 +1891,32 @@ class Importer {
       this.deferred.push(w);
       return ch;
     }
-    const slot = [...fits2].sort((a, b) => origin(a) - origin(b) || a.options.length - b.options.length)[0];
+    // Of those: where the file says it was made, at that class level; then a choice of the feat's own kind (an origin
+    // feat in the species' origin feat choice, an epic boon in the Epic Boon choice, a general feat in a level's
+    // improvement); then the narrowest. Narrowest alone gave the species' feat choice to an origin feat taken at a
+    // class level, and the species' own feat had no place left.
+    const there = wantRoot ? fits2.filter((s) => s.root === wantRoot) : [];
+    const kind = el.type === "Feat" ? featKind(el) : undefined;
+    const kindOf = new Map<string, FeatKind>();
+    const slotKind = (s: (typeof r.slots)[number]): FeatKind => {
+      const had = kindOf.get(s.key);
+      if (had) return had;
+      const kinds = new Set(s.options.filter((o) => o.type === "Feat").map(featKind));
+      const k: FeatKind = /epic boon/i.test(s.rule.name)
+        ? "epic"
+        : /fighting style/i.test(s.rule.name)
+          ? "style"
+          : kinds.size === 1
+            ? ([...kinds][0] ?? "general")
+            : "general";
+      kindOf.set(s.key, k);
+      return k;
+    };
+    const offKind = (s: (typeof r.slots)[number]) => Number(!!kind && slotKind(s) !== kind);
+    const offLevel = (s: (typeof r.slots)[number]) => Number(w.where?.level !== undefined && s.at !== w.where.level);
+    const slot = [...(there.length ? there : fits2)].sort(
+      (a, b) => origin(a) - origin(b) || offLevel(a) - offLevel(b) || offKind(a) - offKind(b) || a.options.length - b.options.length,
+    )[0];
     if (slot) {
       this.matched.push(`${el.name} (${w.label})`);
       return { ...ch, selections: { ...ch.selections, [slot.key]: [...slot.chosen, el.id] } };
@@ -1499,9 +1925,11 @@ class Importer {
     // pick too, and this one goes in its place (one step of the matching the board's merged choices use). Choices of
     // equal width (one spell list per class, spellChoicePools) no longer guide the first placement, so this keeps an
     // early pick from taking the only choice a later one fits.
-    if (!this.deferring) {
+    // A feat too, also while the spells still wait their turn: Skilled, whose only choice an earlier feat had taken,
+    // was added by hand while that feat fitted the choice still open.
+    if (!this.deferring || el.type === "Feat") {
       const takes = (s: (typeof r.slots)[number], id: string) =>
-        s.options.some((o) => o.id === id) && !s.blocked.has(id) && (filePrepared || !isPrepareChoice(s));
+        s.options.some((o) => o.id === id) && !s.blocked.has(id) && allowed(s) && (filePrepared || !isPrepareChoice(s));
       for (const full of r.slots.filter((s) => s.chosen.length >= s.rule.number && !s.defaulted && takes(s, el.id))) {
         for (const moved of full.chosen) {
           const to = r.slots.find(
@@ -1573,7 +2001,22 @@ class Importer {
     opts: { scoresIncludeItems?: boolean; hpMax?: number; numbers?: FileNumbers } = {},
   ): ForeignImport {
     this.scores = importedScores;
-    let ch = this.ch;
+    // A Soul Forge export's record speaks for the character it was made from: the same classes, species and background,
+    // in content that has them. Read into other content (an Aurora class where the file's was 5e.tools'), its keys name
+    // nothing here, and the file is read like any other.
+    const rec = this.record;
+    if (
+      rec &&
+      !(
+        rec.classes.length === this.ch.classes.length &&
+        rec.classes.every((id, i) => this.ch.classes[i].classId === id) &&
+        rec.race === (this.ch.race ?? "") &&
+        rec.background === (this.ch.background ?? "")
+      )
+    )
+      this.record = undefined;
+    // A Soul Forge export's own record first: every pick back in its choice. What follows then finds them had.
+    let ch = this.applyRecord(this.ch);
     // Subclasses and lineages first, so the spell lists and granted spells they bring exist; then feats; then the
     // remaining non-spell choices; spells last, so spells a species or subclass already grants are not picked twice.
     // Cantrips come before the other choices too: invocations such as Agonizing Blast need Eldritch Blast.
@@ -1596,7 +2039,8 @@ class Importer {
     ch = this.fillOpen(ch, importedScores, true);
     // A pick that repeats what the character has from elsewhere (a class cantrip taken before the species' own choice,
     // which only opens later, gave the same cantrip by default) is taken back: that choice is left for the player.
-    ch = this.dropRepeats(ch);
+    // Not in a Soul Forge export's own picks: a pick made twice there is kept as it was (the rules check names it).
+    if (!this.record) ch = this.dropRepeats(ch);
     // What the file leaves open, as a to-do list: spells on the Magic tab, everything else on Build.
     const done = resolve(ch, this.reg);
     const todo = done.slots
@@ -1650,21 +2094,41 @@ class Importer {
         ]);
         // Spells held in a choice (a Mystic Arcanum, a ritual from the Book of Ancient Secrets) are had anyway and do
         // not count against the prepared limit.
+        // A spellbook is the other way round: what is in it is what the wizard prepares from, so its spells do count
+        // (every spellbook spell was "held in a choice", and a wizard arrived with nothing prepared).
         const inChoice = new Set(
           rr.slots
-            .filter((x) => x.rule.type === "Spell")
+            .filter((x) => x.rule.type === "Spell" && !/spellbook/i.test(x.rule.name))
             .flatMap((x) => x.chosen)
             .map((id) => normalize(rr.reg.get(id)?.name ?? "")),
         );
+        // A Soul Forge export says which list has each spell prepared (two classes can share a spell): those go to
+        // their own list, in its order, and are not cut; the file's marks still decide whether they are prepared.
+        // (One prepared here that a feature also keeps prepared is marked "always" in the file.)
+        const marked = (id: string) => [this.prepared, this.always].some((marks) => marks.has(normalize(rr.reg.get(id)?.name ?? "")));
+        const recorded = new Set(
+          Object.values(this.record?.prepared ?? {})
+            .flat()
+            .filter(marked)
+            .map((id) => normalize(rr.reg.get(id)?.name ?? "")),
+        );
+        const own = (this.record?.prepared[line.name] ?? []).filter((id) => !!rr.reg.get(id) && marked(id));
         const ids = preparePool(rr, line)
-          .filter((e) => this.prepared.has(normalize(e.name)) && !always.has(normalize(e.name)) && !inChoice.has(normalize(e.name)))
+          .filter(
+            (e) =>
+              this.prepared.has(normalize(e.name)) &&
+              !always.has(normalize(e.name)) &&
+              !inChoice.has(normalize(e.name)) &&
+              !recorded.has(normalize(e.name)),
+          )
           .map((e) => e.id);
-        const max = line.prepareMax > 0 ? line.prepareMax : ids.length;
+        const limit = line.prepareMax > 0 ? line.prepareMax : ids.length + own.length;
+        const max = Math.max(0, limit - own.length);
         // More than the rules allow: the first ones are prepared and the rest kept as added by hand, so nothing the
         // file lists is lost (the player can sort it out; the rules check names it).
         if (ids.length > max)
           this.notes.push(
-            `${line.name}: the file prepares ${ids.length} spells; the rules allow ${max}, so the first ${max} are prepared and the rest added by hand.`,
+            `${line.name}: the file prepares ${ids.length + own.length} spells; the rules allow ${limit}, so the first ${limit} are prepared and the rest added by hand.`,
           );
         // One per spell name: two books' copies of a spell are one prepared spell.
         const seenName = new Set<string>();
@@ -1674,7 +2138,7 @@ class Importer {
           seenName.add(n);
           return true;
         });
-        if (uniq.length) prepared[line.name] = uniq.slice(0, max);
+        if (uniq.length || own.length) prepared[line.name] = [...own, ...uniq.slice(0, max)];
         const over = uniq.slice(max).filter((id) => !ch.extras.includes(id));
         if (over.length) ch = { ...ch, extras: [...ch.extras, ...over] };
       }
@@ -1692,7 +2156,23 @@ class Importer {
         if (lost.length) ch = { ...ch, extras: [...ch.extras, ...lost] };
       }
     }
+    // Spells the file lists that are only on a class's whole list and not prepared: they are on no list of the sheet,
+    // so the report says so (a 2024 Warlock's 18 spells went missing without a word).
+    if (this.onList.size) {
+      const sh = buildSheet(resolve(ch, this.reg));
+      const have = new Set(
+        [...sh.casting.flatMap((l) => [...l.cantripsKnown, ...l.spells, ...l.granted].map((p) => p.id)), ...ch.extras].map((id) =>
+          normalize(this.reg.get(id)?.name ?? ""),
+        ),
+      );
+      const out = [...this.onList].filter(([n]) => !have.has(n)).map(([, name]) => name);
+      if (out.length)
+        this.notes.push(
+          `${out.length} ${out.length === 1 ? "spell the file lists is" : "spells the file lists are"} on a class's spell list but not prepared, so not on the sheet: ${out.slice(0, 12).join(", ")}${out.length > 12 ? " and more" : ""}. Prepare them on the Magic tab.`,
+        );
+    }
     ch = this.wearForArmorClass(ch, opts.numbers);
+    ch = this.applyPlay(ch);
     if (this.missing.length)
       this.notes.push(`${this.missing.length} things were not found in your loaded content and were skipped or kept as custom items.`);
     this.notes.push(`${this.matched.length} matched.`);
@@ -1789,6 +2269,26 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
   if (votes.length) b.edition = votes.filter((v) => v === "2024").length > votes.length / 2 ? "2024" : "2014";
   const subclasses: { name: string; id?: string }[] = [];
   let speciesSet = false;
+  // What a Soul Forge export records about itself: every choice with its picks (exportRecord.ts).
+  b.record = readRecord(data.flags?.soulforge);
+  // The advancements of each item, by the item's id: Foundry records on a feat or spell which one gave it
+  // (flags.dnd5e.advancementOrigin, "<item id>.<advancement id>"), and so where it was chosen and at which level.
+  const advancementsOf = (it: Json): Json[] => {
+    const adv = it.system?.advancement;
+    return (Array.isArray(adv) ? adv : Object.values<Json>(adv && typeof adv === "object" ? adv : {})).filter(
+      (a) => !!a && typeof a === "object",
+    );
+  };
+  const byId = new Map<string, Json>(items.filter((it) => typeof it._id === "string").map((it) => [it._id as string, it]));
+  const whereOf = (it: Json): Where | undefined => {
+    const origin = it.flags?.dnd5e?.advancementOrigin;
+    if (typeof origin !== "string" || !origin.includes(".")) return undefined;
+    const [itemId, advId] = origin.split(".");
+    const from = byId.get(itemId);
+    if (!from || !["class", "subclass", "race", "background"].includes(from.type)) return undefined;
+    const level = Number(advancementsOf(from).find((a) => a._id === advId)?.level);
+    return { item: itemId, only: true, ...(from.type !== "race" && from.type !== "background" && level > 0 ? { level } : {}) };
+  };
   // An item Soul Forge exported names its element (flags.soulforge.id): when the content has it, that is the one.
   const sfEl = (it: Json): AElement | undefined => {
     const id = it.flags?.soulforge?.id;
@@ -1797,10 +2297,12 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
   // And the picks made in its own choices (flags.soulforge.choices), each placed exactly.
   const LABEL = (t: string) =>
     t === "Archetype" ? "subclass" : /^(Sub Race|Race Variant)$/.test(t) ? "subrace or lineage" : t === "Spell" ? "spell" : "feat";
-  const sfChoices = (it: Json) => {
+  // Under the part of the character the item stands for (`root`): a feat picked at a class's level goes back to that
+  // class's choices, the species' own feat to the species' choice.
+  const sfChoices = (it: Json, root: string) => {
     for (const id of each(it.flags?.soulforge?.choices)) {
       const c = typeof id === "string" ? reg.get(id) : undefined;
-      if (c) b.want([c.type], c.name, LABEL(c.type), [], undefined, c.edition, false, c.id);
+      if (c) b.want([c.type], c.name, LABEL(c.type), [], undefined, c.edition, false, c.id, { root });
     }
   };
   for (const it of items) {
@@ -1811,10 +2313,29 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       case "class": {
         const own = sfEl(it);
         const el = own?.type === "Class" ? own : findByName(reg, ["Class"], name, ruleOf(it) ?? b.edition);
-        if (own?.type === "Class") sfChoices(it);
+        if (own?.type === "Class") {
+          sfChoices(it, `class:${own.id}`);
+          // A Soul Forge export lists what the class's levels took: its plain score improvements are counted there,
+          // and none is assumed beyond them (a level left open stays open).
+          const listed = it.flags?.soulforge?.choices;
+          if (Array.isArray(listed)) {
+            b.asiKnown = true;
+            b.asiTaken += listed.filter(
+              (id) => typeof id === "string" && /^ability score (improvement|increase)/i.test(reg.get(id)?.name ?? ""),
+            ).length;
+          }
+        }
         if (el) {
           b.ch.classes.push({ classId: el.id, level: Math.max(1, Math.min(20, Number(isys.levels) || 1)) });
           b.matched.push(`${el.name} (class)`);
+          if (typeof it._id === "string") b.itemRoots.set(it._id, `class:${el.id}`);
+          // Hit dice spent: dnd5e 4 and later keep them as hd.spent, earlier versions as hitDiceUsed.
+          const spentDice = Number(isys.hd?.spent ?? isys.hitDiceUsed);
+          const die = hitDieOf(el);
+          if (die && Number.isFinite(spentDice) && spentDice > 0) {
+            const byDie = (b.filePlay.hitDiceByDie ??= {});
+            byDie[String(die)] = (byDie[String(die)] ?? 0) + Math.floor(spentDice);
+          }
         } else b.missing.push(`${name} (class)`);
         break;
       }
@@ -1826,6 +2347,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       case "race": {
         // Exported by Soul Forge: the species and its lineages by id (flags.soulforge).
         const own = sfEl(it);
+        if (typeof it._id === "string") b.itemRoots.set(it._id, "race");
         if (own?.type === "Race") {
           b.ch.race = own.id;
           b.matched.push(`${own.name} (species)`);
@@ -1834,7 +2356,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
             if (l)
               b.want(["Sub Race", "Race Variant", "Racial Trait"], l.name, "subrace or lineage", [], undefined, l.edition, false, l.id);
           }
-          sfChoices(it);
+          sfChoices(it, "race");
           speciesSet = true;
           break;
         }
@@ -1846,7 +2368,9 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       }
       case "background": {
         const own = sfEl(it);
-        if (own?.type === "Background") sfChoices(it);
+        if (own?.type === "Background") sfChoices(it, "background");
+        // Also one the content lacks: the Custom Background stands in for it, and what it gave belongs there.
+        if (typeof it._id === "string") b.itemRoots.set(it._id, "background");
         const el =
           own?.type === "Background"
             ? own
@@ -1880,7 +2404,17 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         // placed exactly into the choice that offers it; one the content grants by itself is just recognised.
         else if (ownFeat) b.want([ownFeat.type], ownFeat.name, "feat", [], undefined, ownFeat.edition, false, ownFeat.id);
         else if (kind === "feat" || (!kind && !trait))
-          b.want(["Feat", "Feat Feature", "Racial Trait", "Class Feature", "Archetype Feature"], name, "feat", [], undefined, ruleOf(it));
+          b.want(
+            ["Feat", "Feat Feature", "Racial Trait", "Class Feature", "Archetype Feature"],
+            name,
+            "feat",
+            [],
+            undefined,
+            ruleOf(it),
+            false,
+            undefined,
+            whereOf(it),
+          );
         else b.addName(name);
         break;
       }
@@ -1890,15 +2424,30 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
           .replace(/^\w+:/, "")
           .replace(/-/g, " ");
         const ownSpell = sfEl(it);
-        b.want(["Spell"], name, "spell", [], origin || undefined, ruleOf(it), false, ownSpell?.type === "Spell" ? ownSpell.id : undefined);
+        b.want(
+          ["Spell"],
+          name,
+          "spell",
+          [],
+          origin || undefined,
+          ruleOf(it),
+          false,
+          ownSpell?.type === "Spell" ? ownSpell.id : undefined,
+          whereOf(it),
+        );
         const prep = isys.prepared ?? isys.preparation?.prepared;
-        // Spells a feature keeps prepared (mode "always", or prepared 2: oath and domain spells) and innate, pact or at-will spells do not
-        // count against the prepared limit.
+        // Spells a feature keeps prepared (mode "always", or prepared 2: oath and domain spells) and innate or at-will
+        // spells do not count against the prepared limit.
         const mode = String(isys.preparation?.mode ?? isys.method ?? "prepared");
         // Foundry 5 writes 1 for prepared and 2 for always prepared.
         if (prep !== undefined) b.preparedKnown = true;
-        if ((prep === true || Number(prep) === 1) && /^(prepared|spell)$/.test(mode)) b.prepared.add(normalize(name));
+        // "pact" is how Foundry casts a Warlock's spells (with Pact Magic slots): its prepared spells are prepared like
+        // any other class's. They were skipped, and a 2024 Warlock arrived with none of its 14 spells.
+        if ((prep === true || Number(prep) === 1) && /^(prepared|spell|pact)$/.test(mode)) b.prepared.add(normalize(name));
         if (Number(prep) === 2 || mode === "always") b.always.add(normalize(name));
+        // Cast without a slot from a feature (a Mystic Arcanum is "at will" in Foundry, a species' spell "innate"):
+        // the character's own spell, for the choice that gives it.
+        if (/^(atwill|innate)$/.test(mode)) b.atWill.add(normalize(name));
         break;
       }
       case "weapon":
@@ -1924,6 +2473,16 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       default:
         b.notes.push(`Skipped "${name}" (${it.type})`);
     }
+  }
+  // A subclass's choices are its class's: what its advancements gave belongs under that class.
+  for (const it of items) {
+    if (it.type !== "subclass" || typeof it._id !== "string") continue;
+    const classItems = items.filter((c) => c.type === "class");
+    const ident = String(it.system?.classIdentifier ?? "");
+    const cls =
+      classItems.find((c) => String(c.system?.identifier ?? "") === ident) ?? (classItems.length === 1 ? classItems[0] : undefined);
+    const root = cls && typeof cls._id === "string" ? b.itemRoots.get(cls._id) : undefined;
+    if (root) b.itemRoots.set(it._id, root);
   }
   // Older exports and Plutonium keep the species and background as text when there is no item for them.
   const det0: Json = sys.details ?? {};
@@ -1986,9 +2545,16 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
   }
   for (const it of items) {
     if (it.type !== "class") continue;
-    const adv = it.system?.advancement;
-    for (const a of (Array.isArray(adv) ? adv : Object.values<Json>(adv ?? {})) as Json[])
-      if (a?.type === "AbilityScoreImprovement" && a.value?.type === "asi" && Object.keys(a.value?.assignments ?? {}).length) b.asiTaken++;
+    const levels = Number(it.system?.levels) || 0;
+    for (const a of advancementsOf(it)) {
+      if (a.type !== "AbilityScoreImprovement") continue;
+      if (a.value?.type === "asi" && Object.keys(a.value?.assignments ?? {}).length) b.asiTaken++;
+      // Each level's improvement is recorded as scores or as a feat: then the file says how many were scores, and a
+      // level it records as a feat is not made a score improvement when its feat finds no place. A level reached
+      // with nothing recorded says nothing, and is assumed as before.
+      if (typeof a.value?.type === "string") b.asiKnown = true;
+      else if (Number(a.level) > 0 && Number(a.level) <= levels) b.asiUnsaid++;
+    }
   }
   // The choices the class, species and background items record: "skills:ath", "tool:art:smith", "languages:exotic:draconic".
   for (const it of items) {
@@ -2038,6 +2604,43 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
     );
   const hp = Number(sys.attributes?.hp?.value);
   if (Number.isFinite(hp) && hp > 0) b.ch.play.hp = hp;
+  // The rest of the state of play (Importer.applyPlay puts it on the finished character).
+  const att: Json = sys.attributes ?? {};
+  const count = (v: unknown): number | undefined => {
+    const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+    return Number.isFinite(n) ? n : undefined;
+  };
+  b.filePlay.tempHp = count(att.hp?.temp);
+  b.filePlay.inspiration = att.inspiration === true;
+  b.filePlay.exhaustion = count(att.exhaustion);
+  b.filePlay.deathSaves = { success: count(att.death?.success) ?? 0, fail: count(att.death?.failure) ?? 0 };
+  // Slots as Foundry keeps them: what is left of each level, and a total only where the player set one by hand.
+  const slotsLeft: Record<string, { left: number; total?: number }> = {};
+  for (let n = 1; n <= 9; n++) {
+    const row: Json = sys.spells?.[`spell${n}`] ?? {};
+    const left = count(row.value);
+    if (left !== undefined) slotsLeft[String(n)] = { left, total: count(row.override) ?? count(row.max) };
+  }
+  b.filePlay.slotsLeft = slotsLeft;
+  const pactRow: Json = sys.spells?.pact ?? {};
+  if (count(pactRow.value) !== undefined)
+    b.filePlay.pactLeft = { left: count(pactRow.value)!, total: count(pactRow.override) ?? count(pactRow.max) };
+  // Conditions and concentration are effects on the actor, named by their status ("poisoned", "concentrating").
+  const CONDITION_NAMES =
+    "Blinded Charmed Deafened Frightened Grappled Incapacitated Invisible Paralyzed Petrified Poisoned Prone Restrained Stunned Unconscious".split(
+      " ",
+    );
+  const conditions = new Set<string>();
+  for (const e of each<Json>(data.effects)) {
+    if (!e || typeof e !== "object" || e.disabled === true) continue;
+    for (const st of each(e.statuses)) {
+      const name = CONDITION_NAMES.find((c) => c.toLowerCase() === String(st).toLowerCase());
+      if (name) conditions.add(name);
+      const spell = /^concentrating:\s*(.+)$/i.exec(text(e.name).trim())?.[1];
+      if (String(st).toLowerCase() === "concentrating" && spell) b.filePlay.concentration = spell;
+    }
+  }
+  b.filePlay.conditions = [...conditions];
   const det: Json = sys.details ?? {};
   const info = b.ch.info;
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -2055,14 +2658,11 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
   info.flaws = str(det.flaw);
   const xp = Number(det.xp?.value);
   if (Number.isFinite(xp) && xp > 0) b.ch.xp = xp;
-  const bio =
-    typeof sys.details?.biography?.value === "string"
-      ? sys.details.biography.value
-          .replace(/<[^>]+>/g, " ")
-          .replace(/\s+/g, " ")
-          .trim()
-      : "";
-  if (bio) info.backstory = bio.slice(0, 3000);
+  // The whole biography, with its paragraphs.
+  const bio = plainText(sys.details?.biography?.value);
+  if (bio) info.backstory = bio;
+  const looks = plainText(det.appearance);
+  if (looks) b.filePlay.appearance = looks;
   const coins = sys.currency ?? {};
   for (const k of ["cp", "sp", "ep", "gp", "pp"] as const) if (Number.isFinite(Number(coins[k]))) b.ch.coins[k] = Number(coins[k]);
   const alignment = sys.details?.alignment;
@@ -2157,19 +2757,41 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
   // "level" is the sheet's total; "base_level" is the first class alone.
   const others = extraClasses.reduce((t, c) => t + c.level, 0);
   const mainLevel = Math.min(20, Math.max(1, val("level") ? Number(val("level")) - others : Number(val("base_level")) || 1));
-  if (cls) {
-    b.ch.classes.push({ classId: cls.id, level: mainLevel });
-    b.matched.push(`${cls.name} (class)`);
-  } else if (className) b.missing.push(`${className} (class)`);
-  else b.notes.push("No class found in the file.");
-  for (const c of extraClasses) {
-    const el = classByFeatures(reg, c.name, featureNames, b.edition);
-    if (el) {
-      b.ch.classes.push({ classId: el.id, level: c.level });
-      b.matched.push(`${el.name} (class)`);
-    } else b.missing.push(`${c.name} (class)`);
+  // A Soul Forge export says which elements its names stand for (the "soulforge" attribute, exportRecord.ts): the
+  // classes, species and background themselves, where the content has them. A Roll20 file only names them, and the
+  // name alone chose between a 2014 and a 2024 class by the traits listed.
+  const rec = readRecord(flat.get("soulforge")?.current);
+  const named = (id: string, type: string) => (reg.get(id)?.type === type ? reg.get(id) : undefined);
+  const own =
+    rec && !!className && rec.classes.length === 1 + extraClasses.length && rec.classes.every((id) => !!named(id, "Class"))
+      ? rec
+      : undefined;
+  if (own) {
+    b.record = own;
+    b.edition = isModern(named(own.classes[0], "Class")) ? "2024" : "2014";
+    [mainLevel, ...extraClasses.map((c) => c.level)].forEach((level, i) => {
+      b.ch.classes.push({ classId: own.classes[i], level });
+      b.matched.push(`${named(own.classes[i], "Class")!.name} (class)`);
+    });
+  } else {
+    if (cls) {
+      b.ch.classes.push({ classId: cls.id, level: mainLevel });
+      b.matched.push(`${cls.name} (class)`);
+    } else if (className) b.missing.push(`${className} (class)`);
+    else b.notes.push("No class found in the file.");
+    for (const c of extraClasses) {
+      const el = classByFeatures(reg, c.name, featureNames, b.edition);
+      if (el) {
+        b.ch.classes.push({ classId: el.id, level: c.level });
+        b.matched.push(`${el.name} (class)`);
+      } else b.missing.push(`${c.name} (class)`);
+    }
   }
-  if (val("race") && !b.setSpecies(val("race"))) b.missing.push(`${val("race")} (species)`);
+  const ownRace = own?.race ? named(own.race, "Race") : undefined;
+  if (ownRace) {
+    b.ch.race = ownRace.id;
+    b.matched.push(`${ownRace.name} (species)`);
+  } else if (val("race") && !b.setSpecies(val("race"))) b.missing.push(`${val("race")} (species)`);
   // "Dark Elf (Drow)" is the Drow subrace in the older content; the match ignores the parenthesis, so try both parts.
   const sub = val("subrace");
   if (sub) {
@@ -2177,6 +2799,7 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
     for (const n of [sub, inner ?? ""]) if (n) b.want(["Sub Race", "Race Variant", "Race", "Racial Trait"], n, "subrace or lineage");
   }
   const bg =
+    (own?.background ? named(own.background, "Background") : undefined) ??
     findByName(reg, ["Background"], val("background"), b.edition) ??
     findByName(
       reg,
@@ -2196,7 +2819,7 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
   // Only feats are choices. Class, species and background traits come from the content itself.
   const FEATURE_TYPES = ["Feat", "Feat Feature", "Racial Trait", "Class Feature", "Archetype Feature"];
   for (const [section, byId] of rows) {
-    for (const f of byId.values()) {
+    for (const [rowId, f] of byId) {
       if (section.startsWith("spell-") && f.spellname) {
         const spell = f.spellname.replace(/\s*\(.*$/, "").trim();
         b.want(["Spell"], spell, "spell");
@@ -2206,6 +2829,8 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
         const extra = /\((a|always|sc|subclass|domain|innate|feat|race|species|item|background)\b/i.test(f.spellname);
         if (f.spellprepared !== undefined) b.preparedKnown = true;
         if ((f.spellprepared === "1" || f.spellprepared === "on") && !extra) b.prepared.add(normalize(spell));
+        // In a Soul Forge export "(A)" is the feature's own mark, as Foundry's "always" is.
+        if (own && /\(A\)/.test(f.spellname)) b.always.add(normalize(spell));
       } else if (section === "inventory" && f.itemname) {
         // Roll20 only saves the equipped box when it was changed from its default (ticked), so an item with no value
         // counts as worn when it is a weapon with an attack or armor that gives AC.
@@ -2219,7 +2844,10 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
         // attunement is attuned, so its own rules apply; a custom item's bonuses become custom bonuses.
         const bonuses = itemBonuses(mods);
         const active = bonuses.length > 0 && f.equipped !== "0";
-        b.addItem(f.itemname, Number(f.itemcount) || 1, worn || active, active, { magic, bonuses: active ? bonuses : [] });
+        // The sheet has no box for attunement; a Soul Forge export names its attuned rows, and then those are the
+        // attuned ones (a +1 weapon's bonus alone does not make it attuned).
+        const attuned = own ? own.attuned.includes(rowId) : active;
+        b.addItem(f.itemname, Number(f.itemcount) || 1, worn || active, attuned, { magic, bonuses: active ? bonuses : [] });
       } else if (section === "traits" && f.name && /^feat$/i.test(f.source ?? "")) b.want(FEATURE_TYPES, f.name, "feat");
     }
   }
@@ -2286,6 +2914,33 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
   for (const k of ["cp", "sp", "ep", "gp", "pp"] as const) b.ch.coins[k] = num(k);
   const hp = Number(flat.get("hp")?.current);
   if (Number.isFinite(hp) && hp > 0) b.ch.play.hp = hp;
+  // The rest of the state of play, as the sheet keeps it (Importer.applyPlay puts it on the finished character): a
+  // ticked box holds "on"; hit dice and spell slots are what is left, beside the total (the sheet counts its
+  // "slots expended" down from the total, and a long rest sets it back to the total).
+  const ticked = (k: string) => /^(on|1|true)$/i.test(val(k));
+  const count = (v: unknown): number | undefined => {
+    const t = String(v ?? "").trim();
+    return t !== "" && Number.isFinite(Number(t)) ? Number(t) : undefined;
+  };
+  b.filePlay.tempHp = count(val("hp_temp"));
+  b.filePlay.inspiration = ticked("inspiration");
+  b.filePlay.exhaustion = count(val("exhaustion_level"));
+  b.filePlay.deathSaves = {
+    success: [1, 2, 3].filter((i) => ticked(`deathsave_succ${i}`)).length,
+    fail: [1, 2, 3].filter((i) => ticked(`deathsave_fail${i}`)).length,
+  };
+  const slotsLeft: Record<string, { left: number; total?: number }> = {};
+  for (let lv = 1; lv <= 9; lv++) {
+    const left = count(val(`lvl${lv}_slots_expended`));
+    const total = count(val(`lvl${lv}_slots_total`));
+    // Only a row the sheet has a total for: without one, what is left says nothing about what was spent.
+    if (left !== undefined && total !== undefined && total > 0) slotsLeft[String(lv)] = { left, total };
+  }
+  b.filePlay.slotsLeft = slotsLeft;
+  b.filePlay.pactInRows = true;
+  const diceLeft = count(flat.get("hit_dice")?.current);
+  const diceTotal = count(flat.get("hit_dice")?.max);
+  if (diceLeft !== undefined && diceTotal !== undefined && diceTotal > diceLeft) b.filePlay.hitDiceSpent = diceTotal - diceLeft;
   const info = b.ch.info;
   info.alignment = val("alignment");
   info.age = val("age");
@@ -2299,11 +2954,9 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
   info.ideals = val("ideals");
   info.bonds = val("bonds");
   info.flaws = val("flaws");
-  const bio = String(entry.bio ?? entry.blobBio ?? "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (bio) info.backstory = bio.slice(0, 3000);
+  // The whole biography, with its paragraphs.
+  const bio = plainText(String(entry.bio ?? entry.blobBio ?? ""));
+  if (bio) info.backstory = bio;
   const xp = Number(val("xp"));
   if (Number.isFinite(xp) && xp > 0) b.ch.xp = xp;
   const hpMax = Number(flat.get("hp")?.max);

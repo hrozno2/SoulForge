@@ -5,10 +5,12 @@
  */
 import { logEvent } from "../logbook";
 import { ABILITY_IDS, itemLabel, type AbilityId } from "./character";
-import type { Resolved } from "./engine";
+import type { Resolved, SpellPick } from "./engine";
 import type { AElement } from "./types";
-import { buildSheet } from "./sheet";
+import { buildSheet, type CastingLine } from "./sheet";
 import { foundryLanguageKey, foundryToolKey } from "./foundryKeys";
+import { buildRecord } from "./exportRecord";
+import { hitDicePools, hitDiceSpent } from "./rest";
 
 const ABBR: Record<AbilityId, string> = {
   strength: "str",
@@ -39,7 +41,9 @@ const FSKILL: Record<string, string> = {
   survival: "sur",
 };
 const R20SKILL = (n: string) => n.replace(/ /g, "_");
-const html = (t: string) => (t ? `<p>${t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n+/g, "</p><p>")}</p>` : "");
+// Each line its own paragraph, an empty line an empty one, so the text reads back as it was written (foreign.ts,
+// plainText).
+const html = (t: string) => (t ? `<p>${t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\r?\n/g, "</p><p>")}</p>` : "");
 const stripTags = (t: string) =>
   t
     .replace(/<[^>]+>/g, " ")
@@ -82,6 +86,31 @@ const FSCHOOL: Record<string, string> = {
   necromancy: "nec",
   transmutation: "trs",
 };
+
+/**
+ * Whether a line's spell is ready to cast today, for the other program's "prepared" mark: one a feature keeps
+ * prepared, one of a class that does not prepare, one ticked as prepared, or one held in a choice that is the having
+ * of it (a Mystic Arcanum, a known spell). A spellbook is not such a choice: its spells are what the wizard prepares
+ * from, and only the ticked ones are prepared. Every spellbook spell was exported as prepared, so a wizard came back
+ * from its own export with none, or with all of them, prepared.
+ */
+function spellReady(r: Resolved): (line: CastingLine, p: SpellPick) => boolean {
+  const held = new Set(r.slots.filter((x) => x.rule.type === "Spell" && !/spellbook/i.test(x.rule.name)).flatMap((x) => x.chosen));
+  return (line, p) => held.has(p.id) || p.granted || !line.prepare || !!p.prepared;
+}
+
+/** The spell slots a character has and has spent: the shared row of its classes, and Pact Magic's own. */
+function slotRows(sheet: ReturnType<typeof buildSheet>) {
+  const ordinary = new Map<number, { total: number; used: number }>();
+  let pact: { level: number; total: number; used: number } | undefined;
+  for (const line of sheet.casting)
+    for (const s of line.slots) {
+      if (s.pact) {
+        if (!pact || s.level > pact.level) pact = { level: s.level, total: s.total, used: Math.min(s.total, s.used) };
+      } else if (!ordinary.has(s.level)) ordinary.set(s.level, { total: s.total, used: Math.min(s.total, s.used) });
+    }
+  return { ordinary, pact };
+}
 
 const lineagesOf = (r: Resolved) => r.active.filter((a) => /^(Sub Race|Race Variant)$/.test(a.el.type)).map((a) => a.el);
 
@@ -196,13 +225,19 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
   // invocations; spells travel as spells), so an import makes the same picks instead of guessing.
   const picksUnder = (root: string) =>
     r.slots.filter((x) => x.root === root && x.rule.type !== "Spell" && !x.listItems).flatMap((x) => x.chosen);
-  for (const k of classes)
+  // Hit dice spent, class by class: each class's own size of die, the first class of a size first.
+  const diceLeft = hitDiceSpent(c.play, hitDicePools(sheet));
+  for (const k of classes) {
+    const die = String(sheet.hitDice.find((h) => h.classId === k.id)?.die ?? "");
+    const spent = Math.min(k.level, diceLeft[die] ?? 0);
+    if (spent) diceLeft[die] -= spent;
     add(
       "class",
       k.name,
-      { levels: k.level, identifier: ident(k.name), description: { value: "" } },
+      { levels: k.level, identifier: ident(k.name), description: { value: "" }, ...(spent ? { hitDiceUsed: spent } : {}) },
       { id: k.id, choices: picksUnder(`class:${k.id}`) },
     );
+  }
   const subOf = r.active.find((a) => a.el.id === subclassId)?.root ?? "";
   const subClass = subOf.startsWith("class:") ? (r.reg.get(subOf.slice(6))?.name ?? "") : (classes[0]?.name ?? "");
   if (subclass)
@@ -276,15 +311,19 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
   // Each spell once, with how it is ready (dnd5e's preparation): always prepared from a feature, prepared today, or
   // known (cantrips and the spells of a class that does not prepare).
   const prep = new Map<string, { mode: string; prepared: boolean }>();
-  const inChoice = new Set(r.slots.filter((x) => x.rule.type === "Spell").flatMap((x) => x.chosen));
+  const ready = spellReady(r);
   const fromOf = new Map<string, string>();
   for (const line of sheet.casting) {
     for (const p of line.cantripsKnown) prep.set(p.id, { mode: "prepared", prepared: true });
     for (const p of line.granted) prep.set(p.id, { mode: "always", prepared: true });
     // A spell held in a choice (a Mystic Arcanum, a Book of Ancient Secrets ritual, a 2024 class's chosen spells) is one
-    // the character has, so it is ready; only spells merely on a whole class list carry their prepared mark.
-    for (const p of line.spells)
-      if (!prep.has(p.id)) prep.set(p.id, { mode: "prepared", prepared: inChoice.has(p.id) || p.granted || !line.prepare || p.prepared });
+    // the character has, so it is ready; a spellbook's spells and those on a whole class list carry their prepared
+    // mark. A spell two lines have is prepared when either has it ready.
+    for (const p of line.spells) {
+      const had = prep.get(p.id);
+      if (!had) prep.set(p.id, { mode: "prepared", prepared: ready(line, p) });
+      else if (had.mode === "prepared" && ready(line, p)) had.prepared = true;
+    }
   }
   // Where each spell was chosen, as Foundry 5's sourceItem ("feat:magic-initiate", "class:spellcasting"): the feature
   // whose choice holds it, so an import puts it back in that choice and not in another that also offers it.
@@ -358,6 +397,12 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     ]),
   );
   const hp = c.play.hp ?? sheet.hp;
+  // Spell slots as dnd5e keeps them: what is left of each level. The total is given as the level's override, because
+  // the class items here carry no spellcasting progression for Foundry to work it out from.
+  const slots = slotRows(sheet);
+  const spells: Record<string, { value: number; override: number }> = {};
+  for (const [level, row] of slots.ordinary) spells[`spell${level}`] = { value: row.total - row.used, override: row.total };
+  if (slots.pact) spells.pact = { value: slots.pact.total - slots.pact.used, override: slots.pact.total };
   const traits = foundryTraits(sheet);
   const tools = Object.fromEntries(
     sheet.proficiencies.tools.flatMap((t) => {
@@ -382,7 +427,10 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
         // The first casting line's ability, as dnd5e's three-letter key ("cha"); "" for a character who casts nothing.
         spellcasting: ABBR[(sheet.casting.find((l) => l.ability)?.ability ?? "") as AbilityId] ?? "",
         exhaustion: c.play.exhaustion ?? 0,
+        inspiration: !!c.play.inspiration,
+        death: { success: c.play.deathSaves?.success ?? 0, failure: c.play.deathSaves?.fail ?? 0 },
       },
+      ...(Object.keys(spells).length ? { spells } : {}),
       currency: { ...c.coins },
       details: {
         alignment: c.info.alignment,
@@ -404,7 +452,8 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     },
     items,
     effects: [],
-    flags: {},
+    // Where every pick was made and what each list has prepared, for Soul Forge to read back (exportRecord.ts).
+    flags: { soulforge: buildRecord(r) },
     prototypeToken: { name: c.name || "Character" },
     _stats: { systemId: "dnd5e", systemVersion: "3.2.0", coreVersion: "11.315" },
   };
@@ -466,7 +515,8 @@ function foundryTraits(sheet: ReturnType<typeof buildSheet>) {
 
 /** Where a feature comes from, in the OGL sheet's words. */
 const R20SOURCE = (type: string) =>
-  /^(Class Feature|Archetype Feature|Class)/.test(type)
+  // An invocation, a maneuver or a metamagic option is a class's too: as a "Feat" it was read back as a feat nobody has.
+  /^(Class Feature|Archetype Feature|Optional Feature|Class)/.test(type)
     ? "Class"
     : /^(Racial Trait|Sub Race|Race)/.test(type)
       ? "Racial"
@@ -527,6 +577,26 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
   set("hp", c.play.hp ?? sheet.hp);
   attribs[attribs.length - 1].max = String(sheet.hp);
   if (c.play.tempHp) set("hp_temp", c.play.tempHp);
+  // The rest of the state of play, in the sheet's own fields: its boxes hold "on" when ticked; hit dice and spell
+  // slots are kept as what is left, beside the total.
+  if (c.play.inspiration) set("inspiration", "on");
+  for (let i = 1; i <= 3; i++) {
+    if ((c.play.deathSaves?.success ?? 0) >= i) set(`deathsave_succ${i}`, "on");
+    if ((c.play.deathSaves?.fail ?? 0) >= i) set(`deathsave_fail${i}`, "on");
+  }
+  if (c.play.exhaustion) set("exhaustion_level", c.play.exhaustion);
+  set("hit_dice", Math.max(0, sheet.level - Object.values(hitDiceSpent(c.play, hitDicePools(sheet))).reduce((t, n) => t + n, 0)));
+  attribs[attribs.length - 1].max = String(sheet.level);
+  // The sheet has one row of slots a level: Pact Magic's are in the row of their level.
+  const slots = slotRows(sheet);
+  for (let n = 1; n <= 9; n++) {
+    const own = slots.ordinary.get(n);
+    const pact = slots.pact?.level === n ? slots.pact : undefined;
+    const total = (own?.total ?? 0) + (pact?.total ?? 0);
+    if (!total) continue;
+    set(`lvl${n}_slots_total`, total);
+    set(`lvl${n}_slots_expended`, total - (own?.used ?? 0) - (pact?.used ?? 0));
+  }
   for (const k of ["cp", "sp", "ep", "gp", "pp"] as const) set(k, c.coins[k]);
   set("alignment", c.info.alignment ?? "");
   for (const [k, v] of Object.entries({
@@ -552,6 +622,8 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
   const caster = sheet.casting[0];
   if (caster?.ability) set("spellcasting_ability", `@{${caster.ability.toLowerCase()}_mod}+`);
   // The inventory, in the words the sheet's own compendium drop writes: its weapons make attacks, its armor gives AC.
+  // The sheet has no box for attunement: the attuned rows are named in Soul Forge's own record below.
+  const attunedRows: string[] = [];
   for (const it of c.inventory) {
     const el = it.id ? r.reg.get(it.id) : undefined;
     const st = el?.setters;
@@ -570,7 +642,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
     } else mods.push(`Item Type: ${st?.category?.value ?? "Adventuring Gear"}`);
     const props =
       el?.type === "Weapon" ? el.supports.filter((x) => /^[a-z-]+$/.test(x) && !/^(simple|martial|ranged)$/.test(x)).join(", ") : "";
-    row("inventory", {
+    const rowId = row("inventory", {
       itemname: itemLabel(it, el?.name) || "Item",
       itemcount: it.qty,
       equipped: it.equipped ? 1 : 0,
@@ -582,6 +654,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
       useasresource: 0,
       inventorysubflag: 0,
     });
+    if (it.attuned) attunedRows.push(rowId);
   }
   // Attacks with the numbers worked out here: the sheet shows these until someone edits the row.
   for (const a of sheet.attacks) {
@@ -608,6 +681,9 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
   }
   // Spells: with their facts and text. "(A)" is how the sheet's players mark what does not count as prepared.
   const seen = new Set<string>();
+  const ready = spellReady(r);
+  // A spell two lines have is prepared when either has it ready.
+  const readyIds = new Set(sheet.casting.flatMap((line) => line.spells.filter((p) => line.prepare && ready(line, p)).map((p) => p.id)));
   for (const line of sheet.casting) {
     const always = new Set(line.granted.map((p) => p.id));
     for (const p of [...line.cantripsKnown, ...line.spells, ...line.granted]) {
@@ -634,7 +710,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
         spelldescription: stripTags(el.description ?? ""),
         spell_ability: "spell",
         spelloutput: "SPELLCARD",
-        spellprepared: lvl && !always.has(p.id) && line.prepare ? 1 : 0,
+        spellprepared: lvl && !always.has(p.id) && line.prepare && readyIds.has(p.id) ? 1 : 0,
         "details-flag": 0,
         "options-flag": 0,
       });
@@ -668,6 +744,9 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
         "?{Attribute?|Strength,@{strength_mod}|Dexterity,@{dexterity_mod}|Constitution,@{constitution_mod}|Intelligence,@{intelligence_mod}|Wisdom,@{wisdom_mod}|Charisma,@{charisma_mod}}",
       "options-flag": 0,
     });
+  // Where every pick was made, what each list has prepared and which rows are attuned, for Soul Forge to read back
+  // (exportRecord.ts); the sheet ignores an attribute it does not know.
+  set("soulforge", JSON.stringify(buildRecord(r, attunedRows)));
   const bio = html(c.info.backstory ?? "");
   return {
     schema_version: 3,

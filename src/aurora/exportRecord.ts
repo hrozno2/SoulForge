@@ -1,0 +1,126 @@
+/**
+ * What a Soul Forge export says about itself, for Soul Forge to read back: where every pick was made and what each
+ * list has prepared. Foundry and Roll20 files name things; a name does not say which choice held it. Read back by
+ * name alone, an origin feat taken at 8th level took the species' own feat choice, the species' feat was added by
+ * hand, and the last choice was filled with a guess (foundryRoundTrip.test.ts, a Rogue 19). The record travels as
+ * flags.soulforge on a Foundry actor and as the "soulforge" attribute of a Roll20 character; other tools ignore it.
+ *
+ * It only says where things belong. What the character has is still what the file lists: a spell deleted in Foundry
+ * stays deleted, a spell unprepared there stays unprepared.
+ */
+import type { Resolved } from "./engine";
+
+export interface ExportRecord {
+  v: 1;
+  /** The classes in order, the species and the background, by element id (a Roll20 file only names them). */
+  classes: string[];
+  race: string;
+  background: string;
+  /** Each choice by its key (engine.ts, choiceKey) with what was picked in it. */
+  picks: Record<string, string[]>;
+  /** The choices that were not full: open there, they are not settled from the file's other data on the way back. */
+  open: string[];
+  /** What each casting list has prepared, by the list's name. */
+  prepared: Record<string, string[]>;
+  /** Feats and spells added by hand. */
+  extras: string[];
+  /** Optional choices turned down, and those opted into. */
+  declined: string[];
+  taken: string[];
+  /** Inventory rows that are attuned, by the row's id in the file (the Roll20 sheet has no box for it). */
+  attuned: string[];
+  /** What the other format has no field for. */
+  conditions: string[];
+  notes: string;
+  allies: string;
+  playerName: string;
+  /**
+   * How what is spent divides, where the other format keeps one number: Pact Magic slots among a level's slots, hit
+   * dice by size (the Roll20 sheet has one row of slots a level and one count of hit dice).
+   */
+  pactUsed: number;
+  hitDiceByDie: Record<string, number>;
+}
+
+export function buildRecord(r: Resolved, attuned: string[] = []): ExportRecord {
+  const c = r.character;
+  const picks: Record<string, string[]> = {};
+  // The picks as the character keeps them, of the choices it has now: a default nobody chose is not a pick.
+  for (const s of r.slots) {
+    const own = c.selections[s.key];
+    if (own?.length) picks[s.key] = [...own];
+  }
+  const prepared: Record<string, string[]> = {};
+  for (const [line, ids] of Object.entries(c.prepared)) if (ids.length) prepared[line] = [...ids];
+  return {
+    v: 1,
+    classes: c.classes.map((k) => k.classId),
+    race: c.race ?? "",
+    background: c.background ?? "",
+    picks,
+    open: r.slots.filter((s) => s.chosen.length < s.rule.number).map((s) => s.key),
+    prepared,
+    extras: [...c.extras],
+    declined: [...(c.declined ?? [])],
+    taken: [...(c.taken ?? [])],
+    attuned,
+    conditions: [...c.play.conditions],
+    notes: c.notes ?? "",
+    allies: c.info.allies ?? "",
+    playerName: c.playerName ?? "",
+    pactUsed: c.play.pactUsed ?? 0,
+    hitDiceByDie: { ...(c.play.hitDiceByDie ?? {}) },
+  };
+}
+
+/** The record as a file holds it (an object, or its JSON text in a Roll20 attribute); nothing when it is not one. */
+export function readRecord(v: unknown): ExportRecord | undefined {
+  let d: unknown = v;
+  if (typeof d === "string") {
+    try {
+      d = JSON.parse(d);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return undefined;
+  const o = d as Record<string, unknown>;
+  if (o.v !== 1 || !o.picks || typeof o.picks !== "object" || Array.isArray(o.picks)) return undefined;
+  const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+  const lists = (x: unknown): Record<string, string[]> => {
+    const out: Record<string, string[]> = {};
+    if (!x || typeof x !== "object" || Array.isArray(x)) return out;
+    for (const [k, ids] of Object.entries(x as Record<string, unknown>)) {
+      const list = strings(ids);
+      if (list.length) out[k] = list;
+    }
+    return out;
+  };
+  const str = (x: unknown) => (typeof x === "string" ? x : "");
+  const counts = (x: unknown): Record<string, number> => {
+    const out: Record<string, number> = {};
+    if (!x || typeof x !== "object" || Array.isArray(x)) return out;
+    for (const [k, n] of Object.entries(x as Record<string, unknown>))
+      if (typeof n === "number" && Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
+    return out;
+  };
+  return {
+    v: 1,
+    classes: strings(o.classes),
+    race: str(o.race),
+    background: str(o.background),
+    picks: lists(o.picks),
+    open: strings(o.open),
+    prepared: lists(o.prepared),
+    extras: strings(o.extras),
+    declined: strings(o.declined),
+    taken: strings(o.taken),
+    attuned: strings(o.attuned),
+    conditions: strings(o.conditions),
+    notes: str(o.notes),
+    allies: str(o.allies),
+    playerName: str(o.playerName),
+    pactUsed: typeof o.pactUsed === "number" && Number.isFinite(o.pactUsed) && o.pactUsed > 0 ? Math.floor(o.pactUsed) : 0,
+    hitDiceByDie: counts(o.hitDiceByDie),
+  };
+}

@@ -23,14 +23,16 @@ t rolls rolls src/ui/rollInfo.sweep.test.ts
 # Three kinds of fault the full check found and these gates had let through (2026-12-08 and 2026-12-11): the move's
 # cases and the prerequisites on the full content (cache-only suites the plain unit run skips), the sweep of every
 # 5e.tools element, and the imported characters' snapshots on both release content sets.
-t move-cases unit src/engine/moveCases.test.ts src/aurora/featPrerequisites.test.ts
+t move-cases unit src/engine/moveCases.test.ts src/aurora/featPrerequisites.test.ts src/engine/auditNoticed.test.ts
 RULES_CONTENT=5etools t sweep sweep src/engine/coverage.test.ts
 RULES_NOPDF=1 RULES_CONTENT=srd t imports-srd rules src/aurora/rules.suite.test.ts -t "imported characters"
 RULES_NOPDF=1 RULES_CONTENT=5etools t imports-5etools rules src/aurora/rules.suite.test.ts -t "imported characters"
 sed -n 3p "$SOULFORGE_RULES/engine/parity.md" 2>/dev/null
 sed -n 3p "$SOULFORGE_RULES/engine/parity-effect.md" 2>/dev/null
 # The plain unit run, as CI has it: without the test cache, so the content suites skip (the tiers above ran them).
-echo "== unit"; env -u SOULFORGE_RULES npx vitest run 2>&1 | grep -E "Tests |FAIL" | head -5; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+# An empty home folder too: a test that fell back to ~/.soulforge-test passed here and failed on GitHub (2026-12-25).
+nohome=$(mktemp -d)
+echo "== unit"; env -u SOULFORGE_RULES HOME="$nohome" npx vitest run 2>&1 | grep -E "Tests |FAIL" | head -5; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 echo "== tsc"; npx tsc --noEmit -p . 2>&1 | grep error | head -5; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 # What CI checks before it runs a single test: lint and formatting. They were not here, and a push that passed
 # these gates failed CI on formatting alone (2026-12-04).

@@ -237,8 +237,10 @@ describe("what holds only at times is not standing", () => {
 });
 
 const cache = process.env.SOULFORGE_RULES ?? join(homedir(), ".soulforge-test");
-describe.skipIf(!process.env.SOULFORGE_RULES || !existsSync(join(cache, "5etools-data")))("on 5e.tools content", () => {
-  const reg = loadContentSet(cache, "5etools");
+const has5e = !!process.env.SOULFORGE_RULES && existsSync(join(cache, "5etools-data"));
+describe.skipIf(!has5e)("on 5e.tools content", () => {
+  // A skipped describe still runs its body: without the data (GitHub) there is nothing to load.
+  const reg = has5e ? loadContentSet(cache, "5etools") : srd;
   it("2024 Aspect of the Wilds gives the option taken", () => {
     let ch = of(reg, "Barbarian", /2024/, 6);
     const take = (type: string, name: string) => {

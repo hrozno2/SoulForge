@@ -53,6 +53,8 @@ export interface SpellPick {
   castAt?: number;
   /** On the line only by being ticked as prepared (a class that prepares from its list): no pick of any choice. */
   onlyPrepared?: boolean;
+  /** Picked among the spells of the spellbook (SelectRule.inSpellbook): the spellbook's own spell, not one more. */
+  inSpellbook?: boolean;
 }
 
 export interface SelectSlot {
@@ -519,6 +521,7 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
               hint: rule.supports,
               from: el.id,
               ...(rule.uses ? { uses: rule.uses } : {}),
+              ...(rule.inSpellbook ? { inSpellbook: true } : {}),
             });
           }
           // An increase picked in two choices counts twice: 5e.tools' "+1 Strength, +1 Constitution" at 4th and 8th

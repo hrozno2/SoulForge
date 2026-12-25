@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import type { Resolved } from "../aurora/engine";
-import { formStats, hasWildShape, type FormBlock, type FormKind } from "../aurora/forms";
+import { formStats, hasWildShape, knownForms, wildShapeLimits, type FormBlock, type FormKind } from "../aurora/forms";
 import type { Character } from "../aurora/character";
 import type { AElement } from "../aurora/types";
-import { FORM_KINDS, formKindsFor, applyDamage, applyHealing, statBlockHp, trackedHp, type WildShape } from "./hpModel";
+import { FORM_KINDS, formKindsFor, applyDamage, applyHealing, isBeastForm, statBlockHp, trackedHp, type WildShape } from "./hpModel";
 import { CompanionCard } from "./ManageTab";
+import { buildSheet } from "../aurora/sheet";
 import type { ARegistry } from "../aurora/registry";
 import { skillName } from "../aurora/skillName";
 
@@ -116,9 +117,7 @@ export function FormsPanel({
     if (q.length < 2) return [] as AElement[];
     return reg
       .ofType("Companion")
-      .filter(
-        (c) => c.name.toLowerCase().includes(q) && (!beastsOnly || /beast/i.test(c.setters.type?.value ?? "") || !c.setters.type?.value),
-      )
+      .filter((c) => c.name.toLowerCase().includes(q) && (!beastsOnly || isBeastForm(c)))
       .slice(0, 30);
   })();
   const clear = (k: string) => setAmounts((a) => ({ ...a, [k]: "" }));
@@ -135,6 +134,21 @@ export function FormsPanel({
   };
   const preview = useMemo(() => blockFor(pickedId, kind), [r, pickedId, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = useMemo(() => (ws ? blockFor(ws.creatureId, ws.kind) : undefined), [r, ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The druid's limits beside the creature's, the forms picked on Build, and the uses assuming one spends.
+  const limits = r && kind === "wildshape" ? wildShapeLimits(r, pickedId ? reg.get(pickedId) : undefined) : undefined;
+  const known = r && kind === "wildshape" ? knownForms(r) : [];
+  const pool = useMemo(() => {
+    const f = r && !ws && kind === "wildshape" ? buildSheet(r).features.find((x) => /^wild shape$/i.test(x.name)) : undefined;
+    const max = Number(/^(\d+)\s*\//.exec(f?.usage ?? "")?.[1]) || 0;
+    return f && max ? { id: f.id, max } : undefined;
+  }, [r, ws, kind]);
+  const left = pool ? Math.max(0, pool.max - (ch.play.featureUses[pool.id] ?? 0)) : 0;
+  const pickForm = (c: AElement) => {
+    setPickedId(c.id);
+    setName(c.name);
+    setMax(String(blockFor(c.id, kind)?.hp || statBlockHp(c.setters.hp?.value) || ""));
+    setQuery("");
+  };
   // A companion's hit points worked out for this character (the Steel Defender's "2 + your Intelligence modifier +
   // five times your artificer level"), not the first number of that formula: the tracker said 2 / 2 beside a card
   // that said 76.
@@ -227,18 +241,21 @@ export function FormsPanel({
               <input type="checkbox" checked={beastsOnly} onChange={() => setBeastsOnly(!beastsOnly)} /> beasts only
             </label>
           </div>
+          {known.length > 0 && (
+            <div className="row">
+              <small className="muted">Your forms</small>
+              {known.map((c) => (
+                <button key={c.id} aria-pressed={pickedId === c.id} onClick={() => pickForm(c)}>
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
           {matches.length > 0 && (
             <ul className="options boxed form-matches">
               {matches.map((c) => (
                 <li key={c.id}>
-                  <button
-                    onClick={() => {
-                      setPickedId(c.id);
-                      setName(c.name);
-                      setMax(String(blockFor(c.id, kind)?.hp || statBlockHp(c.setters.hp?.value) || ""));
-                      setQuery("");
-                    }}
-                  >
+                  <button onClick={() => pickForm(c)}>
                     <span className="opt-name">{c.name}</span>
                     <span className="opt-meta">
                       {[c.setters.size?.value, c.setters.type?.value, c.setters.challenge?.value && `CR ${c.setters.challenge.value}`]
@@ -254,6 +271,12 @@ export function FormsPanel({
             </ul>
           )}
           {preview && <FormCard b={preview} />}
+          {limits && <p className="muted small-text">{limits.text}</p>}
+          {limits && limits.over.length > 0 && (
+            <p className="warn small-text" role="status">
+              {name} is over that limit: {limits.over.join(", ")}.
+            </p>
+          )}
           {pickedId && reg.get(pickedId) && (
             <details className="form-block">
               <summary>Stat block: {reg.get(pickedId)!.name}</summary>
@@ -298,6 +321,14 @@ export function FormsPanel({
                     },
                     ...(own ? { tempHp: Math.max(c.play.tempHp, preview.tempHp) } : {}),
                     ...(conc ? { concentration: conc } : {}),
+                    ...(pool
+                      ? {
+                          featureUses: {
+                            ...c.play.featureUses,
+                            [pool.id]: Math.min(pool.max, (c.play.featureUses[pool.id] ?? 0) + (limits?.uses ?? 1)),
+                          },
+                        }
+                      : {}),
                   },
                 }));
                 setName("");
@@ -307,6 +338,11 @@ export function FormsPanel({
             >
               Assume form
             </button>
+            {pool && (
+              <small className={left < (limits?.uses ?? 1) ? "warn" : "muted"}>
+                Spends {limits?.uses ?? 1} Wild Shape: {left} of {pool.max} left
+              </small>
+            )}
           </div>
           <p className="muted small-text">{FORM_KINDS.find((k) => k.kind === kind)?.hint}</p>
         </>

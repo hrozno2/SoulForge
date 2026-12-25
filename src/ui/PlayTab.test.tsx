@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+/**
+ * Play at the table (audit 2026-12-24, findings 73 and 76), on the free rules: rituals without a slot, death saves
+ * that mark themselves, a Wild Shape use spent on assuming a form, potions counted down.
+ */
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it } from "vitest";
+import { newCharacter, type Character } from "../aurora/character";
+import { resolve } from "../aurora/engine";
+import type { ARegistry } from "../aurora/registry";
+import { loadContentSet } from "../engine/testContent";
+import type { RollResult } from "./Dice";
+import { UiProvider } from "./Learn";
+import { PlayTab } from "./PlayTab";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+async function play(reg: ARegistry, start: Character) {
+  let now = start;
+  function Host() {
+    const [ch, set] = useState(start);
+    now = ch;
+    return (
+      <UiProvider reg={reg}>
+        <PlayTab r={resolve(ch, reg)} ch={ch} set={set} />
+      </UiProvider>
+    );
+  }
+  const el = document.createElement("div");
+  document.body.append(el);
+  await act(async () => createRoot(el).render(<Host />));
+  const button = (text: RegExp, within: ParentNode = el) =>
+    [...within.querySelectorAll("button")].find((b) => text.test(b.textContent ?? "") || text.test(b.getAttribute("aria-label") ?? ""));
+  const click = async (b: Element | undefined) => {
+    expect(b).toBeTruthy();
+    await act(async () => (b as HTMLElement).click());
+  };
+  const type = async (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  return { el, button, click, type, ch: () => now };
+}
+const one = (reg: ARegistry, name: string, level: number): Character => ({
+  ...newCharacter(),
+  hpMode: "average",
+  classes: [{ classId: reg.ofType("Class").find((c) => c.name === name)!.id, level }],
+});
+
+it("a Wizard casts an unprepared ritual from the spellbook, and spends no slot", async () => {
+  const reg = loadContentSet("", "srd-5.1");
+  let ch = one(reg, "Wizard", 1);
+  const book = resolve(ch, reg).slots.find((s) => /^spellbook/i.test(s.rule.name))!;
+  const id = (n: string) => book.options.find((o) => o.name === n)!.id;
+  ch = {
+    ...ch,
+    selections: { ...ch.selections, [book.key]: [id("Detect Magic"), id("Magic Missile")] },
+    prepared: { Wizard: [id("Magic Missile")] },
+  };
+  const p = await play(reg, ch);
+  await p.click(p.button(/^Spells$/));
+  const row = [...p.el.querySelectorAll(".spell-row")].find((x) => /Detect Magic/.test(x.textContent ?? ""))!;
+  expect(p.button(/^Cast/, row)).toBeUndefined();
+  await p.click(p.button(/^Ritual$/, row));
+  expect(p.ch().play.concentration).toBe("Detect Magic");
+  expect(p.ch().play.slotsUsed).toEqual({});
+});
+
+it("a death save marks itself, and damage at 0 is a failure", async () => {
+  const reg = loadContentSet("", "srd-5.1");
+  const ch = one(reg, "Wizard", 3);
+  const p = await play(reg, { ...ch, play: { ...ch.play, hp: 0 } });
+  let die = 12;
+  const answer = (e: Event) =>
+    (e as CustomEvent<{ done?: (r: RollResult) => void }>).detail.done?.({ rolls: [die], total: die } as RollResult);
+  window.addEventListener("cf-roll", answer);
+  const roll = () => p.click(p.button(/^Roll$/, p.el.querySelector(".death")!));
+  await roll();
+  expect(p.ch().play.deathSaves).toEqual({ success: 1, fail: 0 });
+  await p.type(p.el.querySelector<HTMLInputElement>(".vitals input[type=number]")!, "2");
+  await p.click(p.button(/^Damage$/));
+  expect(p.ch().play.deathSaves).toEqual({ success: 1, fail: 1 });
+  die = 20;
+  await roll();
+  expect(p.ch().play).toMatchObject({ hp: 1, deathSaves: { success: 0, fail: 0 } });
+  window.removeEventListener("cf-roll", answer);
+});
+
+it("assuming a Wild Shape spends a use and shows the druid's limit; a potion is counted down", async () => {
+  const reg = loadContentSet("", "srd-5.1");
+  const potion = reg.all().find((e) => e.name === "Potion of Healing")!;
+  const p = await play(reg, {
+    ...one(reg, "Druid", 4),
+    inventory: [{ uid: "p", id: potion.id, qty: 2, equipped: false, attuned: false }],
+  });
+  await p.click(p.button(/^Inventory$/));
+  await p.click(p.button(/^Use one Potion of Healing/));
+  expect(p.ch().inventory[0].qty).toBe(1);
+  await p.click(p.button(/^Extras$/));
+  await p.type(p.el.querySelector<HTMLInputElement>("input[aria-label='Find a creature']")!, "giant eagle");
+  await p.click(p.button(/^Giant Eagle/));
+  expect(p.el.textContent).toContain("a beast of CR 1/2 or lower, no flying speed");
+  expect(p.el.querySelector(".forms-panel .warn")?.textContent).toMatch(/challenge rating is 1, it has a flying speed/);
+  await p.click(p.button(/^Assume form$/));
+  expect(p.ch().play.wildShape?.name).toBe("Giant Eagle");
+  expect(Object.values(p.ch().play.featureUses)).toEqual([1]);
+});

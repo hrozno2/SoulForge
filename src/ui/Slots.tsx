@@ -183,8 +183,9 @@ export function Slot({ slot, r, set, onDetail }: { slot: MergedSlot; r: Resolved
   const type = rule.type;
   const reason = (el: AElement): string | undefined =>
     slot.blocked.has(el.id) ? (slot.whyBlocked?.(el.id) ?? "requirements not met") : undefined;
+  // (A choice among the spellbook's spells picks what the character has: none of its options is closed for that.)
   const owned = (el: AElement): string | undefined =>
-    chosen.includes(el.id) ? undefined : ownership(r, el, slot.members ? slot.members.map((m) => m.key) : slot.key);
+    chosen.includes(el.id) || rule.inSpellbook ? undefined : ownership(r, el, slot.members ? slot.members.map((m) => m.key) : slot.key);
 
   // A table (a 2014 background's personality traits, ideals, bonds and flaws) can be rolled on: a die per pick,
   // shown in the dice log, a repeat rolled again.

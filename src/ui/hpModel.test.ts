@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { applyDamage, applyHealing, formKindsFor, statBlockHp, trackedHp } from "./hpModel";
+import {
+  afterDeathSave,
+  applyDamage,
+  applyHealing,
+  formKindsFor,
+  hitDieHeal,
+  isBeastForm,
+  savesAfterDamage,
+  statBlockHp,
+  trackedHp,
+} from "./hpModel";
 
 describe("hit points", () => {
   it("takes temporary hit points first", () => {
@@ -46,4 +56,41 @@ describe("the kinds of form offered", () => {
   it("a form already taken as Wild Shape keeps its kind", () => {
     expect(formKindsFor(false, "wildshape").map((k) => k.kind)).toContain("wildshape");
   });
+});
+
+/** The rules of dying Play left to the player (audit 2026-12-24, finding 76): PHB p.197, PHB 2024 chapter 1. */
+describe("death saves", () => {
+  const none = { success: 0, fail: 0 };
+  it("10 or higher is a success, lower a failure, a 1 two failures, a 20 one hit point back", () => {
+    expect(afterDeathSave(none, 10, 10)).toEqual({ success: 1, fail: 0 });
+    expect(afterDeathSave({ success: 1, fail: 1 }, 9, 9)).toEqual({ success: 1, fail: 2 });
+    expect(afterDeathSave({ success: 0, fail: 2 }, 1, 1)).toEqual({ success: 0, fail: 3 });
+    expect(afterDeathSave({ success: 2, fail: 2 }, 20, 20)).toEqual({ success: 0, fail: 0, hp: 1 });
+    expect(afterDeathSave(none, 18, 18, 18)).toMatchObject({ hp: 1 }); // the 2024 Champion's Defy Death
+  });
+  it("damage at 0 is a failure; the drop to 0 is none; a stable character starts again", () => {
+    expect(savesAfterDamage({ hp: 0, tempHp: 0 }, 3, 20, { success: 1, fail: 1 })).toEqual({ success: 1, fail: 2 });
+    expect(savesAfterDamage({ hp: 5, tempHp: 0 }, 8, 20, { success: 1, fail: 1 })).toEqual(none);
+    expect(savesAfterDamage({ hp: 0, tempHp: 0 }, 1, 20, { success: 3, fail: 0 })).toEqual({ success: 0, fail: 1 });
+    expect(savesAfterDamage({ hp: 9, tempHp: 0 }, 8, 20, none)).toEqual(none);
+  });
+  it("damage left over of the hit point maximum kills outright (12 of 12, 6 left, 18 damage)", () => {
+    expect(savesAfterDamage({ hp: 6, tempHp: 0 }, 18, 12, none).fail).toBe(3);
+    expect(savesAfterDamage({ hp: 6, tempHp: 0 }, 17, 12, none).fail).toBe(0);
+    expect(savesAfterDamage({ hp: 6, tempHp: 5 }, 18, 12, none).fail).toBe(0);
+    // A form's hit points take their part first.
+    expect(savesAfterDamage({ hp: 6, tempHp: 0, wildShape: { name: "Wolf", hp: 11, maxHp: 11 } }, 18, 12, none).fail).toBe(0);
+  });
+  it("a hit die heals at least 0 in the 2014 rules, 1 in the 2024 ones", () => {
+    expect(hitDieHeal(-1, "2014")).toBe(0);
+    expect(hitDieHeal(-1, "2024")).toBe(1);
+    expect(hitDieHeal(7, "2014")).toBe(7);
+  });
+});
+
+it("beasts only: a beast, or a hand-made creature without a type, not converted content without one", () => {
+  expect(isBeastForm({ origin: "5etools", setters: { type: { value: "beast" } } })).toBe(true);
+  expect(isBeastForm({ origin: "5etools", setters: { type: { value: "dragon" } } })).toBe(false);
+  expect(isBeastForm({ origin: "5etools", setters: {} })).toBe(false);
+  expect(isBeastForm({ origin: "mine", setters: {} })).toBe(true);
 });

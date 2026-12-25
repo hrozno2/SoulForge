@@ -15,7 +15,7 @@ import {
 } from "./sources";
 import { idbFileCache, readFiles, saveSource } from "./storage";
 import type { AElement } from "./types";
-import { FIVETOOLS_CORE_FILES, FIVETOOLS_EXTRA_FILES } from "./fivetools";
+import { FIVETOOLS_CORE_FILES, FIVETOOLS_EXTRA_FILES, resolveCopies, statless } from "./fivetools";
 import { convertOffThread } from "./convertOffThread";
 
 export const DEFAULT_LINK = "https://raw.githubusercontent.com/AuroraLegacy/elements/master/AuroraLegacy.index";
@@ -254,27 +254,67 @@ export const AUTO_UPDATE_MS = 60 * 60 * 1000;
 
 const trimSlash = (u: string) => u.replace(/\/+$/, "");
 
+/** Where the text of what a character has names a creature: classes, options, feats, species, backgrounds and spells. */
+const NAMES_CREATURES = /^(?:class\/class-|spells\/spells-|optionalfeatures\.json$|feats\.json$|races\.json$|backgrounds\.json$)/;
+
 /**
- * A bestiary file cut down to its beasts (Wild Shape's forms, companions) and the creatures a class feature or spell
- * calls (5e.tools' "summonedByClass" and "summonedBySpell": the Battle Smith's Steel Defender, the Homunculus Servant,
- * the Wildfire Spirit, the Drake Companion, the summon spells' spirits): the rest of the bestiary is for the DM and
- * would only fill the cache. Copies ("_copy") stay, since what they copy decides what they are. Before 2026-11-17 only
- * beasts were kept, and a Battle Smith's companion card had no creature to show.
+ * The bestiary of a whole import cut down to what a character uses: beasts (Wild Shape's forms, familiars, steeds,
+ * companions), the creatures a class feature or spell calls (5e.tools' "summonedByClass" and "summonedBySpell": the
+ * Battle Smith's Steel Defender, the Homunculus Servant, the Wildfire Spirit, the summon spells' spirits; before
+ * 2026-11-17 only beasts were kept, and a Battle Smith's companion card had no creature to show), and the creatures
+ * the text of a class, option, feat, species, background or spell names ("{@creature imp}": Pact of the Chain's
+ * special forms, Animate Dead's skeleton and zombie, Find Greater Steed's griffon). The rest of the bestiary is for
+ * the DM and would only fill the cache. The files are read together and every copy ("_copy") is resolved first: its
+ * original is often in another book's file and decides what the copy is. Cut file by file as each arrived, with every
+ * copy kept, a copy outlived its original and was a creature with no statistics (801 of 1,478), and none of the named
+ * creatures was kept (audit 2026-12-24). A copy of a beast or of a called creature stays whatever it became (a
+ * Skeletal Rat is undead): it had its numbers before, and a character may have it. Changes `files` in place.
  */
-export function beastsOnly(text: string): string {
-  try {
-    const json = JSON.parse(text) as {
-      monster?: { type?: unknown; _copy?: unknown; summonedByClass?: unknown; summonedBySpell?: unknown }[];
-    };
-    const keep = (m: { type?: unknown; _copy?: unknown; summonedByClass?: unknown; summonedBySpell?: unknown }) =>
-      !!m._copy ||
-      !!m.summonedByClass ||
-      !!m.summonedBySpell ||
-      /^beast$/i.test(String(typeof m.type === "object" && m.type ? (m.type as { type?: unknown }).type : m.type));
-    return JSON.stringify({ monster: (json.monster ?? []).filter(keep) });
-  } catch {
-    return text;
+export function trimBestiary(files: Map<string, string>): void {
+  type Monster = {
+    name?: unknown;
+    source?: unknown;
+    type?: unknown;
+    summonedByClass?: unknown;
+    summonedBySpell?: unknown;
+    _copy?: { name?: unknown; source?: unknown };
+  };
+  const lists: Record<string, { monster: Monster[] }> = {};
+  for (const [path, text] of files) {
+    if (!path.startsWith("bestiary/")) continue;
+    try {
+      const json = JSON.parse(text) as { monster?: unknown };
+      if (Array.isArray(json?.monster)) lists[path] = json as { monster: Monster[] };
+    } catch {
+      /* not JSON: left as it is */
+    }
   }
+  if (!Object.keys(lists).length) return;
+  const key = (name: unknown, source: unknown) => `${String(name).trim()}|${String(source ?? "").trim()}`.toLowerCase();
+  // "{@creature name|book|shown}": the book is the Monster Manual when none is given (5e.tools' rule for the tag).
+  const named = new Set<string>();
+  for (const [path, text] of files) {
+    if (!NAMES_CREATURES.test(path)) continue;
+    for (const m of text.matchAll(/\{@creature ([^|}]+)(?:\|([^|}]*))?/g)) named.add(key(m[1], m[2]?.trim() || "MM"));
+  }
+  // What each copy copies, read before the copies are resolved (a resolved entry no longer says).
+  const copyOf = new Map<string, string>();
+  for (const d of Object.values(lists))
+    for (const m of d.monster) if (m?._copy) copyOf.set(key(m.name, m.source), key(m._copy.name, m._copy.source));
+  const resolved = resolveCopies(lists) as Record<string, { monster?: Monster[] }>;
+  const all = new Map<string, Monster>();
+  for (const d of Object.values(resolved)) for (const m of d.monster ?? []) all.set(key(m.name, m.source), m);
+  const kind = (m: Monster) => String(typeof m.type === "object" && m.type ? (m.type as { type?: unknown }).type : m.type);
+  // A beast or a called creature, or a copy of one however far back.
+  const usual = (k: string, seen = new Set<string>()): boolean => {
+    const m = all.get(k);
+    if (!m || statless(m) || seen.has(k)) return false;
+    if (/^beast$/i.test(kind(m)) || !!m.summonedByClass || !!m.summonedBySpell) return true;
+    const from = copyOf.get(k);
+    return !!from && usual(from, seen.add(k));
+  };
+  const keep = (m: Monster) => !statless(m) && (named.has(key(m.name, m.source)) || usual(key(m.name, m.source)));
+  for (const [path, json] of Object.entries(resolved)) files.set(path, JSON.stringify({ monster: (json.monster ?? []).filter(keep) }));
 }
 
 /** Fetches the files of a 5etools `data` folder from an address. Missing optional files are skipped. */
@@ -288,7 +328,7 @@ export async function fetchFiveTools(
   const get = async (path: string, required = false) => {
     try {
       const text = await fetchText(`${base}/${path}`);
-      files.set(path, path.startsWith("bestiary/") ? beastsOnly(text) : text);
+      files.set(path, text);
       return true;
     } catch (e) {
       if (required) throw e;
@@ -318,6 +358,8 @@ export async function fetchFiveTools(
     }
   });
   await Promise.all(workers);
+  // Once every file is in: what a creature copies, and who names it, is in the other files.
+  trimBestiary(files);
   return { files, failed };
 }
 
@@ -363,8 +405,10 @@ export async function storeFiveTools(name: string, files: Map<string, string>, b
  *   2: magic variants, lore (fluff), bestiary beasts and Plutonium's Foundry files (2026-10-22)
  *   3: adventures.json, the adventures' names and dates (2026-11-17)
  *   4: the bestiary keeps the creatures class features and spells call, not beasts alone (2026-11-17)
+ *   5: the bestiary also keeps the creatures features and spells name (a familiar's special forms, Animate Dead's
+ *      skeleton and zombie), and copies are resolved before the cut (2026-12-24)
  */
-export const FIVETOOLS_IMPORT_FORMAT = 4;
+export const FIVETOOLS_IMPORT_FORMAT = 5;
 
 /**
  * Full 5e.tools imports made by an older importer: they lack files this version reads. A source without a stamp

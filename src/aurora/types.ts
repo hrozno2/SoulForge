@@ -69,6 +69,12 @@ export interface SelectRule {
    * (Resilient: the saving throw of the ability raised).
    */
   sameAbilityAs?: string;
+  /**
+   * A choice among the spells of the spellbook its spellcasting keeps ("Choose two 3rd-level wizard spells in your
+   * spellbook": Signature Spells, Spell Mastery). Only those are offered, and a pick is still the spellbook's one
+   * spell: what the choice gives (always prepared, casts without a slot) goes onto that spell's row.
+   */
+  inSpellbook?: boolean;
 }
 
 export interface StatRule {
@@ -136,6 +142,10 @@ export interface AElement {
     ability: string;
     ranged: boolean;
     dieFormula?: { count: string; faces: string };
+    /** An ability the feature lets the attack use instead, when it is higher (the Armorer's Intelligence). */
+    orAbility?: string;
+    /** What the text says of the weapon, for the line's properties: "simple, range 90/300", "simple, reach". */
+    properties?: string;
   }[];
   /** The rules the element belongs to, stamped at load from its book's release (see edition.ts). */
   edition?: "2014" | "2024";

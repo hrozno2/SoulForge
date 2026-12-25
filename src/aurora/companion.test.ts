@@ -32,8 +32,16 @@ describe("the mounts offered as a companion", () => {
   it("are mounts and vehicles, not the tack and services sold with them", async () => {
     const { loadContentSet } = await import("../engine/testContent");
     const { mountsToOffer } = await import("./companion");
-    const names = mountsToOffer(loadContentSet("", "srd")).map((e) => e.name);
-    expect(names).toEqual(expect.arrayContaining(["Warhorse", "Camel", "Mastiff", "Cart", "Rowboat"]));
+    const reg = loadContentSet("", "srd");
+    const names = mountsToOffer(reg).map((e) => e.name);
+    expect(names).toEqual(expect.arrayContaining(["Cart", "Rowboat"]));
     expect(names.filter((n) => /saddle|bridle|barding|feed|stabling/i.test(n))).toEqual([]);
+    // A mount the free rules have as a creature is offered as that, with its numbers, and not a second time as an
+    // item (the bundle has the SRD's creatures since 2026-12-24; before, these three were listed as items).
+    const creatures = reg.ofType("Companion").map((c) => c.name);
+    for (const mount of ["Warhorse", "Camel", "Mastiff"]) {
+      expect(creatures, mount).toContain(mount);
+      expect(names, mount).not.toContain(mount);
+    }
   });
 });

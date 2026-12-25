@@ -13,6 +13,7 @@ import type { AElement } from "./types";
 import type { Resolved } from "./engine";
 import { isModern } from "./edition";
 import { buildSheet } from "./sheet";
+import { challenge } from "../engine/wildShape";
 
 export type FormKind = "wild shape" | "polymorph" | "companion";
 const ABILITIES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
@@ -89,6 +90,45 @@ export function companionFormula(text: string | undefined, r: Resolved, beast: A
 
 /** Whether the character has Wild Shape (the Druid's feature, or anything else that carries its name). */
 export const hasWildShape = (r: Resolved): boolean => r.active.some((a) => /\bwild shape\b/i.test(a.el.name));
+
+/**
+ * What the druid's Wild Shape allows at this level, and where a creature is over it: the challenge rating and the
+ * flying and swimming speeds of the Beast Shapes tables, with Circle of the Moon's own limit (the statistics
+ * engine/wildShape.ts sets), a beast (or, for a 2014 Circle of the Moon druid of 10th level, one of the four elementals,
+ * for two uses), and in the 2024 rules one of the known forms once any is picked. Advice, never a lock: the DM may
+ * allow more. Undefined without the druid's feature.
+ */
+export function wildShapeLimits(r: Resolved, beast?: AElement): { text: string; over: string[]; uses: number } | undefined {
+  const cap = r.stats.get("wild shape:cap8") / 8;
+  if (!(cap > 0)) return undefined;
+  const fly = r.stats.get("wild shape:fly") > 0,
+    swim = r.stats.get("wild shape:swim") > 0;
+  const shown = cap >= 1 ? String(cap) : `1/${Math.round(1 / cap)}`;
+  const text = `Your Wild Shape: a beast of CR ${shown} or lower${!fly && !swim ? ", no flying or swimming speed" : !fly ? ", no flying speed" : ""}.`;
+  if (!beast) return { text, over: [], uses: 1 };
+  const elemental =
+    /^(air|earth|fire|water) elemental$/i.test(beast.name) && r.active.some((a) => /^elemental wild shape$/i.test(a.el.name));
+  if (elemental) return { text, over: [], uses: 2 };
+  const over: string[] = [];
+  const type = beast.setters.type?.value ?? "",
+    speed = beast.setters.speed?.value ?? "",
+    cr = challenge(beast);
+  if (type && !/beast/i.test(type)) over.push(`it is not a beast (${type.toLowerCase()})`);
+  if (cr !== undefined && cr > cap) over.push(`its challenge rating is ${String(beast.setters.challenge?.value).split(" ")[0]}`);
+  if (!fly && /\bfly\b/i.test(speed)) over.push("it has a flying speed");
+  if (!swim && /\bswim\b/i.test(speed)) over.push("it has a swimming speed");
+  const known = knownForms(r);
+  const druid = r.character.classes.map((c) => r.reg.get(c.classId)).find((e) => e?.name === "Druid");
+  if (isModern(druid) && known.length && !known.some((k) => k.id === beast.id)) over.push("it is not one of your known forms");
+  return { text, over, uses: 1 };
+}
+
+/** The beasts picked as Wild Shape forms on Build. */
+export const knownForms = (r: Resolved): AElement[] =>
+  r.slots
+    .filter((s) => s.rule.type === "Companion" && /^Wild Shape forms/.test(s.rule.name))
+    .flatMap((s) => s.chosen)
+    .flatMap((id) => r.reg.get(id) ?? []);
 
 export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlock {
   const sh = buildSheet(r);

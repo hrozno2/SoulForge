@@ -501,9 +501,22 @@ function buildCasting(r: Resolved): CastingLine[] {
       const cantrips: SpellPick[] = [];
       const granted: SpellPick[] = [];
       const seen = new Set<string>();
-      for (const p of picks) {
-        if (seen.has(p.id)) continue;
-        seen.add(p.id);
+      // A spell picked among the spellbook's (Signature Spells, Spell Mastery) is the spellbook's own spell, on one
+      // row: it takes what that choice gives it (always prepared and outside the count, casts without a slot).
+      const fromBook = new Map(picks.filter((p) => p.inSpellbook).map((p) => [p.id, p]));
+      for (const first of picks) {
+        if (seen.has(first.id)) continue;
+        seen.add(first.id);
+        const more = fromBook.get(first.id);
+        const p: SpellPick =
+          more && more !== first
+            ? {
+                ...first,
+                granted: first.granted || more.granted,
+                ...(more.granted && !first.granted ? { from: more.from } : {}),
+                ...(first.uses || !more.uses ? {} : { uses: more.uses }),
+              }
+            : first;
         const el = r.reg.get(p.id);
         const lvl = parseInt(el?.setters.level?.value ?? "0", 10) || 0;
         const entry = { ...p, prepared: p.granted || prepared.has(p.id) };
@@ -1319,20 +1332,23 @@ function featureAttacks(r: Resolved): AttackLine[] {
       if (onStrike && /^unarmed strike\b/i.test(at.name)) continue;
       if (seenNames.has(at.name.toLowerCase())) continue;
       seenNames.add(at.name.toLowerCase());
-      const abil =
-        at.ability === "spellcasting"
-          ? (r.spellcasting.values().next().value?.ability ?? "")
-          : ((
-              { str: "strength", dex: "dexterity", con: "constitution", int: "intelligence", wis: "wisdom", cha: "charisma" } as Record<
-                string,
-                string
-              >
-            )[at.ability] ?? "");
-      const mod = abil
+      const FULL: Record<string, string> = {
+        str: "strength",
+        dex: "dexterity",
+        con: "constitution",
+        int: "intelligence",
+        wis: "wisdom",
+        cha: "charisma",
+      };
+      const abil = at.ability === "spellcasting" ? (r.spellcasting.values().next().value?.ability ?? "") : (FULL[at.ability] ?? "");
+      const usual = abil
         ? s.get(`${abil}:modifier`)
         : at.ranged
           ? s.get("dexterity:modifier")
           : Math.max(s.get("strength:modifier"), s.get("dexterity:modifier"));
+      // An ability the feature allows in its place ("you can add your Intelligence modifier, instead of Strength or
+      // Dexterity", the Armorer's special weapons), when it is the higher.
+      const mod = at.orAbility && FULL[at.orAbility] ? Math.max(usual, s.get(`${FULL[at.orAbility]}:modifier`)) : usual;
       const kind = at.ranged ? "ranged" : "melee";
       const bonus = mod + s.get("proficiency") + s.get(`${kind}:attack`) + s.get("attack");
       const extra = mod + s.get(`${kind}:damage`) + s.get("damage");
@@ -1347,7 +1363,7 @@ function featureAttacks(r: Resolved): AttackLine[] {
         bonus,
         damage: `${die}${extra ? signed(extra) : ""}`,
         damageType: at.damageType,
-        properties: at.ranged ? "ranged" : "",
+        properties: at.properties ?? (at.ranged ? "ranged" : ""),
         notes: a.el.name,
       });
     }

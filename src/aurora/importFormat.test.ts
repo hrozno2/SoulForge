@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beastsOnly, outdatedFiveTools, FIVETOOLS_IMPORT_FORMAT } from "./content";
+import { outdatedFiveTools, trimBestiary, FIVETOOLS_IMPORT_FORMAT } from "./content";
 import type { SourceConfig } from "./sources";
 
 const src = (files: string[], extra: Partial<SourceConfig> = {}): SourceConfig => ({
@@ -48,7 +48,9 @@ describe("outdated 5e.tools imports", () => {
         { name: "Lich", type: "undead" },
       ],
     });
-    expect((JSON.parse(beastsOnly(text)).monster as { name: string }[]).map((m) => m.name)).toEqual([
+    const files = new Map([["bestiary/bestiary-x.json", text]]);
+    trimBestiary(files);
+    expect((JSON.parse(files.get("bestiary/bestiary-x.json")!).monster as { name: string }[]).map((m) => m.name)).toEqual([
       "Wolf",
       "Steel Defender",
       "Fey Spirit",

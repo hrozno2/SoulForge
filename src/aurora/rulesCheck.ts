@@ -315,7 +315,9 @@ export function checkChoiceWindows(r: Resolved): Finding[] {
     // A required choice always offers something. Options the character's own build rules out (a Wizard's Scholar
     // expertise without any of its skills) leave it asking for nothing, as stillToChoose says for the whole app: by the
     // rules the feature then does nothing. Only a choice with no options at all is a hole in the content.
-    if (!s.rule.optional && s.chosen.length < s.rule.number && s.options.length === 0)
+    // A choice among the spellbook's spells has nothing to take while the spellbook holds no such spell: that is the
+    // spellbook's to fill, not a choice the content left empty.
+    if (!s.rule.optional && !s.rule.inSpellbook && s.chosen.length < s.rule.number && s.options.length === 0)
       add("A required choice has nothing to take", `${s.rule.name} [${s.rule.type}]`);
   }
   return out;
@@ -332,6 +334,8 @@ const titleOf = (s: Resolved["slots"][number]) => ownerTitle(s.rule.name, s.owne
 
 export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string[] {
   const out: string[] = [];
+  // A choice among the spellbook's spells (Signature Spells) picks what the character has, by its rule.
+  if (s.rule.inSpellbook) return out;
   // By concept as well as by id (W6): Aurora's Insight picked where a 5e.tools background grants 5e.tools' Insight is
   // one skill twice. The pick's own grants (an option that gives the skill) and its choice's owner do not count.
   const held = new Map<string, (typeof r.active)[number][]>();
@@ -366,7 +370,9 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
   if (s.rule.type === "Spell" && hasOther) {
     const at = r.slots.indexOf(s);
     for (const id of s.chosen) {
-      const earlier = r.slots.slice(0, at).find((o) => o.rule.type === "Spell" && o.key !== s.key && o.chosen.includes(id));
+      const earlier = r.slots
+        .slice(0, at)
+        .find((o) => o.rule.type === "Spell" && !o.rule.inSpellbook && o.key !== s.key && o.chosen.includes(id));
       if (earlier)
         out.push(
           `${titleOf(s)}: ${r.reg.get(id)?.name} (already learned in ${titleOf(earlier)}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
@@ -503,8 +509,10 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         { label: `Keep the first ${s.rule.number}`, slot: s.key, picks: saved, keep: s.rule.number },
       );
     if (s.rule.optional) continue;
-    if (!s.options.length) add("A required choice has no options", `${titleOf(s)} [${s.rule.type}]`);
-    else if (stillToChoose(s, r)) add("A required choice is not made", `${titleOf(s)}: ${s.chosen.length} of ${s.rule.number}`);
+    // (A choice among the spellbook's spells waits for the spellbook to hold one: its own choices are the ones named.)
+    if (!s.options.length) {
+      if (!s.rule.inSpellbook) add("A required choice has no options", `${titleOf(s)} [${s.rule.type}]`);
+    } else if (stillToChoose(s, r)) add("A required choice is not made", `${titleOf(s)}: ${s.chosen.length} of ${s.rule.number}`);
     const takeOut = (id: string): FindingFix => ({
       label: `Take ${reg.get(id)?.name ?? "it"} out`,
       slot: s.key,

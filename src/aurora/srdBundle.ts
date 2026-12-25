@@ -85,6 +85,19 @@ function withoutTasha(els: AElement[]): AElement[] {
     }));
 }
 
+/**
+ * Where 5e.tools' copy of a 2024 stat block words a line otherwise than the SRD's PDF: the Bat's Bite says "+4 to
+ * hit", the Draconic Spirit's Rend "Melee Attack:", an Owl's Flyby "Opportunity Attacks". Put as the SRD has them, so
+ * the word check below keeps the line; whatever else differs is dropped and listed, as everywhere in the bundle.
+ */
+const SRD_52_WORDING: [RegExp, string][] = [
+  [/(Attack Roll:<\/i> [+-]\d+) to hit,/g, "$1,"],
+  [/<i>Melee Attack:<\/i> (?=Bonus equals)/g, "<i>Melee Attack Roll:</i> "],
+  [/doesn't provoke Opportunity Attacks when it/g, "doesn't provoke an Opportunity Attack when it"],
+];
+/** The parts of a creature's stat block that are sentences. */
+const STAT_BLOCK_TEXT = ["traits", "actions"];
+
 export function srdElements(
   files: Files,
   edition: SrdEdition,
@@ -118,8 +131,21 @@ export function srdElements(
     for (const d of r.dropped) dropped?.push(`${el.type} | ${el.name} | ${d}`);
     return r.html;
   };
+  // A creature's words are in its stat block, which gets the same check as a description.
+  const statBlock = (el: AElement) => {
+    if (el.type !== "Companion" || !corpus) return {};
+    const setters = { ...el.setters };
+    for (const k of STAT_BLOCK_TEXT) {
+      const was = setters[k]?.value;
+      if (!was) continue;
+      const worded = edition === "5.2" ? SRD_52_WORDING.reduce((t, [from, to]) => t.replace(from, to), was) : was;
+      setters[k] = { ...setters[k], value: text(el, worded) };
+    }
+    return { setters };
+  };
   return following.map((el) => ({
     ...el,
+    ...statBlock(el),
     // What came from the PDF is the SRD's by definition.
     description: el.description && !fromPdf.has(el) ? text(el, el.description) : el.description,
     ...(el.sheet

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NOT_IN_SRD, OWN_OPTIONS, SRD_SOURCE, srdElements, srdFiles, type SrdEdition } from "./srdBundle";
-import { srdCorpus, srdDescription } from "./srdText";
+import { squash, srdCorpus, srdDescription } from "./srdText";
 import { SRD_ATTRIBUTION } from "./srdAttribution";
 import { ARegistry } from "./registry";
 import { randomCharacter } from "./randomCharacter";
@@ -87,7 +87,10 @@ describe.skipIf(!C || process.env.RULES_TIER !== "srd-bundle")("the bundle", () 
   if (C)
     for (const f of walkDir(dir, ".json")) {
       const rel = relative(dir, f);
-      if (!/index\.json$/.test(rel) && !rel.startsWith("bestiary")) raw[rel] = JSON.parse(readFileSync(f, "utf8"));
+      // The bestiary's creatures too (not its lore, side data or lair groups): the SRD has its beasts and the
+      // creatures its spells call, and without them a new install's Druid had no form to take (audit 2026-12-24).
+      if (!/index\.json$/.test(rel) && (!rel.startsWith("bestiary") || /^bestiary\/bestiary-/.test(rel)))
+        raw[rel] = JSON.parse(readFileSync(f, "utf8"));
     }
   for (const edition of ["5.1", "5.2"] as SrdEdition[]) {
     it(`SRD ${edition} stands alone and names nothing outside the SRD`, () => {
@@ -270,6 +273,15 @@ describe.skipIf(!C || process.env.RULES_TIER !== "srd-bundle")("the bundle", () 
       expect(otherSource).toEqual([]);
       expect(lines).toEqual([]);
       expect(findings).toEqual([]);
+      // The creatures: each one the SRD names, with a whole stat block, of which the word check dropped nothing (a
+      // dropped sentence would leave a bite that does not say what it does).
+      const creatures = elements.filter((e) => e.type === "Companion");
+      expect(creatures.length).toBeGreaterThanOrEqual(90);
+      expect(creatures.filter((e) => !corpus.includes(squash(e.name))).map((e) => e.name)).toEqual([]);
+      expect(creatures.filter((e) => !e.setters.type?.value || !e.setters.ac?.value || !e.setters.hp?.value).map((e) => e.name)).toEqual(
+        [],
+      );
+      expect(dropped.filter((d) => d.startsWith("Companion |"))).toEqual([]);
       // Only a bundle that passed reaches the app.
       mkdirSync("public/srd", { recursive: true });
       writeFileSync(join("public/srd", `srd-${edition}.json`), bundle);

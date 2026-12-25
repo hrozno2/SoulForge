@@ -4,7 +4,6 @@ import { join, relative } from "node:path";
 import { nodeXml } from "../aurora/fixture";
 import { parseElementsXml } from "../aurora/parse";
 import { ARegistry } from "../aurora/registry";
-import { beastsOnly } from "../aurora/content";
 import { convertFiveTools } from "../aurora/fivetools";
 import { newCharacter, type Character } from "../aurora/character";
 import { resolve } from "../aurora/engine";
@@ -35,11 +34,10 @@ export function loadTestContent(cache: string): ARegistry {
   if (existsSync(dir))
     for (const f of walkDir(dir, ".json")) {
       const rel = relative(dir, f);
-      // The bestiary as the app keeps it (beasts and summoned creatures), so a 2024 Battle Smith finds its own Steel
-      // Defender with Aurora loaded too; left out, it took Aurora's 2014 one.
+      // The bestiary as the importer stored it (its cut is made when the files are fetched: content.ts trimBestiary),
+      // so a 2024 Battle Smith finds its own Steel Defender with Aurora loaded too; left out, it took Aurora's 2014 one.
       if (/index\.json$/.test(rel) || /^bestiary\/(?:fluff|foundry|legendary)/.test(rel)) continue;
-      const text = readFileSync(f, "utf8");
-      json[rel] = JSON.parse(rel.startsWith("bestiary/") ? beastsOnly(text) : text);
+      json[rel] = JSON.parse(readFileSync(f, "utf8"));
     }
   reg.addElements(convertFiveTools({ files: json as never }));
   reg.build();
@@ -68,12 +66,11 @@ export function loadContentSet(cache: string, set: ContentSet): ARegistry {
   } else if (set === "5etools") {
     const dir = join(cache, "5etools-data");
     const json: Record<string, unknown> = {};
-    // As the app loads it: the bestiary's beasts only (Wild Shape's forms, companions).
+    // As the app loads it: the bestiary as the importer stored it (cut when fetched: content.ts trimBestiary).
     for (const f of walkDir(dir, ".json")) {
       const rel = relative(dir, f);
       if (/index\.json$/.test(rel) || /^bestiary\/(?:fluff|foundry|legendary)/.test(rel)) continue;
-      const text = readFileSync(f, "utf8");
-      json[rel] = JSON.parse(rel.startsWith("bestiary/") ? beastsOnly(text) : text);
+      json[rel] = JSON.parse(readFileSync(f, "utf8"));
     }
     reg.addElements(convertFiveTools({ files: json as never }));
   } else {

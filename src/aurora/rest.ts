@@ -116,6 +116,9 @@ export const restoreSlots = (play: PlayState): PlayState => ({ ...play, slotsUse
 /** Where the casts of a spell that needs no slot are counted (with the feature uses, so a long rest returns them). */
 export const freeCastKey = (spellId: string) => `spell:${spellId}`;
 
+/** A spell its giver lets the character cast at will (a Wizard's Spell Mastery): no slot, and nothing to count. */
+export const castsAtWill = (uses: string | undefined): boolean => /^at will\b/i.test(uses ?? "");
+
 export function shortRest(ch: Character, sheet: SheetData): Character {
   const uses = { ...ch.play.featureUses };
   for (const f of sheet.features) {

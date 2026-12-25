@@ -583,6 +583,71 @@ function spellsCarryUses(el: AElement, out: AElement[]): boolean {
   return sets.length > 0 && out.some((o) => o.type === "Spell Set" && o.supports.some((t) => sets.includes(t)) && own(o));
 }
 
+/**
+ * A choice among the spells of the class's spellbook, from the feature's text: "Choose a 1st-level wizard spell and a
+ * 2nd-level wizard spell that are in your spellbook" (Spell Mastery, PHB p.115), "Choose two level 3 spells in your
+ * spellbook as your signature spells" (Signature Spells, PHB 2024 p.167). Neither had a choice: nothing could be cast
+ * at will, no signature spell was always prepared, and the rules check asked for nothing (audit 2026-12-24). One
+ * choice for each spell level the text names, and what the text gives the chosen spells goes with it: "You always
+ * have these spells prepared", "cast each of them once ... without expending a spell slot" (once each, back on the
+ * rest the text names), "cast them at their lowest level without expending a spell slot" (at will), "that have a
+ * casting time of an action". Run before `applyTextUses`, so the spells' own casts are not counted a second time on
+ * the feature. Returns how many features it read.
+ */
+export function applySpellbookChoices(out: AElement[]): number {
+  const reader = "a choice among the spells of the spellbook";
+  let n = 0;
+  const giverOf = new Map<string, string>();
+  for (const o of out) for (const r of o.rules) if (r.kind === "grant" && r.id && !giverOf.has(r.id)) giverOf.set(r.id, o.id);
+  let byId: Map<string, AElement> | undefined;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    const text = plain(textOf(el));
+    const m = /\bchoose\b([^.]*?\bspells?)(?: that are)? in your spellbook\b([^.]*)\./i.exec(text);
+    if (!m) continue;
+    const parts = [...m[1].matchAll(/\b(an?|one|two|three|four|\d+) (?:(\d)(?:st|nd|rd|th)-level|level (\d))\b/gi)].map((x) => ({
+      number: /^an?$/i.test(x[1]) ? 1 : count(x[1]),
+      level: Number(x[2] ?? x[3]),
+    }));
+    if (!parts.length) continue;
+    if (el.rules.some((r) => r.kind === "select" && r.type === "Spell")) {
+      note(reader, el, false);
+      continue;
+    }
+    // The spellbook is the one of the class that gives the feature.
+    byId ??= new Map(out.map((o) => [o.id, o]));
+    let casting: string | undefined;
+    for (let id = giverOf.get(el.id), step = 0; id && step < 6 && !casting; id = giverOf.get(id), step++)
+      casting = byId.get(id)?.spellcasting?.name;
+    if (!casting) continue;
+    const prepared = /\byou always have (?:these|those|the chosen|both) spells prepared\b/i.test(text);
+    const noSlot = /\bwithout (?:expending|using) a spell slot\b/i.test(text);
+    const once = /\bcast (?:each|either) of them once\b|\bcast (?:it|them|each spell|either spell) once\b/i.test(text);
+    const uses = !noSlot ? undefined : once ? `1/${recoveryFromText(text) ?? "Long Rest"}` : "At will";
+    const action = /\bcasting time of (?:an|one|1) action\b/i.test(m[2]);
+    el.rules = [
+      ...el.rules,
+      ...parts.map(
+        (p) =>
+          ({
+            kind: "select",
+            type: "Spell",
+            name: `${el.name}: level ${p.level} spell${p.number > 1 ? "s" : ""}`,
+            supports: `$(spellcasting:list), ${p.level}${action ? ", action casting time" : ""}`,
+            number: p.number,
+            spellcasting: casting,
+            inSpellbook: true,
+            ...(prepared ? { prepared: true } : {}),
+            ...(uses ? { uses } : {}),
+          }) as ARule,
+      ),
+    ];
+    note(reader, el, true);
+    n++;
+  }
+  return n;
+}
+
 /** Gives each 5e.tools feature without a usage line the one its text states. Returns how many it gave. */
 export function applyTextUses(out: AElement[]): number {
   let n = 0;
@@ -905,19 +970,102 @@ export function applyTextDiceSteps(out: AElement[]): number {
   return n;
 }
 
+const SIMPLE_WEAPON = /\bcounts as an? simple (melee|ranged) weapon\b/i;
+
+/**
+ * Weapons a feature's own text makes: "Each of the armor's gauntlets counts as a simple melee weapon..., and it deals
+ * 1d8 thunder damage on a hit" (the Armorer's models, Tasha's and the 2025 book), "you manifest a natural weapon. It
+ * counts as a simple melee weapon for you" with a bite, claws and a tail that each deal their damage on a hit (Path of
+ * the Beast), a Dhampir's bite. One attack for each damage "on a hit" the text states, named by the heading it stands
+ * under (a list item's "Thunder Pulse.") or else by the feature. A simple weapon without finesse: Strength in melee,
+ * Dexterity at range, unless the text names the ability ("You add your Constitution modifier, instead of your Strength
+ * modifier, to the attack and damage rolls"). None of them had an attack line (audit 2026-12-24).
+ */
+export function weaponsFromText(name: string, html: string): NonNullable<AElement["attacks"]> {
+  if (!SIMPLE_WEAPON.test(plain(html))) return [];
+  // The text by heading: what stands before the first one is the feature's own.
+  const parts: { title: string; text: string }[] = [];
+  let at = 0,
+    title = "";
+  for (const m of html.matchAll(/<h5>([^<]+)<\/h5>|<b>([^<]+?)\.?<\/b>/g)) {
+    parts.push({ title, text: plain(html.slice(at, m.index)) });
+    title = (m[1] ?? m[2]).trim();
+    at = m.index + m[0].length;
+  }
+  parts.push({ title, text: plain(html.slice(at)) });
+  const kindOf = (t: string) => SIMPLE_WEAPON.exec(t)?.[1].toLowerCase();
+  const abil = Object.keys(ABBR).join("|");
+  const named = new RegExp(
+    `\\byou add your (${abil}) modifier(?:, instead of your (?:${abil}) modifier,)? to the attack and damage rolls`,
+    "i",
+  );
+  const out: NonNullable<AElement["attacks"]> = [];
+  for (const p of parts) {
+    const hit = new RegExp(`\\bdeals? (\\d+d\\d+) (${DAMAGE_TYPES}) damage on a hit\\b`, "i").exec(p.text);
+    const kind = kindOf(p.text) ?? kindOf(parts[0].text);
+    if (!hit || !kind) continue;
+    const ranged = kind === "ranged";
+    const range = /\bnormal range of (\d+) feet and a long range of (\d+) feet\b/i.exec(p.text);
+    const own = named.exec(p.text) ?? named.exec(parts[0].text);
+    out.push({
+      name: p.title || name,
+      die: hit[1],
+      damageType: hit[2].toLowerCase(),
+      ability: own ? ABBR[own[1].toLowerCase()] : ranged ? "dex" : "str",
+      ranged,
+      properties: ["simple", range ? `range ${range[1]}/${range[2]}` : "", /\breach property\b/i.test(p.text) ? "reach" : ""]
+        .filter(Boolean)
+        .join(", "),
+    });
+  }
+  return out;
+}
+
+/**
+ * "Each model includes a special weapon. When you attack with that weapon, you can add your Intelligence modifier,
+ * instead of Strength or Dexterity, to the attack and damage rolls" (the Armorer's Armor Model, both books): the
+ * ability the weapons of that feature's options may use instead. Undefined when the text allows none.
+ */
+export function specialWeaponAbility(text: string): string | undefined {
+  const m = new RegExp(
+    `\\bspecial weapon\\b[^.]*\\.[^.]*\\byou can add your (${ABILITY}) modifier, instead of (?:your )?Strength or Dexterity(?: modifier)?, to the attack and damage rolls`,
+    "i",
+  ).exec(text);
+  return m ? ABBR[m[1].toLowerCase()] : undefined;
+}
+
 /** Gives each 5e.tools feature without an attack the one its text states. Returns how many it gave. */
 export function applyTextAttacks(out: AElement[]): number {
   let n = 0;
+  const fromText = new Set<AElement>();
   for (const el of out) {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
     const hasAttack = !!el.attacks?.length;
     if (hasAttack && !textTally.on) continue;
-    const a = attackFromText(el.name.replace(/\s*\(.*\)\s*$/, ""), plain(textOf(el)));
-    if (!a) continue;
-    note("an attack of the feature's own", el, !hasAttack);
+    const name = el.name.replace(/\s*\(.*\)\s*$/, "");
+    const a = attackFromText(name, plain(textOf(el)));
+    const weapons = a ? [] : weaponsFromText(name, textOf(el));
+    if (!a && !weapons.length) continue;
+    note(a ? "an attack of the feature's own" : "a weapon the feature makes", el, !hasAttack);
     if (hasAttack) continue;
-    el.attacks = [a];
+    el.attacks = a ? [a] : weapons;
+    if (!a) fromText.add(el);
     n++;
+  }
+  // The ability a feature allows for "that weapon" goes to the weapons of the same subclass (the nearest ids).
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type) || !fromText.size) continue;
+    const or = specialWeaponAbility(plain(textOf(el)));
+    if (!or) continue;
+    const cut = el.id.lastIndexOf(
+      el.name
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "_")
+        .replace(/^_|_$/g, ""),
+    );
+    if (cut <= 0) continue;
+    for (const w of fromText)
+      if (w.id.startsWith(el.id.slice(0, cut)) && w.source === el.source) w.attacks = w.attacks!.map((x) => ({ ...x, orAbility: or }));
   }
   return n;
 }

@@ -6176,6 +6176,11 @@ body::after {
   justify-self: start;
   text-align: left;
 }
+.inv-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .feature-row:not(.spell-row) {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;

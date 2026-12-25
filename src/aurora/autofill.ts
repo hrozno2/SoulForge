@@ -29,7 +29,8 @@ export function autoFill(
         !s.rule.optional &&
         s.chosen.length < s.rule.number &&
         s.options.length > 0 &&
-        s.options.every((o) => s.chosen.includes(o.id) || s.blocked.has(o.id) || r.ids.has(o.id));
+        // (A choice among the spellbook's spells is made from what the character has.)
+        s.options.every((o) => s.chosen.includes(o.id) || s.blocked.has(o.id) || (!s.rule.inSpellbook && r.ids.has(o.id)));
       return n + s.chosen.filter((id) => s.blocked.has(id)).length + (dead ? 1 : 0) + repeatedPicks(r, s).length;
     }, 0);
   // Level by level, the way a player builds: origin and level 1 first, then each level's new choices, judged against
@@ -138,11 +139,13 @@ export function autoFill(
                 .map((e) => e!.name),
             )
           : new Set<string>();
+      // A choice among the spellbook's spells (Signature Spells) picks from what the character has.
       const had = (o: (typeof open.options)[number]) =>
-        r.ids.has(o.id) ||
-        later.has(o.id) ||
-        (o.type === "Feat" && laterFeats.has(o.name) && !featRepeatable(reg, o.name)) ||
-        (!!conceptOf(o) && (hadConcepts.has(conceptOf(o)) || laterConcepts.has(conceptOf(o))));
+        !open.rule.inSpellbook &&
+        (r.ids.has(o.id) ||
+          later.has(o.id) ||
+          (o.type === "Feat" && laterFeats.has(o.name) && !featRepeatable(reg, o.name)) ||
+          (!!conceptOf(o) && (hadConcepts.has(conceptOf(o)) || laterConcepts.has(conceptOf(o)))));
       const free = open.options.filter(
         (o) => !taken.has(o.id) && !open.blocked.has(o.id) && !o.comingSoon && !had(o) && !bad.has(`${open.key} ${o.id}`),
       );

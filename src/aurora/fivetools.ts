@@ -14,6 +14,7 @@ import {
   applyArmorBonus,
   applyItemConditions,
   applyCompanionBonus,
+  applySpellbookChoices,
   applyTextAttacks,
   applyTextDc,
   applyTextStats,
@@ -166,6 +167,28 @@ function tagOnce(raw: string): string {
         };
         return `<i>${map[t] ?? "Attack:"}</i>`;
       })
+      // The 2024 stat block's own tags. Unread, a Badger's Bite was "m +2, reach 5 ft." and a breath weapon's save
+      // "{@actSaveFail} 24 (7d6) Bludgeoning damage" (audit 2026-12-24).
+      .replace(/\{@atkr ([^{}]*)\}/g, (_m, t: string) => {
+        const map: Record<string, string> = { m: "Melee", r: "Ranged", "m,r": "Melee or Ranged" };
+        return `<i>${map[t.trim()] ? `${map[t.trim()]} ` : ""}Attack Roll:</i>`;
+      })
+      .replace(/\{@actSave (\w+)\}/g, (_m, a: string) => {
+        const full = ABIL[a.toLowerCase()] ?? a;
+        return `<i>${full[0].toUpperCase()}${full.slice(1)} Saving Throw:</i>`;
+      })
+      .replace(
+        /\{@actSaveFail(?:\s+(\d))?\}/g,
+        (_m, n?: string) => `<i>${["", "First ", "Second ", "Third "][Number(n ?? 0)] ?? ""}Failure:</i>`,
+      )
+      .replace(/\{@actSaveFailBy ([^{}]*)\}/g, "<i>Failure by $1 or More:</i>")
+      .replace(/\{@actSaveSuccessOrFail\}/g, "<i>Failure or Success:</i>")
+      .replace(/\{@actSaveSuccess\}/g, "<i>Success:</i>")
+      .replace(/\{@actTrigger\}/g, "<i>Trigger:</i>")
+      .replace(/\{@actResponse[^{}]*\}/g, "<i>Response:</i>")
+      .replace(/\{@hom\}/g, "<i>Hit or Miss:</i> ")
+      .replace(/\{@recharge(?:\s+(\d))?\}/g, (_m, n?: string) => (n && n !== "6" ? `(Recharge ${n}–6)` : "(Recharge 6)"))
+      .replace(/\{@dcYourSpellSave[^{}]*\}/g, "your spell save DC")
       .replace(/\{@(b|bold)\s+([^{}]*)\}/g, "<b>$2</b>")
       .replace(/\{@(i|italic)\s+([^{}]*)\}/g, "<i>$2</i>")
       .replace(/\{@dc\s+([^{}|]*)[^{}]*\}/g, "DC $1")
@@ -173,7 +196,10 @@ function tagOnce(raw: string): string {
       // A summoned creature's attack is its summoner's spell attack ("{@hitYourSpellAttack}", the Steel Defender).
       .replace(/\{@hitYourSpellAttack(?:\s+([^{}|]*))?[^{}]*\}/g, (_m, shown?: string) => shown?.trim() || "your spell attack modifier")
       // "{@damage 2d6|shown}": the roll, or what the text shows instead.
-      .replace(/\{@(?:damage|dice)\s+([^{}|]*)(?:\|([^{}|]*))?[^{}]*\}/g, (_m, roll: string, shown?: string) => shown || roll)
+      // A summoned creature's roll grows with the spell that called it ("1d6 + 4 + summonSpellLevel").
+      .replace(/\{@(?:damage|dice)\s+([^{}|]*)(?:\|([^{}|]*))?[^{}]*\}/g, (_m, roll: string, shown?: string) =>
+        (shown || roll).replace(/summonSpellLevel/g, "the spell's level").replace(/summonClassLevel/g, "your class level"),
+      )
       // "{@scaledamage 8d6|3-9|1d6}": the first part is the spell's whole damage, the last what each slot level adds.
       .replace(/\{@(?:scaledamage|scaledice)\s+([^{}|]*)\|[^{}|]*\|([^{}|]*)[^{}]*\}/g, "$2")
       .replace(/\{@chance\s+([^{}|]*)(?:\|([^{}|]*))?[^{}]*\}/g, (_m, n: string, shown?: string) => shown || `${n} percent`)
@@ -2478,6 +2504,7 @@ function featureElement(f: J, kind: string, type: string, id: string, ctx: Ctx, 
       : []),
     ...noted("proficiencies worded in entries", f, type, textProficiencies(f.entries, out, fb), fb.length > 0),
     ...creatureChoiceRules(f),
+    ...familiarFormRules(f),
     ...castableSpells(f, type),
   ];
   if (ctx) for (const rule of fb) (ctx.fallbacks ??= []).push({ to: id, rule });
@@ -3263,6 +3290,9 @@ function mod(h: J): string {
   return String(h);
 }
 
+/** A creature entry that is still a copy of one the data does not hold: it states no type, armor class or hit points. */
+export const statless = (m: J): boolean => !!m?._copy && (m.type === undefined || m.ac === undefined || m.hp === undefined);
+
 function convertMonster(m: J, ctx: Ctx): AElement {
   // A summoned creature's numbers are formulas over its summoner ("13 + PB (natural armor)", "5 + five times your
   // ranger level"), in "special"; the companion card works them out (forms.ts companionFormula). Read only as numbers,
@@ -3273,7 +3303,10 @@ function convertMonster(m: J, ctx: Ctx): AElement {
         .map(([k, v]) => `${k === "walk" ? "" : `${k} `}${typeof v === "object" ? (v as J).number : v} ft.`.trim())
         .join(", ")
     : "";
-  const type = typeof m.type === "object" ? m.type.type : m.type;
+  // A type the summoner chooses ("{choose: [celestial, fey, fiend]}", the 2024 Find Steed's Otherworldly Steed) reads
+  // as its options; it was "[object Object]" on the stat block.
+  const kind = typeof m.type === "object" && m.type ? m.type.type : m.type;
+  const type = Array.isArray(kind?.choose) ? kind.choose.join(" or ") : kind;
   const act = (m.action ?? [])
     .map((a: J) => `<p><b>${inlineHtml(a.name)}.</b> ${entriesHtml(a.entries).replace(/^<p>|<\/p>$/g, "")}</p>`)
     .join("");
@@ -3366,7 +3399,7 @@ export function creatureChoiceRules(f: J): ARule[] {
   const rules: ARule[] = [];
   for (const sentence of raw.split(/(?<=[.!?])\s+|","/)) {
     // "When you cast the spell, you choose one of … {@creature Skeleton} or {@creature Zombie}" (Necromancy Spellbook,
-    // Pact of the Chain) is a choice made in play, not one the character holds.
+    // Pact of the Chain) is a choice made in play, not one the character holds: an optional one (familiarFormRules).
     if (!/\bchoose\b/i.test(sentence) || /\bwhen(?:ever)? you (?:cast|summon|use|activate)\b/i.test(sentence)) continue;
     const named = [...sentence.matchAll(/\{@creature ([^|}]+)(?:\|([^|}]*))?[^}]*\}/g)];
     if (named.length >= 2 && /\bor\b/.test(sentence)) {
@@ -3420,6 +3453,35 @@ export function creatureChoiceRules(f: J): ARule[] {
       rules.push({ kind: "select", type: "Companion", name: String(f.name), supports: parts.join(","), number: 1 } as ARule);
   }
   return rules;
+}
+
+/**
+ * The special forms a feature adds to a familiar: "When you cast the spell, you can choose one of the normal forms for
+ * your familiar or one of the following special forms: {@creature imp}, {@creature pseudodragon}, {@creature quasit},
+ * or {@creature sprite}" (Pact of the Chain in both Player's Handbooks, the Necromancy Spellbook). The form is chosen
+ * when the spell is cast, so the choice is optional; the creature picked prints with the sheet as a companion does.
+ * It has the name Plutonium's summon data gives the 2024 pact's, so a form already picked stays picked; the 2014
+ * pact, which has no such data, had no choice at all (audit 2026-12-24). A creature tag without a book is the
+ * Monster Manual's (5e.tools' rule), so the 2014 pact never takes the 2024 creature of the same name.
+ */
+export function familiarFormRules(f: J): ARule[] {
+  for (const sentence of JSON.stringify(f.entries ?? []).split(/(?<=[.!?])\s+|","/)) {
+    const at = sentence.search(/\bspecial forms?:/i);
+    if (at < 0) continue;
+    const named = [...sentence.slice(at).matchAll(/\{@creature ([^|}]+)(?:\|([^|}]*))?[^}]*\}/g)];
+    if (!named.length) continue;
+    return [
+      {
+        kind: "select",
+        type: "Companion",
+        name: `${f.name}: companion`,
+        supports: named.map((m) => `CREATUREREF:${m[1].trim().toLowerCase()}|${(m[2] ?? "").trim().toLowerCase() || "mm"}`).join("|"),
+        number: 1,
+        optional: true,
+      } as ARule,
+    ];
+  }
+  return [];
 }
 
 // classes -------------------------------------------------------------
@@ -4787,7 +4849,7 @@ function convertOptionalFeature(o: J, ctx: Ctx): AElement {
   const pre = (o.prerequisite as J[] | undefined) ?? [];
   const lv = pre.map((p) => p.level?.level).find((n) => typeof n === "number") as number | undefined;
   const rules = additionalSpellRules(o.additionalSpells, o.name, o.source).rules;
-  rules.push(...optionalFeatureRules(o, rules));
+  rules.push(...optionalFeatureRules(o, rules), ...familiarFormRules(o));
   // A feat the option gives outright, by category (the 2024 invocation Lessons of the First Ones: "one Origin feat of
   // your choice", progression "*"). Unread, the invocation gave nothing on 5e.tools content (found 2026-11-12, when
   // a moved Warlock's origin feat had no place).
@@ -4813,6 +4875,181 @@ function convertOptionalFeature(o: J, ctx: Ctx): AElement {
     sheet: { display: true, descriptions: [{ text: html }] },
     setters: lv ? { level: set(String(lv)) } : {},
   });
+}
+
+/** An option its text lets a character take again ("You can learn this infusion multiple times", "gain this … more than once"). */
+const repeatableOption = (o: J): boolean =>
+  /\byou can (?:learn|gain|take|select|choose) this \w+ (?:multiple times|more than once)\b/i.test(JSON.stringify(o.entries ?? []));
+
+/** Repeat copies of an option: as many as the most a class knows (twelve infusions, ten invocations). */
+const OPTION_COPIES = 12;
+
+/**
+ * An option taken again with a choice of its own each time (Replicate Magic Item's item, Lessons of the First Ones'
+ * Origin feat): numbered copies, as a repeatable feat has, since an element counts once. The builder offers one copy
+ * at a time. The copies' text is the first's, so the sheet does not print it again. An option that is taken again for
+ * a thing it does not ask (the 2024 Agonizing Blast's other cantrip) has none: two would read the same.
+ */
+function repeatedOption(o: J, el: AElement): AElement[] {
+  if (!repeatableOption(o)) return [el];
+  const items = !!planTables(o.entries).length;
+  if (items)
+    el.rules.push({
+      kind: "select",
+      type: "Optional Feature",
+      name: `${el.name}: item`,
+      supports: planTag(o.name, o.source),
+      number: 1,
+      allowReplace: true,
+    } as ARule);
+  if (!el.rules.some((r) => r.kind === "select")) return [el];
+  return repeatIds(el.id, OPTION_COPIES).map((id, i) =>
+    i === 0
+      ? el
+      : {
+          ...el,
+          id,
+          rules: el.rules.map((r) => ({ ...r })),
+          setters: { ...el.setters },
+          compendiumHidden: true,
+          sheet: { ...el.sheet!, display: false },
+        },
+  );
+}
+
+/** The tag an option for one item offers to the feature that makes it. */
+const planTag = (name: string, source: string) => `5et plans ${name} ${source}`.toLowerCase();
+
+/** The tables of magic items a feature can make: "Replicable Items (6th-Level Artificer)", "Magic Item Plans (Artificer Level 6+)". */
+function planTables(entries: unknown): { level: number; rows: J[] }[] {
+  const found: { level: number; rows: J[] }[] = [];
+  const visit = (x: unknown): void => {
+    if (Array.isArray(x)) return x.forEach(visit);
+    if (!x || typeof x !== "object") return;
+    const t = x as J;
+    const level = /\((?:(\d+)(?:st|nd|rd|th)-level \w+|\w+ level (\d+)\+?)\)/i.exec(String(t.caption ?? ""));
+    if (t.type === "table" && level && /^magic item\b/i.test(stripTags(String(t.colLabels?.[0] ?? ""))))
+      found.push({ level: Number(level[1] ?? level[2]), rows: t.rows ?? [] });
+    else visit(t.entries ?? t.items);
+  };
+  visit(entries);
+  return found;
+}
+
+/**
+ * One option for each magic item a feature can make, for its choice: Tasha's Replicate Magic Item ("each time you do
+ * so, choose a magic item that you can make with it") and the 2025 Artificer's Replicate Magic Item ("choose four plans
+ * to learn", and more by the Plans Known column). The items are those the feature's tables name, at the class level of
+ * their table, and the kinds it names by a filter ("common magic items ... not including potions or scrolls", "Uncommon
+ * Wondrous Item that isn't cursed"). Neither had a choice: the sheet had the tables as text (audit 2026-12-24).
+ * An option is the item's book's, so a 2014 choice offers no 2024 item and hidden books hide theirs; it is a feature
+ * and not the item, which the player adds to the inventory while it exists.
+ */
+function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]): void {
+  const features = all.flatMap(([, j]) => [
+    ...((j?.optionalfeature as J[]) ?? []).filter(repeatableOption).map((f) => ({ f, cls: undefined as J | undefined })),
+    ...((j?.classFeature as J[]) ?? []).map((f) => ({ f, cls: classes.find((c) => c.name === f.className && c.source === f.classSource) })),
+  ]);
+  // The 2024 rules' books, by their code or their release (as edition.ts stamps them).
+  const released = new Map<string, string>();
+  for (const [, j] of all)
+    for (const b of [...((j?.book as J[]) ?? []), ...((j?.adventure as J[]) ?? [])]) released.set(String(b.id), String(b.published ?? ""));
+  const modern = (source: unknown) =>
+    isModern({ id: "", source: String(source) }) || Number(released.get(String(source))?.replace(/-/g, "") ?? 0) >= RULES_2024;
+  let items: { raw: J; el?: AElement }[] | undefined;
+  const byRef = new Map<string, { raw: J; el?: AElement }>();
+  const key = (name: unknown, source: unknown) => `${name}|${source}`.toLowerCase();
+  for (const { f, cls } of features) {
+    const tables = planTables(f.entries);
+    if (!tables.length) continue;
+    if (!items) {
+      const made = new Map(out.filter((e) => e.id.startsWith("ID_5ET_ITEM_")).map((e) => [e.id, e]));
+      items = all.flatMap(([, j]) => [
+        ...[...((j?.item as J[]) ?? []), ...((j?.itemGroup as J[]) ?? []).map((g) => ({ ...g, group: true }))].map((raw: J) => ({
+          raw,
+          el: made.get(ftId("ITEM", raw.name, raw.source)),
+        })),
+        // A kind of item over many base items ("+1 Weapon", "Moon-Touched Sword") is one plan.
+        ...((j?.magicvariant as J[]) ?? [])
+          .filter((v) => v.inherits?.source)
+          .map((v) => ({ raw: { ...v.inherits, name: v.name, entries: v.inherits.entries ?? v.entries } as J })),
+      ]);
+      for (const i of items) if (!byRef.has(key(i.raw.name, i.raw.source))) byRef.set(key(i.raw.name, i.raw.source), i);
+    }
+    const ofFeature = new Map<string, { raw: J; el?: AElement; level: number }>();
+    const add = (i: { raw: J; el?: AElement }, level: number) => {
+      const k = key(i.raw.name, i.raw.source);
+      const had = ofFeature.get(k);
+      if (!had || had.level > level) ofFeature.set(k, { ...i, level });
+    };
+    const cells = tables.flatMap((t) =>
+      t.rows.map((r) => ({ level: t.level, cell: String((Array.isArray(r) ? r : (r?.row ?? []))[0] ?? "") })),
+    );
+    const first = Math.min(...tables.map((t) => t.level));
+    // A kind named in the text and not in a table ("alternatively, ... common magic items") is open from the first table's level.
+    const words = JSON.stringify(f.entries, (k, v) => (k === "rows" ? undefined : v));
+    for (const m of words.matchAll(/\{@filter [^|}]+\|items\|[^}]*\}/g)) cells.push({ level: first, cell: m[0] });
+    for (const { level, cell } of cells) {
+      const ref = /\{@item ([^|}]+)(?:\|([^|}]*))?/.exec(cell);
+      if (ref) {
+        const [name, source] = [ref[1].trim(), ref[2]?.trim() || "DMG"];
+        add(byRef.get(key(name, source)) ?? { raw: { name: titleCase(name), source, entries: [] } }, level);
+        continue;
+      }
+      const filter = /\{@filter [^|}]+\|items\|([^}]*)\}/.exec(cell)?.[1];
+      if (!filter) continue;
+      const want = Object.fromEntries(filter.split("|").map((p) => p.split("=") as [string, string]));
+      const types = (want.type ?? "").split(";").filter(Boolean);
+      for (const i of items) {
+        const kind = String(i.raw.type ?? "").split("|")[0];
+        if (i.raw.group || String(i.raw.rarity ?? "").toLowerCase() !== want.rarity) continue;
+        if ((types.includes("!potion") && kind === "P") || (types.includes("!scroll") && kind === "SC")) continue;
+        if (types.includes("wondrous item") && !i.raw.wondrous) continue;
+        if (/!cursed/.test(want.miscellaneous ?? "") && i.raw.curse) continue;
+        add(i, level);
+      }
+    }
+    const tag = planTag(f.name, f.source);
+    // The id has the item's book and not the feature's, whose code would make every option a 2024 one (edition.ts).
+    const old = !modern(f.source);
+    const own = slug(`${f.name} ${old ? "A" : "B"}`);
+    // One option of a name for each edition: a later book's reprint of an item is the same plan. The core book's first.
+    const core = (source: unknown) => (/^X?DMG$/.test(String(source)) ? 0 : 1);
+    const had = new Set<string>();
+    for (const { raw, el, level } of [...ofFeature.values()].sort((a, b) => core(a.raw.source) - core(b.raw.source))) {
+      const once = `${String(raw.name).toLowerCase()}|${modern(raw.source)}`;
+      if ((old && modern(raw.source)) || had.has(once)) continue;
+      had.add(once);
+      const source = srcName(ctx, raw.source);
+      const html =
+        el?.description || entriesHtml(withItemEntries(raw, ctx).entries) || `<p>${esc(String(raw.name))}, made with ${esc(f.name)}.</p>`;
+      out.push(
+        base(ftId(`PLAN_${own}`, raw.name, raw.source), raw.name, "Optional Feature", source, {
+          compendiumHidden: true,
+          supports: [tag],
+          requirements: `[level:${level}]`,
+          description: html,
+          sheet: { display: true, alt: `${f.name} (${plainName(raw.name)})`, descriptions: [{ text: html }] },
+        }),
+      );
+    }
+    // The 2025 Artificer's plans: how many, by the class table; one can be replaced at every level.
+    const known = cls && tableColumn(cls, /^plans known/i);
+    const feature = known && out.find((e) => e.id === ftId("CF", `${f.className} ${f.name}`, f.source, String(f.level)));
+    if (feature)
+      deltas(known).forEach((n, i) => {
+        if (n > 0)
+          feature.rules.push({
+            kind: "select",
+            type: "Optional Feature",
+            name: "Magic Item Plans",
+            supports: tag,
+            number: n,
+            level: i + 1,
+            allowReplace: true,
+          } as ARule);
+      });
+  }
 }
 
 /**
@@ -5111,7 +5348,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
         }
       }
     }
-    for (const o of json.optionalfeature ?? []) out.push(convertOptionalFeature(o, ctx));
+    for (const o of json.optionalfeature ?? []) out.push(...repeatedOption(o, convertOptionalFeature(o, ctx)));
     // One element per language name. Its kind is the Player's Handbook's (either edition's table): a setting's own
     // list (Dragonlance's Abanasinian, Ravnica's Kraul) or a monster's language is "regional", not a Standard Language.
     {
@@ -5129,7 +5366,10 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     }
     for (const r of json.race ?? []) convertRace(r, ctx, subraces, out);
     for (const b of json.background ?? []) convertBackground(b, ctx, out);
-    for (const m of json.monster ?? []) out.push(convertMonster(m, ctx));
+    // A copy whose original is not in the data ("the Monster Manual's Lich, with these changes", in an import that
+    // kept beasts only) has no statistics of its own: it was a creature with an empty stat block, 801 of the 1,478
+    // an import held, and each passed for a beast in the forms list (audit 2026-12-24).
+    for (const m of json.monster ?? []) if (!statless(m)) out.push(convertMonster(m, ctx));
   }
   // The magic items 5e.tools builds from its variants, unless the data already lists one by that name and book.
   const haveIds = new Set(out.map((e) => e.id));
@@ -5141,6 +5381,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     out.push(e);
   }
   for (const c of classes) convertClass(c, { cf, sc, sf }, ctx, out);
+  itemPlans(all, classes, ctx, out);
   // Foundry mechanics first, so the reference passes below also mend what they grant (Auran becomes Primordial).
   if (foundryFiles.length)
     applyFoundry(foundryFiles, out, ftId, (data, el) => [
@@ -5168,6 +5409,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   applyTextSkillChoices(out);
   applyTextExpertiseOnChoices(out);
   noteCount("a count on a use limited per creature", dropPerCreatureCounts(out));
+  applySpellbookChoices(out);
   applyTextUses(out);
   noteCount("a bonus to armor class under a condition", applyArmorBonus(out));
   noteCount("an item's bonus under the condition its text sets", applyItemConditions(out));

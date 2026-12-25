@@ -75,7 +75,12 @@ export function LevelUp({
   const leveled = applied ? r.reg.get(applied) : undefined;
   const swappable = applied
     ? r.slots.filter(
-        (s) => s.rule.type === "Spell" && s.chosen.length > 0 && s.root === `class:${applied}` && !/cantrip/i.test(s.rule.name),
+        (s) =>
+          s.rule.type === "Spell" &&
+          !s.rule.inSpellbook &&
+          s.chosen.length > 0 &&
+          s.root === `class:${applied}` &&
+          !/cantrip/i.test(s.rule.name),
       )
     : [];
   const die = applied ? hitDieOf(r.reg.get(applied)) : 0;

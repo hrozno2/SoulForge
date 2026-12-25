@@ -1,9 +1,10 @@
 import { companionBonuses } from "../aurora/companion";
 import { TextArea, TextInput } from "./TextField";
 import { useEffect, useMemo, useState } from "react";
-import type { Resolved } from "../aurora/engine";
+import { needsAttunement, type Resolved } from "../aurora/engine";
 import { buildSheet, headerInfo, type CastingLine, type FeatureLine, type SheetData } from "../aurora/sheet";
 import {
+  castsAtWill,
   freeCastKey,
   hitDiceLeft,
   hitDicePools,
@@ -29,7 +30,8 @@ import { Html } from "./Html";
 import { requestRoll, RollModeSwitch, type RollOptions } from "./Dice";
 import { ConditionsPanel } from "./ConditionsPanel";
 import { characterRules } from "../aurora/edition";
-import { applyDamage, applyHealing } from "./hpModel";
+import { afterDeathSave, applyDamage, applyHealing, hitDieHeal, savesAfterDamage } from "./hpModel";
+import { bookRituals, ritualUse, type RitualUse } from "../aurora/rituals";
 import { FormsPanel } from "./FormsPanel";
 import { HpRollsDialog } from "./HpRolls";
 import { insertAt, moveTo } from "./favOrder";
@@ -262,6 +264,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
       tempHp: next.tempHp,
       hp: next.hp,
       wildShape: next.wildShape,
+      deathSaves: savesAfterDamage({ hp, tempHp: ch.play.tempHp, wildShape: ch.play.wildShape }, n, sheet.hp, ch.play.deathSaves),
       ...(next.hp === 0 || endedPoly ? { concentration: undefined } : {}),
     });
     if (ch.play.concentration && next.hp > 0 && (real > 0 || next.wildShape?.hp !== ch.play.wildShape?.hp))
@@ -280,6 +283,18 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
     patch({ tempHp: Math.max(ch.play.tempHp, n) });
     setAmount("");
   };
+  const saves = ch.play.deathSaves;
+  const over = saves.fail >= 3 || saves.success >= 3;
+  // A feature may count more of the die as a 20 (the 2024 Champion: "when you roll 18-20 on a Death Saving Throw").
+  const twentyFrom =
+    Number(sheet.features.map((f) => /roll (\d+)\D{1,3}20 on a death saving throw/i.exec(f.text)?.[1]).find(Boolean) ?? 20) || 20;
+  const rollDeathSave = () =>
+    requestRoll("Death save", "1d20", (res) =>
+      set((c) => {
+        const { hp: back, ...deathSaves } = afterDeathSave(c.play.deathSaves, res.rolls[0] ?? 0, res.total, twentyFrom);
+        return { ...c, play: { ...c.play, deathSaves, ...(back ? { hp: back } : {}) } };
+      }),
+    );
   const pct = sheet.hp ? Math.max(0, Math.min(100, (hp / sheet.hp) * 100)) : 0;
   // Temporary hit points sit after the real ones in blue. If together they pass the maximum, the bar rescales.
   const room = Math.max(sheet.hp, hp + ch.play.tempHp) || 1;
@@ -393,7 +408,7 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
               />
             ))}
           </span>
-          <span>
+          <span title="Damage at 0 hit points marks a failure; tick a second for a critical hit">
             Failure{" "}
             {[0, 1, 2].map((i) => (
               <input
@@ -405,7 +420,13 @@ function Vitals({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetC
               />
             ))}
           </span>
-          <button onClick={() => requestRoll("Death save", "1d20")}>Roll</button>
+          {over ? (
+            <b>{saves.fail >= 3 ? "Dead" : "Stable"}</b>
+          ) : (
+            <button title="Marks the result: 1 is two failures, 20 is one hit point back" onClick={rollDeathSave}>
+              Roll
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -448,7 +469,7 @@ function useRests(r: Resolved, ch: Character, sheet: SheetData, set: SetCharacte
     if (!die || !dice.some((d) => d.die === die && d.left > 0)) return;
     // The tray makes the roll, and the same result is what heals, so the two always agree.
     requestRoll("Hit die", `1d${die}${conMod >= 0 ? "+" : ""}${conMod}`, (res) => {
-      const gain = Math.max(1, res.total);
+      const gain = hitDieHeal(res.total, rules);
       set((c) => ({ ...c, play: { ...spendDie(c.play, pools, die), hp: Math.min(sheet.hp, (c.play.hp ?? sheet.hp) + gain) } }));
     });
   };
@@ -796,6 +817,7 @@ function SpellRow({
   set,
   level,
   sheet,
+  ritual,
 }: {
   id: string;
   r: Resolved;
@@ -803,6 +825,8 @@ function SpellRow({
   set: SetCharacter;
   level: number;
   sheet: SheetData;
+  /** Set for a spell listed as a ritual only (from the spellbook, not prepared); worked out for the others. */
+  ritual?: RitualUse;
 }) {
   const el = r.reg.get(id);
   const [open, setOpen] = useState(false);
@@ -829,9 +853,13 @@ function SpellRow({
   const pick = [...casting.granted, ...casting.spells, ...casting.cantripsKnown].find((p) => p.id === id);
   const freeMax = Number(/^(\d+)\//.exec(pick?.uses ?? "")?.[1]) || 0;
   const freeLeft = Math.max(0, freeMax - (r.character.play.featureUses[freeCastKey(id)] ?? 0));
-  const free = level > 0 && freeLeft > 0;
+  // At will (a Wizard's Spell Mastery): no slot and no count at the spell's own level. A slot is still there to choose,
+  // to cast it higher ("If you want to cast either spell at a higher level, you must expend a spell slot as normal").
+  const atWill = level > 0 && castsAtWill(pick?.uses);
+  const free = level > 0 && (atWill ? slot === 0 || !options.length : freeLeft > 0);
   const spellCtx = { level, castLevel: free ? (pick?.castAt ?? level) : (chosen?.level ?? level), characterLevel: sheet.level };
   const rolls = spellRolls(el.name, el.description, dc, casting.attack, spellCtx);
+  const asRitual = ritual ?? (pick && level > 0 ? ritualUse(r, casting, pick) : undefined);
   const canCast = level === 0 ? concentrates || rolls.length > 0 : true;
   const cast = () => {
     if (level > 0 && !chosen && !free) return;
@@ -840,7 +868,7 @@ function SpellRow({
         ...c,
         play: {
           ...c.play,
-          featureUses: { ...c.play.featureUses, [freeCastKey(id)]: (c.play.featureUses[freeCastKey(id)] ?? 0) + 1 },
+          ...(atWill ? {} : { featureUses: { ...c.play.featureUses, [freeCastKey(id)]: (c.play.featureUses[freeCastKey(id)] ?? 0) + 1 } }),
           concentration: concentrates ? el.name : c.play.concentration,
         },
       }));
@@ -865,6 +893,12 @@ function SpellRow({
     // Casting rolls whatever the spell asks for: the attack, then the damage or healing at the slot level used.
     for (const x of rolls) requestRoll(x.label, x.expr, undefined, x.opts);
   };
+  // As a ritual: ten minutes longer, no slot spent, at the spell's own level.
+  const castRitual = () => {
+    set((c) => ({ ...c, play: { ...c.play, concentration: concentrates ? el.name : c.play.concentration } }));
+    for (const x of spellRolls(el.name, el.description, dc, casting.attack, { ...spellCtx, castLevel: level }))
+      requestRoll(x.label, x.expr, undefined, x.opts);
+  };
   return (
     <div className="spell-row compact" {...favDrag("spell", id)}>
       <span className="spell-lead">
@@ -883,8 +917,18 @@ function SpellRow({
       <RollChips name={el.name} html={el.description} ctx={dc} attackBonus={casting.attack} spell={spellCtx} />
       {canCast ? (
         <span className="cast">
-          {level > 0 && !free && options.length > 1 && (
-            <select aria-label="Slot level" value={chosen?.level ?? ""} onChange={(e) => setSlot(Number(e.target.value))}>
+          {asRitual && (
+            <button title="Cast as a ritual: takes ten minutes longer and spends no slot" onClick={castRitual}>
+              Ritual
+            </button>
+          )}
+          {asRitual !== "only" && level > 0 && (atWill ? options.length > 0 : !free && options.length > 1) && (
+            <select
+              aria-label="Slot level"
+              value={atWill ? (free ? 0 : (chosen?.level ?? 0)) : (chosen?.level ?? "")}
+              onChange={(e) => setSlot(Number(e.target.value))}
+            >
+              {atWill && <option value={0}>No slot</option>}
               {options.map((o) => (
                 <option key={o.level} value={o.level}>
                   Lv {o.level}
@@ -892,22 +936,34 @@ function SpellRow({
               ))}
             </select>
           )}
-          <button
-            className="primary"
-            disabled={level > 0 && !chosen && !free}
-            title={
-              free
-                ? `Needs no slot: ${freeLeft} of ${freeMax} left, back after a ${/short/i.test(pick?.uses ?? "") ? "short" : "long"} rest${pick?.castAt && pick.castAt > level ? `; cast at level ${pick.castAt}` : ""}`
-                : rolls.length
-                  ? "Spends the slot and rolls the spell's dice"
-                  : level > 0
-                    ? "Spends the slot"
-                    : "Concentrate on this spell"
-            }
-            onClick={cast}
-          >
-            {free ? `Cast (${freeLeft} free)` : level > 0 && !chosen ? (freeMax ? "Used" : "No slots") : "Cast"}
-          </button>
+          {asRitual !== "only" && (
+            <button
+              className="primary"
+              disabled={level > 0 && !chosen && !free}
+              title={
+                free
+                  ? atWill
+                    ? "Needs no slot: cast at will at its lowest level"
+                    : `Needs no slot: ${freeLeft} of ${freeMax} left, back after a ${/short/i.test(pick?.uses ?? "") ? "short" : "long"} rest${pick?.castAt && pick.castAt > level ? `; cast at level ${pick.castAt}` : ""}`
+                  : rolls.length
+                    ? "Spends the slot and rolls the spell's dice"
+                    : level > 0
+                      ? "Spends the slot"
+                      : "Concentrate on this spell"
+              }
+              onClick={cast}
+            >
+              {free
+                ? atWill
+                  ? "Cast (at will)"
+                  : `Cast (${freeLeft} free)`
+                : level > 0 && !chosen
+                  ? freeMax
+                    ? "Used"
+                    : "No slots"
+                  : "Cast"}
+            </button>
+          )}
         </span>
       ) : (
         <span />
@@ -933,6 +989,9 @@ function Spells({ r, sheet, set }: { r: Resolved; sheet: SheetData; set: SetChar
           ).values(),
         ];
         const levels = [...new Set(list.map((p) => levelOf(p.id)))].sort((a, b) => a - b);
+        const rituals = bookRituals(r, c)
+          .filter((p) => !list.some((x) => x.id === p.id))
+          .sort((a, b) => levelOf(a.id) - levelOf(b.id));
         return (
           <div key={c.name}>
             <div className="spell-head">
@@ -984,6 +1043,13 @@ function Spells({ r, sheet, set }: { r: Resolved; sheet: SheetData; set: SetChar
                   ))}
               </Panel>
             ))}
+            {rituals.length > 0 && (
+              <Panel title="Rituals in the spellbook, not prepared">
+                {rituals.map((p) => (
+                  <SpellRow key={p.id} id={p.id} r={r} casting={c} set={set} level={levelOf(p.id)} sheet={sheet} ritual="only" />
+                ))}
+              </Panel>
+            )}
           </div>
         );
       })}
@@ -993,6 +1059,8 @@ function Spells({ r, sheet, set }: { r: Resolved; sheet: SheetData; set: SetChar
 
 function Inventory({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: SheetData; set: SetCharacter }) {
   const toggle = (uid: string) => set((c) => ({ ...c, inventory: toggleEquip(c.inventory, uid, r.reg).inventory }));
+  const update = (uid: string, p: Partial<Character["inventory"][number]>) =>
+    set((c) => ({ ...c, inventory: c.inventory.map((i) => (i.uid === uid ? { ...i, ...p } : i)) }));
   const equipped = ch.inventory.filter((i) => i.equipped);
   const rest = ch.inventory.filter((i) => !i.equipped);
   const row = (i: Character["inventory"][number]) => {
@@ -1003,14 +1071,31 @@ function Inventory({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: S
         <label className="check">
           <input type="checkbox" checked={i.equipped} onChange={() => toggle(i.uid)} />{" "}
           <b>
-            {i.qty > 1 ? `${i.qty} × ` : ""}
+            {i.qty !== 1 ? `${i.qty} × ` : ""}
             {itemLabel(i, el?.name)}
           </b>
         </label>
-        <small className="muted">
-          {el?.type}
-          {i.attuned ? " · attuned" : ""}
-        </small>
+        <span className="inv-use">
+          <small className="muted">{el?.type}</small>
+          {(i.attuned || needsAttunement(el)) && (
+            <label className="check small">
+              <input type="checkbox" checked={i.attuned} onChange={() => update(i.uid, { attuned: !i.attuned })} /> attuned
+            </label>
+          )}
+          <span className="stepper">
+            <button
+              aria-label={`Use one ${itemLabel(i, el?.name)}`}
+              title="Use one"
+              disabled={i.qty < 1}
+              onClick={() => update(i.uid, { qty: i.qty - 1 })}
+            >
+              −
+            </button>
+            <button aria-label={`Add one ${itemLabel(i, el?.name)}`} title="Add one" onClick={() => update(i.uid, { qty: i.qty + 1 })}>
+              +
+            </button>
+          </span>
+        </span>
         {el?.description && (
           <RollChips name={el.name} html={el.description} ctx={dcContext(sheet)} attackBonus={sheet.casting[0]?.attack} />
         )}

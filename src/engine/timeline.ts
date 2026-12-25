@@ -209,6 +209,28 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
   for (const s of final.rawSlots)
     if (ONCE_EACH.test(s.rule.type)) for (const id of s.chosen) (pickedBy.get(id) ?? pickedBy.set(id, new Set()).get(id)!).add(s.key);
   const pickedIn = (id: string, notKey: string) => [...(pickedBy.get(id) ?? [])].some((k) => k !== notKey);
+  // The spells of a spellbook, by its spellcasting: what the class's own spell choices hold (its picks at each level;
+  // not a choice made among the spellbook's spells, nor one whose spells are always prepared), and a spell added by
+  // hand that its list has (one copied into the book).
+  const books = new Map<string, Set<string>>();
+  const spellbook = (casting: string | undefined): Set<string> => {
+    const key = lc(casting ?? "");
+    let book = books.get(key);
+    if (!book) {
+      book = new Set(
+        final.rawSlots
+          .filter((o) => o.rule.type === "Spell" && !o.rule.inSpellbook && !o.rule.prepared && lc(o.rule.spellcasting ?? "") === key)
+          .flatMap((o) => o.chosen),
+      );
+      const lists = (final.spellcasting.get(key)?.lists ?? []).map(lc);
+      for (const id of ch.extras ?? []) {
+        const el = reg.get(id);
+        if (el?.type === "Spell" && el.supports.some((t) => lists.includes(lc(t)))) book.add(id);
+      }
+      books.set(key, book);
+    }
+    return book;
+  };
   const slots: SelectSlot[] = final.rawSlots.map((s) => {
     if (s.rule.type === "List") return { ...s, options: [], blocked: new Set<string>(), filter: "", listItems: s.rule.items ?? [] };
     const st = openedAt.get(s.key) ?? timeline[timeline.length - 1];
@@ -240,6 +262,17 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
     const blocked = new Set<string>(edition.outOfEdition);
     const why = new Map<string, string | (() => string)>([...edition.outOfEdition].map((id) => [id, "from the other edition's rules"]));
     const nowCtx = changeable ? makeCtx(final, s.ownerLevel, ch, reg, final.stats) : undefined;
+    // A choice among the spellbook's spells (Signature Spells, Spell Mastery): only those are offered. A pick the
+    // spellbook does not hold stays on the character, closed, for the rules check to name.
+    if (s.rule.inSpellbook) {
+      const book = spellbook(s.rule.spellcasting);
+      options = options.filter((e) => book.has(e.id) || s.chosen.includes(e.id));
+      for (const e of options)
+        if (!book.has(e.id)) {
+          blocked.add(e.id);
+          why.set(e.id, "not in your spellbook");
+        }
+    }
     // Each option is judged as itself: "Draconic, unless you have Draconic" is not blocked by this pick of it.
     for (const e of options) {
       if (!e.requirements) continue;

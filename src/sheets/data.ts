@@ -393,7 +393,8 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
       }
     : undefined;
 
-  const inv = ch.inventory.map((i) => ({ i, el: i.id ? r.reg.get(i.id) : undefined }));
+  // What is used up (none left of it: Play counts potions, rations and ammunition down) is not carried.
+  const inv = ch.inventory.filter((i) => i.qty !== 0).map((i) => ({ i, el: i.id ? r.reg.get(i.id) : undefined }));
   const nm = (x: { i: InvItem; el?: { name: string } }) =>
     `${x.i.qty > 1 ? `${x.i.qty} ` : ""}${listName(itemLabel(x.i, x.el?.name) || "?")}`;
   const armor = inv.find((x) => x.i.equipped && x.el?.type === "Armor" && !/shield/i.test(x.el.name));

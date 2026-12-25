@@ -30,7 +30,7 @@ const FALLBACK = {
 };
 const CAPS = [0, 0.125, 0.25, 0.5, ...Array.from({ length: 30 }, (_, i) => i + 1)];
 
-function challenge(el: AElement): number | undefined {
+export function challenge(el: AElement): number | undefined {
   const t = String(el.setters.challenge?.value ?? "").trim();
   const m = /^(\d+)(?:\/(\d+))?/.exec(t);
   return m ? Number(m[1]) / (m[2] ? Number(m[2]) : 1) : undefined;

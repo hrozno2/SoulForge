@@ -117,6 +117,10 @@ function offered(el: AElement): Set<string> {
   // "Ritual" and "Concentration" in a filter (Ritual Caster) find spells by those properties.
   if (el.type === "Spell" && el.setters.isRitual?.value === "true") s.add("ritual");
   if (el.type === "Spell" && el.setters.isConcentration?.value === "true") s.add("concentration");
+  // A spell cast with an action ("that have a casting time of an action": the 2024 Spell Mastery), alone or as one of
+  // its casting times ("Action or 8 hours").
+  if (el.type === "Spell" && (el.setters.time?.value ?? "").split(/\s+or\s+/i).some((t) => /^(?:1 )?action\b/i.test(t.trim())))
+    s.add("action casting time");
   // Creatures: their type, size and challenge rating work as tags ("Beast,(Tiny||Small||Medium),(1/4||1/8||0)").
   if (el.type === "Companion" || el.type === "Monster")
     for (const k of ["type", "size", "challenge", "cr"]) {
@@ -573,7 +577,8 @@ export function spellChoicePools(byId: Map<string, AElement>): number {
     // Initiate and every one like it) keeps its own list with its own level (C7.1).
     if (!CLASS_OWNED.has(el.type) || !el.rules.some((r) => r.kind === "select" && r.type === "Spell")) continue;
     el.rules = el.rules.map((r) => {
-      if (r.kind !== "select" || r.type !== "Spell" || !r.spellcasting || /^spellbook/i.test(r.name)) return r;
+      // (A choice among the spellbook's spells names its level: Spell Mastery's "1st-level wizard spell" is one.)
+      if (r.kind !== "select" || r.type !== "Spell" || !r.spellcasting || /^spellbook/i.test(r.name) || r.inSpellbook) return r;
       const m = /^(\s*\$\(spellcasting:list\)\s*,\s*)1\s*$/.exec(r.supports ?? "");
       if (!m) return r;
       n++;

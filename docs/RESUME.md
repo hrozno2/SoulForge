@@ -64,8 +64,8 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   its text; cards cut long names and texts (they continue on another card, "PART 2"); a feature the DLDM sheet continues
   at the end printed another's text when that one's name begins its own ("Ability Score Improvement: Feat"). A gate now
   fills and reads all four sheets on Aurora's content.
-- **The full check on those fixes (a45ff3c, 2026-12-26) was clean**, the first of the five in a row; the next one, on
-  the same code with a new seed, was the second.
+- **The full check on those fixes (a45ff3c, 2026-12-26) was clean**, the first of the five in a row; the next two, on
+  the same code with new seeds, were the second and third.
 - **When GitHub has no Mac free** (the `desktop-selftest` job is cancelled after 15 minutes without a step):
   `scripts/app-selftest.sh` runs the same check on this Mac, with its own storage.
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its

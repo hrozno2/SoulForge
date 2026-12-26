@@ -93,10 +93,13 @@ function sheetShows(
   features: string[] = [],
 ): string[] {
   let text = "";
+  let drawn = "";
   try {
     const file = join(tmpdir(), `sf-sheet-${process.pid}-${Math.random().toString(36).slice(2)}.pdf`);
     writeFileSync(file, bytes);
     text = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    // And in the order it was drawn: read across the page, a name broken over two lines has the next column's words in it.
+    drawn = execFileSync("pdftotext", ["-raw", file, "-"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     rmSync(file, { force: true });
   } catch {
     return [];
@@ -122,8 +125,8 @@ function sheetShows(
       .toLowerCase()
       .replace(/[’']/g, "'")
       .replace(/[\s-]+/g, "");
-  const all = plain(flat);
-  const gone = features.filter((n) => !all.includes(plain(n)));
+  const all = [plain(flat), plain(drawn)];
+  const gone = features.filter((n) => !all.some((t) => t.includes(plain(n))));
   if (gone.length) miss.push(`${gone.length} features not on any page (${gone.slice(0, 5).join(", ")})`);
   return miss;
 }

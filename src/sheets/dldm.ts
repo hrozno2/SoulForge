@@ -288,7 +288,17 @@ function featureBox(c: Ctx, name: string, text: string): void {
     const lines: { lead?: string; text: string; of: string }[] = [];
     const w = wd.w - 8;
     for (const e of entries) {
-      const lead = e.lead ? `${e.lead} ` : "";
+      // A name wider than the box takes lines of its own.
+      const names = e.lead.split(" ");
+      let last = names.shift()!;
+      for (const word of names) {
+        if (b.widthOfTextAtSize(`${last} ${word}`, size) <= w) last = `${last} ${word}`;
+        else {
+          lines.push({ lead: last, text: "", of: e.line });
+          last = word;
+        }
+      }
+      const lead = last ? `${last} ` : "";
       const leadW = lead ? b.widthOfTextAtSize(lead, size) : 0;
       let cur = "";
       let first = true;
@@ -297,12 +307,12 @@ function featureBox(c: Ctx, name: string, text: string): void {
         const next = cur ? `${cur} ${word}` : word;
         if (r.widthOfTextAtSize(next, size) <= room) cur = next;
         else {
-          lines.push({ lead: first ? e.lead : undefined, text: cur, of: e.line });
+          lines.push({ lead: first ? last || undefined : undefined, text: cur, of: e.line });
           first = false;
           cur = word;
         }
       }
-      lines.push({ lead: first ? e.lead : undefined, text: cur, of: e.line });
+      lines.push({ lead: first ? last || undefined : undefined, text: cur, of: e.line });
     }
     return { lines, h: lines.length * size * 1.2 };
   };
@@ -870,13 +880,23 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
   for (const p of drop) doc.removePage(p);
   // What the boxes had no room for, with the features' whole text (the boxes shorten it).
   const whole = (line: string) => {
-    const f = data.featureList.find((x) => line.startsWith(`${x.name}:`) || line.startsWith(`${x.name} (${x.usage}):`) || line === x.name);
+    const f = featureOfLine(data.featureList, line);
     return f ? `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}` : line;
   };
   const cuts: CutText[] = c.left.size ? [{ box: "features", text: [...c.left].map(whole).join("\n") }] : [];
   const added = appendTextPages(doc, font, cuts, data.name || "Character");
   if (added) notes.push(textNote(cuts, added));
   return { bytes: await doc.save(), pages: [...detected.values()].filter((id) => want.has(id)), missing: [...new Set(c.missing)], notes };
+}
+
+/**
+ * The feature a line of a feature box is about. One name can begin another ("Ability Score Improvement" and "Ability
+ * Score Improvement: Feat"): the longest is the line's.
+ */
+export function featureOfLine(list: FillData["featureList"], line: string): FillData["featureList"][number] | undefined {
+  return list
+    .filter((x) => line.startsWith(`${x.name}:`) || line.startsWith(`${x.name} (${x.usage}):`) || line === x.name)
+    .sort((a, b) => b.name.length - a.name.length)[0];
 }
 
 /** Which pages a loaded PDF offers, for the picker. */

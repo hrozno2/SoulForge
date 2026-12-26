@@ -58,6 +58,12 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   - A book's list of options ("Eldritch Invocation Options") is not listed as a feature (`sheet.ts` `isOptionList`).
     The DLDM sheet does the same for the features it left out ("+3 more features, see Soul Forge").
   - The rules check reads every feature back from all four sheets.
+- **The full check after it (e182f50, 2026-12-26) failed on that new check, on Aurora's content only.** Partly the check
+  (it read across two columns; it reads in drawing order too now), partly older faults, fixed (`src/pdf/nothingCut.test.ts`,
+  `everyFeature.test.ts`): on Soul Forge's own sheet a name wider than its column ran past the edge with the first word of
+  its text; cards cut long names and texts (they continue on another card, "PART 2"); a feature the DLDM sheet continues
+  at the end printed another's text when that one's name begins its own ("Ability Score Improvement: Feat"). A gate now
+  fills and reads all four sheets on Aurora's content.
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its
   background's increases left open (Merric). The increases a file's background gave are now read and followed.
 

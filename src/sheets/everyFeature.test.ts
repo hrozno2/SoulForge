@@ -25,6 +25,7 @@ import { buildSheet, FEATURE_GROUPS } from "../aurora/sheet";
 import { loadContentSet } from "../engine/testContent";
 import { buildFillData } from "./data";
 import { fillAuto, wrappedTextProvider } from "./forms";
+import { featureOfLine } from "./dldm";
 import { fillOfficialSheet } from "./official";
 
 const reg = loadContentSet("", "srd");
@@ -187,5 +188,20 @@ describe("a long text in a sheet's field", () => {
     tf.updateAppearances(font, wrappedTextProvider);
     expect(process.cpuUsage(t).user / 1e6).toBeLessThan(10);
     expect(tf.getText()).toBe(words(1500));
+  });
+});
+
+describe("a feature left out of a DLDM box", () => {
+  it("continues at the end as itself when another feature's name begins its own", () => {
+    const list = [
+      { group: "Class features", name: "Ability Score Improvement", usage: "", text: "Two or one." },
+      { group: "Class features", name: "Ability Score Improvement: Feat", usage: "", text: "Take a feat." },
+      { group: "Class features", name: "Rage", usage: "2/Long Rest", text: "Anger." },
+    ];
+    const of = (l: string) => featureOfLine(list, l)?.text;
+    expect(of("Ability Score Improvement: Feat: Take a...")).toBe("Take a feat.");
+    expect(of("Ability Score Improvement: Two...")).toBe("Two or one.");
+    expect(of("Rage (2/Long Rest): Ang...")).toBe("Anger.");
+    expect(of("Something the player wrote")).toBeUndefined();
   });
 });

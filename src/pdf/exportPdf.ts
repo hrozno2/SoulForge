@@ -180,7 +180,11 @@ function itemCard(e: AElement, qty: number): CardData {
   return { title: e.name, subtitle: s.category?.value ?? e.type, stats, body: stripHtml(e.description), kind: "ITEM" };
 }
 
-function drawCard(page: PDFPage, f: Fonts, c: CardData, x: number, y: number): void {
+/** The smallest size a card's text shrinks to before it continues on another card. */
+const SMALLEST = 5.2;
+
+/** Draws one card. Returns the lines of its text that did not fit, for a card of their own. */
+function drawCard(page: PDFPage, f: Fonts, c: CardData & { lines?: string[] }, x: number, y: number): string[] {
   // (x, y) is the bottom-left corner.
   page.drawRectangle({ x, y, width: CARD_W, height: CARD_H, borderColor: INK, borderWidth: 1 });
   page.drawRectangle({ x: x + 1, y: y + CARD_H - 34, width: CARD_W - 2, height: 33, color: FILL });
@@ -188,7 +192,12 @@ function drawCard(page: PDFPage, f: Fonts, c: CardData, x: number, y: number): v
   const inner = CARD_W - 2 * pad;
   let ts = 11;
   while (ts > 7 && f.b.widthOfTextAtSize(clean(c.title), ts) > inner) ts -= 0.5;
-  text(page, fit(c.title, f.b, ts, inner), x + pad, y + CARD_H - 15, f.b, ts);
+  // A title too long for one line at that size takes two.
+  while (ts > 4 && wrap(c.title, f.b, ts, inner).length > 2) ts -= 0.5;
+  const title = wrap(c.title, f.b, ts, inner);
+  if (title.length === 1) text(page, title[0], x + pad, y + CARD_H - 15, f.b, ts);
+  else
+    [title[0], fit(title.slice(1).join(" "), f.b, ts, inner)].forEach((l, i) => text(page, l, x + pad, y + CARD_H - 10 - i * 8, f.b, ts));
   text(page, fit(c.subtitle, f.r, 7, inner - 30), x + pad, y + CARD_H - 27, f.r, 7, MUTED);
   const kw = f.r.widthOfTextAtSize(c.kind, 5.5);
   text(page, c.kind, x + CARD_W - pad - kw, y + CARD_H - 27, f.r, 5.5, MUTED);
@@ -197,25 +206,24 @@ function drawCard(page: PDFPage, f: Fonts, c: CardData, x: number, y: number): v
   for (const [k, v] of c.stats) {
     const lines = wrap(v, f.r, 7, inner - 58);
     text(page, k, x + pad, cy, f.b, 7);
-    lines.slice(0, 3).forEach((l, i) => text(page, l, x + pad + 58, cy - i * 8.4, f.r, 7));
-    cy -= Math.max(1, Math.min(3, lines.length)) * 8.4 + 1.5;
+    lines.forEach((l, i) => text(page, l, x + pad + 58, cy - i * 8.4, f.r, 7));
+    cy -= Math.max(1, lines.length) * 8.4 + 1.5;
   }
   page.drawLine({ start: { x: x + pad, y: cy + 4 }, end: { x: x + CARD_W - pad, y: cy + 4 }, color: LINE, thickness: 0.6 });
   cy -= 6;
 
-  // Auto-shrink the body until it fits, then truncate with an ellipsis.
+  // Auto-shrink the body until it fits, then continue on another card.
   const avail = cy - (y + 8);
-  let size = 9;
-  let lines = wrap(c.body, f.r, size, inner);
-  while (size > 5.2 && lines.length * (size + 1.6) > avail) {
-    size -= 0.4;
+  let size = c.lines ? SMALLEST : 9;
+  let lines = c.lines ?? wrap(c.body, f.r, size, inner);
+  while (!c.lines && size > SMALLEST && lines.length * (size + 1.6) > avail) {
+    size = Math.max(SMALLEST, size - 0.4);
     lines = wrap(c.body, f.r, size, inner);
   }
   const lh = size + 1.6;
   const maxLines = Math.max(1, Math.floor(avail / lh));
-  const shown = lines.slice(0, maxLines);
-  if (lines.length > maxLines) shown[maxLines - 1] = fit(`${shown[maxLines - 1]} ...`, f.r, size, inner);
-  shown.forEach((l, i) => text(page, l, x + pad, cy - i * lh, f.r, size));
+  lines.slice(0, maxLines).forEach((l, i) => text(page, l, x + pad, cy - i * lh, f.r, size));
+  return lines.slice(maxLines);
 }
 
 function drawCards(pdf: PDFDocument, f: Fonts, cards: CardData[], size: readonly [number, number]): void {
@@ -224,13 +232,15 @@ function drawCards(pdf: PDFDocument, f: Fonts, cards: CardData[], size: readonly
   const rows = 3;
   const left = (W - cols * CARD_W) / 2;
   const bottom = (H - rows * CARD_H) / 2;
-  for (let i = 0; i < cards.length; i += cols * rows) {
-    const page = pdf.addPage([W, H]);
-    cards.slice(i, i + cols * rows).forEach((c, j) => {
-      const col = j % cols;
-      const row = Math.floor(j / cols);
-      drawCard(page, f, c, left + col * CARD_W, bottom + (rows - 1 - row) * CARD_H);
-    });
+  const todo: (CardData & { lines?: string[]; part?: number })[] = [...cards];
+  let page = pdf.addPage([W, H]);
+  for (let i = 0; i < todo.length; i++) {
+    const j = i % (cols * rows);
+    if (i && !j) page = pdf.addPage([W, H]);
+    const c = todo[i];
+    const over = drawCard(page, f, c, left + (j % cols) * CARD_W, bottom + (rows - 1 - Math.floor(j / cols)) * CARD_H);
+    const part = (c.part ?? 1) + 1;
+    if (over.length) todo.splice(i + 1, 0, { ...c, stats: [], lines: over, part, kind: `PART ${part}` });
   }
 }
 

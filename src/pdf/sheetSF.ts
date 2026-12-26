@@ -150,8 +150,13 @@ class Sheet {
   }
 
   wrap(s: string, font: PDFFont, size: number, w: number): string[] {
+    return this.breakLines(this.tx(s), font, size, w);
+  }
+
+  /** Text that is translated already, in lines. */
+  breakLines(s: string, font: PDFFont, size: number, w: number): string[] {
     const out: string[] = [];
-    for (const para of this.tx(s).split("\n")) {
+    for (const para of s.split("\n")) {
       let cur = "";
       for (const word of para.split(/\s+/).filter(Boolean)) {
         const next = cur ? `${cur} ${word}` : word;
@@ -182,17 +187,19 @@ function flowLines(sh: Sheet, items: { head?: string; lead?: string; body: strin
       out.push({ text: it.head.toUpperCase(), head: true, gap: out.length ? 5 : 0 });
       continue;
     }
-    const leadW = it.lead ? sh.f.b.widthOfTextAtSize(`${sh.tx(it.lead)} `, size) : 0;
-    // The first line has less room when it begins with a bold lead-in.
-    const first = sh.wrap(it.body, sh.f.r, size, w - leadW);
-    let lines = first;
-    if (first.length && it.body) {
-      // Re-wrap the rest at full width so only the first line is shortened.
-      const used = first[0];
-      const rest = sh.tx(it.body).slice(used.length).trim();
-      lines = [used, ...(rest ? sh.wrap(rest, sh.f.r, size, w) : [])];
-    }
-    lines.forEach((l, i) => out.push({ text: l, lead: i === 0 ? it.lead : undefined, gap: i === 0 ? 2.5 : 0 }));
+    // A name wider than the column takes lines of its own; the text begins behind its last one, where a word has room.
+    const leads = it.lead ? sh.wrap(it.lead, sh.f.b, size, w) : [];
+    const lead = leads.pop();
+    leads.forEach((l, i) => out.push({ text: "", lead: l, gap: i === 0 ? 2.5 : 0 }));
+    const leadW = lead ? sh.f.b.widthOfTextAtSize(`${lead} `, size) : 0;
+    const body = sh.tx(it.body).split("\n");
+    const start = body[0].split(/\s+/).filter(Boolean);
+    const first: string[] = [];
+    while (start.length && sh.f.r.widthOfTextAtSize([...first, start[0]].join(" "), size) <= w - leadW) first.push(start.shift()!);
+    const rest = [...(start.length ? [start.join(" ")] : []), ...body.slice(1)];
+    const lines = [first.join(" "), ...rest.flatMap((x) => sh.breakLines(x, sh.f.r, size, w))];
+    if (!lead && !lines[0]) lines.shift();
+    lines.forEach((l, i) => out.push({ text: l, lead: i === 0 ? lead : undefined, gap: i === 0 && !leads.length ? 2.5 : 0 }));
   }
   return out;
 }
@@ -215,7 +222,7 @@ function drawFlow(sh: Sheet, lines: Flow[], x: number, top: number, w: number, b
     }
     let px = x;
     if (l.lead) {
-      const lead = `${sh.tx(l.lead)} `;
+      const lead = `${l.lead} `;
       sh.text(lead, x, y - 2, { size, bold: true });
       px += sh.f.b.widthOfTextAtSize(lead, size);
     }

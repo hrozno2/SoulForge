@@ -1090,7 +1090,8 @@ export function buildSheet(r: Resolved): SheetData {
       if (text)
         features.push({
           id: a.el.id,
-          name: owner && owner !== a.el.name ? `${owner}: ${a.el.name}` : a.el.name,
+          // "Ability Score Improvement (+2)" names its choice already.
+          name: owner && !a.el.name.startsWith(owner) ? `${owner}: ${a.el.name}` : a.el.name,
           type: a.el.type,
           source: a.el.source,
           text,

@@ -2,7 +2,7 @@ import type { ARegistry } from "./registry";
 import type { Character } from "./character";
 import { resolve, stillToChoose } from "./engine";
 import { totalLevel } from "./character";
-import { atLevel } from "../engine/timeline";
+import { atLevel, twinKey } from "../engine/timeline";
 import { conceptOf } from "../engine/concepts";
 import { choiceEdition, editionOfElement } from "../engine/editionPolicy";
 import { buildSheet, preparePool } from "./sheet";
@@ -149,9 +149,19 @@ export function autoFill(
           // (Skilled was taken twice under one id, full check 2026-12-25).
           (o.type === "Feat" && (heldLater.has(o.id) || (laterFeats.has(o.name) && !featRepeatable(reg, o.name)))) ||
           (!!conceptOf(o) && (hadConcepts.has(conceptOf(o)) || laterConcepts.has(conceptOf(o)))));
-      const free = open.options.filter(
-        (o) => !taken.has(o.id) && !open.blocked.has(o.id) && !o.comingSoon && !had(o) && !bad.has(`${open.key} ${o.id}`),
-      );
+      // The choice offers one numbered copy at a time, the next one the character lacks at this level. One a later
+      // level's choice holds gives way to the next copy after it: a Fighter 10 / Sorcerer 5 gaining Fighter levels took
+      // the improvement of the 4th Sorcerer level again, and one of the two gave nothing (full check 2026-12-26).
+      const nextCopy = (o: (typeof open.options)[number]) =>
+        !had(o) || open.blocked.has(o.id) || !heldLater.has(o.id) || r.ids.has(o.id)
+          ? o
+          : (reg
+              .find(open.rule.type, open.filter)
+              .find((e) => e.id !== o.id && twinKey(e) === twinKey(o) && e.origin === o.origin && !open.chosen.includes(e.id) && !had(e)) ??
+            o);
+      const free = open.options
+        .map(nextCopy)
+        .filter((o) => !taken.has(o.id) && !open.blocked.has(o.id) && !o.comingSoon && !had(o) && !bad.has(`${open.key} ${o.id}`));
       // Options from books the player shows come first; the others only when nothing else fits.
       const shown = free.filter(allow);
       // How many later choices need an option: the most needed first, then the caller's preference (random builds).

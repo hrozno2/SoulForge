@@ -66,6 +66,14 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   fills and reads all four sheets on Aurora's content.
 - **The full check on those fixes (a45ff3c, 2026-12-26) was clean**, the first of the five in a row; the next two, on
   the same code with new seeds, were the second and third.
+- **The fourth (2e57034) failed: levels gained in an earlier class of a multiclass character**, fixed
+  (`src/aurora/earlierClassFeats.test.ts`). A numbered copy of what may be taken again no longer requires the copy before
+  it, only what the first one asks (`registry.ts` `unchainCopies`): with the 2024 rules a Fighter 10 / Sorcerer 5 could
+  not take the improvement of Fighter 12. Auto-fill skips the copies later levels hold (`nextCopy`). The count of clean
+  runs starts again at 0.
+- **The finish line, agreed with Chris on 2026-12-26:** the last review of the audit fixes on Monday 28 December, then one
+  clean full check and a release on the 29th or 30th, on Chris's word; forum posts after it, on Chris's word. No new
+  rounds of checking before the release. Five clean runs in a row are for dropping Aurora only and go on afterwards.
 - **When GitHub has no Mac free** (the `desktop-selftest` job is cancelled after 15 minutes without a step):
   `scripts/app-selftest.sh` runs the same check on this Mac, with its own storage.
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its

@@ -145,8 +145,8 @@ export function matchesSupports(el: AElement, filter: string): boolean {
   return !node || matchNode(node, offered(el));
 }
 
-/** True when a requirement holds with nothing switched on: every top-level part is a "not" ("!X", "!(X||Y)"). */
-function byDefault(req: string): boolean {
+/** A requirement's top-level parts, split at the commas outside brackets. */
+function andParts(req: string): string[] {
   const parts: string[] = [];
   let depth = 0,
     cur = "";
@@ -159,7 +159,45 @@ function byDefault(req: string): boolean {
     } else cur += ch;
   }
   parts.push(cur);
-  return parts.every((p) => p.trim().startsWith("!"));
+  return parts;
+}
+
+/** True when a requirement holds with nothing switched on: every top-level part is a "not" ("!X", "!(X||Y)"). */
+const byDefault = (req: string): boolean => andParts(req).every((p) => p.trim().startsWith("!"));
+
+/**
+ * The numbered copies of something that may be taken again (Ability Score Improvement_2, _3, Aurora's _REPEATABLE)
+ * each require the copy before, in both providers' content. That only puts them in order, and no rule says it: the
+ * copies of a multiclass character are not in order of level (a Fighter 10 / Sorcerer 5 who gains two more Fighter
+ * levels needs the fifth copy at character level 12, with the fourth at 14), and the 12th-level improvement was closed
+ * ("Needs Ability Score Improvement"). A copy asks what the first one asks; one copy at a time is offered anyway
+ * (timeline.ts).
+ */
+function unchainCopies(byId: Map<string, AElement>): void {
+  const COPY = /^(.+)_(?:\d+|REPEATABLE)$/;
+  const sameThing = (a: AElement, b: AElement | undefined): b is AElement =>
+    !!b && b.id !== a.id && a.name === b.name && a.type === b.type && a.source === b.source;
+  for (const el of byId.values()) {
+    const first = el.requirements ? byId.get(COPY.exec(el.id)?.[1] ?? "") : undefined;
+    if (!sameThing(el, first)) continue;
+    const parts = andParts(el.requirements!).map((p) => p.trim());
+    const own = (p: string) => (p === first.id || COPY.exec(p)?.[1] === first.id) && sameThing(el, byId.get(p));
+    if (!parts.some(own)) continue;
+    const rest = parts.filter((p) => !own(p));
+    const asked = first.requirements?.trim();
+    if (asked) {
+      if (!rest.length) el.requirements = asked;
+      else
+        el.requirements = [
+          ...rest,
+          ...(/\|\|/.test(asked)
+            ? [`(${asked})`]
+            : andParts(asked)
+                .map((p) => p.trim())
+                .filter((p) => !rest.includes(p))),
+        ].join(",");
+    } else el.requirements = rest.length ? rest.join(",") : undefined;
+  }
 }
 
 export class ARegistry {
@@ -228,6 +266,7 @@ export class ARegistry {
     checksIncludeInitiative(this.byId);
     proficiencyCheckGroups(this.byId);
     applyEditionPolicy(this.byId);
+    unchainCopies(this.byId);
     // Lore (5e.tools' fluff) and the attacks a feature gives (from Foundry data or its text) are the same for both
     // providers' copy of one thing: Aurora's copy, the one the lists show, takes the 5e.tools copy's.
     const lore = new Map<string, string>();

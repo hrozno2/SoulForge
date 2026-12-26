@@ -5406,7 +5406,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
       const el = convertFeat(f, ctx, out);
       out.push(el);
       // A feat taken more than once (the 2024 Ability Score Improvement, Elemental Adept): numbered copies, each
-      // needing the one before, so each taking counts and keeps its own choices.
+      // needing the one before (order only: registry.ts unchainCopies), so each taking counts and keeps its own choices.
       if (repeatableFeat(f)) {
         const ids = repeatIds(el.id, 8);
         // Each copy has its own option elements (an element counts once, so copies cannot share them).

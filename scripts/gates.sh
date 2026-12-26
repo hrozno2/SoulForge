@@ -23,7 +23,7 @@ t rolls rolls src/ui/rollInfo.sweep.test.ts
 # Three kinds of fault the full check found and these gates had let through (2026-12-08 and 2026-12-11): the move's
 # cases and the prerequisites on the full content (cache-only suites the plain unit run skips), the sweep of every
 # 5e.tools element, and the imported characters' snapshots on both release content sets.
-t move-cases unit src/engine/moveCases.test.ts src/aurora/featPrerequisites.test.ts src/engine/auditNoticed.test.ts
+t move-cases unit src/engine/moveCases.test.ts src/aurora/featPrerequisites.test.ts src/engine/auditNoticed.test.ts src/aurora/earlierClassFeats.test.ts
 RULES_CONTENT=5etools t sweep sweep src/engine/coverage.test.ts
 RULES_NOPDF=1 RULES_CONTENT=srd t imports-srd rules src/aurora/rules.suite.test.ts -t "imported characters"
 RULES_NOPDF=1 RULES_CONTENT=5etools t imports-5etools rules src/aurora/rules.suite.test.ts -t "imported characters"

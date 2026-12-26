@@ -134,3 +134,92 @@ export function appendSpellPages(doc: PDFDocument, font: PDFFont, rows: SpellRow
   }
   return pages;
 }
+
+/** Text a box has no room for: the box's name on the sheet, and the text from the paragraph that is cut off. */
+export interface CutText {
+  box: string;
+  text: string;
+}
+
+const boxTitle = (name: string): string =>
+  /feat|trait/i.test(name)
+    ? "Features and traits"
+    : /equip|treasure|inventor|gear/i.test(name)
+      ? "Equipment"
+      : /backstory|history/i.test(name)
+        ? "Backstory"
+        : /proficien|language/i.test(name)
+          ? "Proficiencies and languages"
+          : /attack|spellcasting/i.test(name)
+            ? "Attacks and spellcasting"
+            : "More from the sheet";
+
+/** Adds pages, in two columns, with the text the sheet's boxes have no room for. */
+export function appendTextPages(doc: PDFDocument, font: PDFFont, cuts: CutText[], who: string): number {
+  if (!cuts.length) return 0;
+  const { width: W, height: H } = doc.getPage(0).getSize();
+  const M = 36;
+  const GAP = 18;
+  const colW = (W - 2 * M - GAP) / 2;
+  const size = 8.5;
+  const lh = 11.5;
+  // A line to draw; a paragraph's first line has a little room above it.
+  const lines: { text: string; head?: boolean; first?: boolean }[] = [];
+  let title = "";
+  for (const c of cuts) {
+    if (boxTitle(c.box) !== title) lines.push({ text: `${(title = boxTitle(c.box))}, continued`, head: true, first: true });
+    for (const para of c.text.split("\n").filter((x) => x.trim())) {
+      let cur = "";
+      let first = true;
+      const push = () => {
+        lines.push({ text: cur, first });
+        first = false;
+      };
+      for (let word of para.split(/\s+/).filter(Boolean)) {
+        // A word wider than the column is broken, not cut.
+        while (font.widthOfTextAtSize(word, size) > colW) {
+          let n = word.length - 1;
+          while (n > 1 && font.widthOfTextAtSize(word.slice(0, n), size) > colW) n--;
+          if (cur) push();
+          cur = word.slice(0, n);
+          push();
+          cur = "";
+          word = word.slice(n);
+        }
+        const next = cur ? `${cur} ${word}` : word;
+        if (font.widthOfTextAtSize(next, size) <= colW) cur = next;
+        else {
+          push();
+          cur = word;
+        }
+      }
+      if (cur) push();
+    }
+  }
+  const top = H - M - 34;
+  let pages = 0;
+  let page: PDFPage | undefined;
+  let col = 1;
+  let y = 0;
+  lines.forEach((l, i) => {
+    const gap = l.first ? (l.head ? 8 : 3) : 0;
+    // A heading does not stand alone at the foot of a column.
+    if (!page || y - gap - lh * (l.head && i < lines.length - 1 ? 2 : 1) < M) {
+      col = page ? 1 - col : 0;
+      if (!page || col === 0) {
+        page = doc.addPage([W, H]);
+        pages++;
+        page.drawText(fit(font, `${who}: continued from the sheet`, 13, W - 2 * M), { x: M, y: H - M - 4, size: 13, font, color: INK });
+        page.drawLine({ start: { x: M, y: top + 14 }, end: { x: W - M, y: top + 14 }, thickness: 0.8, color: INK });
+      }
+      y = top;
+    } else y -= gap;
+    y -= lh;
+    page.drawText(l.text, { x: M + col * (colW + GAP), y: y + 3, size: l.head ? 10 : size, font, color: l.head ? MUTED : INK });
+  });
+  return pages;
+}
+
+/** What the player is told about them. */
+export const textNote = (cuts: CutText[], pages: number) =>
+  `${[...new Set(cuts.map((c) => boxTitle(c.box)))].join(", ")}: the text is longer than the sheet's box and continues on ${pages === 1 ? "a page" : `${pages} pages`} at the end.`;

@@ -12,13 +12,15 @@ import {
   PDFString,
   PDFTextField,
   TextAlignment,
+  defaultTextFieldAppearanceProvider,
   type PDFFont,
   type PDFPage,
+  type PDFWidgetAnnotation,
   rgb,
 } from "pdf-lib";
 import { classAndLevel, magicBeyond, splitPersonality, type FillData } from "./data";
 import { readWidgets, type Widget } from "./widgets";
-import { appendAttackPages, attackNote } from "./continuation";
+import { appendAttackPages, appendTextPages, attackNote, textNote, type CutText } from "./continuation";
 import { attachLabels, autoFill, type AutoField } from "./automap";
 
 /** A field on the sheet: where it is and what kind. Positions are PDF points from the bottom left. */
@@ -190,7 +192,10 @@ export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRo
   const feats = d.featureList
     .filter((f) => f.group === "Class features")
     .map((f) => `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}`);
-  const half = Math.ceil(feats.length / 2);
+  // Halved by length, not by count: one long feature filled a column to overflowing beside a half-empty one.
+  const total = feats.reduce((n, f) => n + f.length, 0);
+  let half = 0;
+  for (let n = 0; half < feats.length && (half === 0 || n + feats[half].length / 2 <= total / 2); half++) n += feats[half].length;
   s.set("CLASS FEATURES 1", joinLines(feats.slice(0, half)));
   s.set("CLASS FEATURES 2", joinLines(feats.slice(half)));
   // Damage defenses first: the sheet has no box of its own for them, and they matter at the table.
@@ -469,11 +474,15 @@ function wantsMulti(font: PDFFont, value: string, w: W): boolean {
   return w.h > 40 || value.includes("\n") || (w.h > 24 && font.widthOfTextAtSize(value, 9) > w.w - 4);
 }
 
+/** The last line of a box whose text goes on elsewhere. */
+const CONTINUES = "... continued at the end";
+
 /** Fits text into a box: the largest size that keeps every line inside. */
-function layout(font: PDFFont, text: string, w: number, h: number, multi: boolean): { lines: string[]; size: number } {
+/** `rest` is what the box has no room for, from the paragraph that is cut off: it continues on a page at the end. */
+function layout(font: PDFFont, text: string, w: number, h: number, multi: boolean): { lines: string[]; size: number; rest?: string } {
   const big = !multi && isShort(text) && h > 22 ? [20, 18, 16, 14, 12] : [];
   const tries = multi
-    ? [9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5, 4.5, 4]
+    ? [9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5]
     : [...big, 11, 10, 9, 8, 7, 6.5, 6, 5.5, 5].filter((t) => t <= Math.max(5, big.length ? h * 0.6 : h * 0.78));
   for (const size of tries) {
     if (!multi) {
@@ -497,8 +506,9 @@ function layout(font: PDFFont, text: string, w: number, h: number, multi: boolea
     const lh = Math.max(size * 1.15, font.heightAtSize(size) * 1.2);
     if (lines.length * lh + size * 0.5 + 4 <= h) return { lines, size };
   }
-  // Nothing fits: shorten the text at the smallest size rather than letting it spill out of the box.
-  const size = multi ? 4.5 : 5;
+  // Nothing fits: shorten the text rather than letting it spill out of the box. A long text goes on at the end of the
+  // PDF, so what the box does show is of a size one can read.
+  const size = multi ? 6.5 : 5;
   const fits = (t: string) => font.widthOfTextAtSize(t, size) <= w - 7;
   const clip = (t: string) => {
     if (fits(t)) return t;
@@ -510,7 +520,10 @@ function layout(font: PDFFont, text: string, w: number, h: number, multi: boolea
   const lh = Math.max(size * 1.15, font.heightAtSize(size) * 1.2);
   const max = Math.max(1, Math.floor((h - size * 0.5 - 4) / lh));
   const all: string[] = [];
-  for (const para of text.split("\n")) {
+  const paras = text.split("\n");
+  let cutAt = 0;
+  for (const [i, para] of paras.entries()) {
+    if (all.length <= max - 1) cutAt = i;
     let cur = "";
     for (const word of para.split(/\s+/).filter(Boolean)) {
       const next = cur ? `${cur} ${word}` : word;
@@ -523,18 +536,80 @@ function layout(font: PDFFont, text: string, w: number, h: number, multi: boolea
     all.push(cur);
   }
   const lines = all.slice(0, max);
-  if (all.length > max) lines[max - 1] = clip(`${lines[max - 1]} ...`);
-  return { lines, size };
+  if (all.length <= max) return { lines, size };
+  lines[max - 1] = CONTINUES;
+  return { lines, size, rest: paras.slice(cutAt).join("\n") };
 }
 
+/** The text with a line break wherever a line of the given width ends. */
+function brokenAt(font: PDFFont, text: string, size: number, width: number): string {
+  const wrap = (para: string): string => {
+    const lines: string[] = [];
+    let rest = para;
+    for (;;) {
+      let end = 0;
+      for (const m of rest.matchAll(/\s|$/g)) {
+        if (!m.index) continue;
+        // The first word stands on the line even when it is wider than the field.
+        if (end && font.widthOfTextAtSize(rest.slice(0, m.index), size) >= width) break;
+        end = m.index;
+        if (font.widthOfTextAtSize(rest.slice(0, end), size) >= width) break;
+      }
+      if (!end || end >= rest.length) return [...lines, rest].join("\n");
+      lines.push(rest.slice(0, end));
+      rest = rest.slice(end).trim();
+      if (!rest) return lines.join("\n");
+    }
+  };
+  return text
+    .replace(/\t/g, "    ")
+    .split(/\r\n|[\n\f\r\v]/)
+    .map(wrap)
+    .join("\n");
+}
+
+/**
+ * Draws a text field as the PDF library does, with the lines broken here first. The library finds each line's end by
+ * measuring all that is left of the paragraph and dropping one word at a time: 8,000 characters in one paragraph took
+ * 21 minutes. The field's value keeps the text as it was, without these breaks.
+ */
+export const wrappedTextProvider = (field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont) => draw(field, widget, font, false);
+
+/** `continued`: the text goes on at the end of the PDF, so the box says so in its last line. */
+const draw = (field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont, continued: boolean) => {
+  const da = widget.getDefaultAppearance() ?? field.acroField.getDefaultAppearance() ?? "";
+  const size = Number([...da.matchAll(/(\d*\.\d+|\d+)\s+Tf/g)].pop()?.[1] ?? 0);
+  const was = field.acroField.getValue();
+  const text = field.getText();
+  const turned = (widget.getAppearanceCharacteristics()?.getRotation() ?? 0) % 180 !== 0;
+  if (!text || !was || !size || turned || !field.isMultiline()) return defaultTextFieldAppearanceProvider(field, widget, font);
+  const border = widget.getBorderStyle()?.getWidth() ?? 0;
+  const box = widget.getRectangle();
+  const width = box.width - (border + (field.isCombed() ? 0 : 1)) * 2;
+  let shown = brokenAt(font, text, size, width);
+  if (continued) {
+    const lines = shown.split("\n");
+    const room = Math.max(1, Math.floor((box.height - size * 0.5 - 4) / Math.max(size * 1.15, font.heightAtSize(size) * 1.2)));
+    if (lines.length > room) shown = [...lines.slice(0, room - 1), CONTINUES].join("\n");
+  }
+  field.acroField.setValue(PDFHexString.fromText(shown));
+  try {
+    return defaultTextFieldAppearanceProvider(field, widget, font);
+  } finally {
+    field.acroField.setValue(was);
+  }
+};
+
 /** Writes into the form's own fields. Text keeps being editable. */
-export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void; widgets: Widget[]; images: W[] } {
+export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void; widgets: Widget[]; images: W[]; cuts: CutText[] } {
   const form = doc.getForm();
+  const cuts: CutText[] = [];
   const widgets = readWidgets(doc);
   const images: W[] = [];
   return {
     widgets,
     images,
+    cuts,
     image(w) {
       images.push(w);
     },
@@ -550,7 +625,8 @@ export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void
         }
         const page = doc.getPage(w.p);
         const multi = wantsMulti(font, value, w);
-        const { lines, size } = layout(font, value, w.w, w.h, multi);
+        const { lines, size, rest } = layout(font, value, w.w, w.h, multi);
+        if (rest) cuts.push({ box: w.name, text: rest });
         // Line up with the neighbouring fields: centre only where the form itself centres this field.
         let centred = false;
         try {
@@ -577,7 +653,10 @@ export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void
           f.setAlignment(TextAlignment.Center);
         }
         const multi = f.isMultiline() || wantsMulti(font, value, w);
-        const { size } = layout(font, value, w.w, w.h, multi);
+        // The fields a printed sheet was given are of one line: a long text ran off the box's edge in a single line.
+        if (multi && !f.isMultiline()) f.enableMultiline();
+        const { size, rest } = layout(font, value, w.w, w.h, multi);
+        if (rest) cuts.push({ box: w.name, text: rest });
         try {
           f.setFontSize(size);
         } catch {
@@ -606,23 +685,28 @@ export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void
     done() {
       // Only text fields are redrawn. Check boxes keep the sheet's own drawing of a tick.
       // (Checked by type, not by class name: the production build shortens class names.)
-      for (const f of form.getFields()) if (f instanceof PDFTextField) f.updateAppearances(font);
+      const cut = new Set(cuts.map((c) => c.box));
+      for (const f of form.getFields())
+        if (f instanceof PDFTextField) f.updateAppearances(font, (x, w, ft) => draw(x, w, ft, cut.has(f.getName())));
     },
   };
 }
 
 /** Draws onto a plain printing sheet, at the positions of the fields of the fillable copy. */
-export function overlaySink(doc: PDFDocument, font: PDFFont): Sink {
+export function overlaySink(doc: PDFDocument, font: PDFFont): Sink & { cuts: CutText[] } {
   const pages = doc.getPages();
-  const draw = (w: W, fn: (page: PDFPage) => void) => {
+  const cuts: CutText[] = [];
+  const onPage = (w: W, fn: (page: PDFPage) => void) => {
     const page = pages[w.p];
     if (page) fn(page);
   };
   return {
+    cuts,
     text(w, value) {
-      draw(w, (page) => {
+      onPage(w, (page) => {
         const multi = wantsMulti(font, value, w);
-        const { lines, size } = layout(font, value, w.w, w.h, multi);
+        const { lines, size, rest } = layout(font, value, w.w, w.h, multi);
+        if (rest) cuts.push({ box: w.name, text: rest });
         // Small boxes (scores, modifiers, bonuses) are centred like the printed numbers around them.
         const centre = !multi && (w.w <= 50 || isShort(value));
         lines.forEach((l, i) => {
@@ -634,7 +718,7 @@ export function overlaySink(doc: PDFDocument, font: PDFFont): Sink {
     },
     check(w, on) {
       if (!on) return;
-      draw(w, (page) => {
+      onPage(w, (page) => {
         page.drawCircle({ x: cx(w), y: cy(w), size: Math.min(w.w, w.h) * 0.38, color: BLACK });
       });
     },
@@ -723,6 +807,8 @@ export async function fillAuto(
   const notes = [`Matched ${res.matched} entries to ${res.total} fields.`];
   const added = appendAttackPages(doc, f, res.attacksLeft, data.name || "Character");
   if (added) notes.push(attackNote(res.attacksLeft.length, added));
+  const more = appendTextPages(doc, f, sink.cuts, data.name || "Character");
+  if (more) notes.push(textNote(sink.cuts, more));
   if (res.unmatched.length)
     notes.push(
       `Not matched, fill by hand: ${res.unmatched.slice(0, 12).join(", ")}${res.unmatched.length > 12 ? ` and ${res.unmatched.length - 12} more` : ""}.`,

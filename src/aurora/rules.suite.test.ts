@@ -83,9 +83,15 @@ let REG: ARegistry | undefined;
 
 /**
  * What a filled sheet must show, read back as text (pdftotext): the name, AC, maximum hit points, the six scores,
- * the proficiency bonus, each spell save DC and the first weapon. Empty when pdftotext is missing.
+ * the proficiency bonus, each spell save DC, the first weapon, every spell and every feature. Empty when pdftotext is missing.
  */
-function sheetShows(bytes: Uint8Array, ch: Character, sh: ReturnType<typeof buildSheet>, spells: string[] = []): string[] {
+function sheetShows(
+  bytes: Uint8Array,
+  ch: Character,
+  sh: ReturnType<typeof buildSheet>,
+  spells: string[] = [],
+  features: string[] = [],
+): string[] {
   let text = "";
   try {
     const file = join(tmpdir(), `sf-sheet-${process.pid}-${Math.random().toString(36).slice(2)}.pdf`);
@@ -110,6 +116,15 @@ function sheetShows(bytes: Uint8Array, ch: Character, sh: ReturnType<typeof buil
   // Every spell is somewhere: in the sheet's own table or on the pages added at the end.
   const lost = spells.filter((n) => !flat.toLowerCase().replace(/[’']/g, "'").includes(n.toLowerCase().replace(/[’']/g, "'").slice(0, 12)));
   if (lost.length) miss.push(`${lost.length} spells not on any page (${lost.slice(0, 5).join(", ")})`);
+  // So is every feature the character has (chosen invocations were on no printed sheet until 2026-12-26).
+  const plain = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[’']/g, "'")
+      .replace(/[\s-]+/g, "");
+  const all = plain(flat);
+  const gone = features.filter((n) => !all.includes(plain(n)));
+  if (gone.length) miss.push(`${gone.length} features not on any page (${gone.slice(0, 5).join(", ")})`);
   return miss;
 }
 
@@ -166,6 +181,7 @@ describe.skipIf(!CACHE)("rules", () => {
         ch,
         sh,
         data.spells.map((x) => x.name),
+        data.featureList.map((x) => x.name),
       ))
         found.push({ rule: "2024 sheet shows the character", detail: miss });
     } catch (e) {
@@ -174,6 +190,14 @@ describe.skipIf(!CACHE)("rules", () => {
     try {
       const p14 = await fillOfficialSheet(readFileSync(join(sheets, "2014-3pages.pdf")), "CharacterSheet_3Pgs_ Complete.pdf", data, font);
       save("2014.pdf", p14.bytes);
+      for (const miss of sheetShows(
+        p14.bytes,
+        ch,
+        sh,
+        data.spells.map((x) => x.name),
+        data.featureList.map((x) => x.name),
+      ))
+        found.push({ rule: "2014 sheet shows the character", detail: miss });
       const form = (await PDFDocument.load(p14.bytes)).getForm();
       const txt = (n: string) => {
         try {
@@ -199,6 +223,14 @@ describe.skipIf(!CACHE)("rules", () => {
     try {
       const d = await fillDldm(readFileSync(join(sheets, "dldm-2024.pdf")), data, { pages: ["p1a", "p2a", "spells"], font });
       save("dldm.pdf", d.bytes);
+      for (const miss of sheetShows(
+        d.bytes,
+        ch,
+        sh,
+        [],
+        data.featureList.map((x) => x.name),
+      ))
+        found.push({ rule: "DLDM sheet shows the character", detail: miss });
       if (d.missing.length) found.push({ rule: "DLDM sheet fields", detail: d.missing.join(", ") });
     } catch (e) {
       found.push({ rule: "DLDM sheet export", detail: (e as Error).message });
@@ -206,7 +238,14 @@ describe.skipIf(!CACHE)("rules", () => {
     try {
       const sf = await buildPdf(r, sh, { ...DEFAULT_PDF_OPTIONS, paper: "letter" }, font);
       save("soulforge.pdf", sf);
-      for (const miss of sheetShows(sf, ch, sh)) found.push({ rule: "Soul Forge sheet shows the character", detail: miss });
+      for (const miss of sheetShows(
+        sf,
+        ch,
+        sh,
+        [],
+        data.featureList.map((x) => x.name),
+      ))
+        found.push({ rule: "Soul Forge sheet shows the character", detail: miss });
       if ((await PDFDocument.load(sf)).getPageCount() < 1) found.push({ rule: "Soul Forge sheet export", detail: "no pages" });
     } catch (e) {
       found.push({ rule: "Soul Forge sheet export", detail: (e as Error).message });

@@ -631,6 +631,12 @@ export function weaponAbilityOptions(r: Resolved): WeaponAbilityOption[] {
   return r.active.flatMap((a) => weaponAbilityOf(a.el));
 }
 export type WeaponAbilityOption = { ability: AbilityId; magicOnly: boolean; notTwoHanded: boolean; meleeOrMagic: boolean; from: string };
+/**
+ * A book's list of the options a feature offers ("Eldritch Invocation Options", "Metamagic Options"). It is no feature
+ * the character has: the options they took are features of their own. One with rules (the Arcane Shot Options' save DC)
+ * says more than the list.
+ */
+export const isOptionList = (el: AElement): boolean => /\boptions$/i.test(el.name) && /Feature$/.test(el.type) && !el.rules.length;
 /** What one element's text says of it (weaponAbilityOptions). */
 export function weaponAbilityOf(el: AElement): WeaponAbilityOption[] {
   // A list of options is not a feature the character has ("Eldritch Invocation Options" holds every invocation's
@@ -1077,7 +1083,7 @@ export function buildSheet(r: Resolved): SheetData {
     if (/^(Class|Archetype) Feature$/.test(sl.rule.type))
       for (const id of sl.chosen) chosenIn.set(id, (sl.owner.sheet?.alt ?? sl.owner.name).replace(/^Level \d+:\s*/, ""));
   for (const a of r.active) {
-    if (!SHEET_TYPES.includes(a.el.type)) continue;
+    if (!SHEET_TYPES.includes(a.el.type) || isOptionList(a.el)) continue;
     if (a.el.sheet && !a.el.sheet.display && a.el.type !== "Feat" && chosenIn.has(a.el.id)) {
       const text = stripHtml(fillTemplate(a.el.description, r)).trim();
       const owner = chosenIn.get(a.el.id)!;

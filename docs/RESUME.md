@@ -45,6 +45,19 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
   only, puts a space only where the PDF has one, and leaves shaded boxes out of the section before them (the Boon of
   Truesight ended in the Equipment chapter's "Selling Equipment"). public/srd is rebuilt: about 200 entries, words only.
   A test keeps split words out of the shipped files.
+- **The next full check (d72e057, 2026-12-26) was clean, and one of its steps was ten times slower than usual.** Behind it
+  were faults of the printed sheets, fixed (`src/sheets/everyFeature.test.ts`):
+  - A long paragraph in a sheet's box took the PDF library up to 21 minutes to break into lines. Lines are broken
+    before it draws (`forms.ts` `wrappedTextProvider`, for the DLDM sheet too): 2 to 4 seconds a sheet.
+  - Chosen invocations, Metamagic, maneuvers and the like (Optional Features) were on the Sheet tab and the cards, but on no
+    printed sheet and not in Play's Features list: both kept their own list of types. All read `FEATURE_GROUPS` now.
+  - The fields a printed 2024 sheet is given were of one line, so its features boxes showed one cut-off line (since
+    2026-10-27); the check boxes had a black square of their own.
+  - Text a box has no room for continues on pages at the end (`continuation.ts` `appendTextPages`), as spells and attacks do;
+    the box ends with "... continued at the end". Nothing is printed under 5.5 points any more.
+  - A book's list of options ("Eldritch Invocation Options") is not listed as a feature (`sheet.ts` `isOptionList`).
+    The DLDM sheet does the same for the features it left out ("+3 more features, see Soul Forge").
+  - The rules check reads every feature back from all four sheets.
 - **A regression of the same day's import work**: a Foundry file whose background is not in the content had its
   background's increases left open (Merric). The increases a file's background gave are now read and followed.
 

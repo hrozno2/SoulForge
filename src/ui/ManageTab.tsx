@@ -323,6 +323,8 @@ const ADD_TYPES = [
   "Proficiency",
   "Racial Trait",
   "Class Feature",
+  "Optional Feature",
+  "Class Feature Option",
   "Feat Feature",
   "Archetype Feature",
   "Background Feature",

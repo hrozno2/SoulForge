@@ -5,7 +5,9 @@
  */
 import { appendAttackPages, appendSpellPages, attackNote } from "./continuation";
 import fontkit from "@pdf-lib/fontkit";
-import { PDFArray, PDFDocument, PDFDict, PDFHexString, PDFName, PDFRef, PDFString, type PDFFont, type PDFTextField } from "pdf-lib";
+import { wrappedTextProvider } from "./forms";
+import { appendTextPages, textNote, type CutText } from "./continuation";
+import { PDFArray, PDFDocument, PDFDict, PDFHexString, PDFName, PDFRef, PDFString, PDFTextField, type PDFFont } from "pdf-lib";
 import { magicBeyond, type FillData, type SpellRow } from "./data";
 import { readWidgets, rowsOf, type Widget } from "./widgets";
 
@@ -54,6 +56,8 @@ interface Ctx {
   missing: string[];
   /** Field name as the sheet's layout code knows it, to the real field names (after fields shared between pages were split). */
   alias: Map<string, string[]>;
+  /** Features and notes ("Name: text") no box had room for: they continue on a page at the end. */
+  left: Set<string>;
 }
 
 const actual = (c: Ctx, name: string): string[] => c.alias.get(name) ?? [];
@@ -105,7 +109,9 @@ export function splitSharedFields(doc: PDFDocument): void {
 }
 
 function sizeFor(text: string, w: number, h: number, multi: boolean, max = 9): number {
-  if (!multi) return Math.max(5, Math.min(max, h * 0.72, (w - 4) / Math.max(1, text.length * 0.5)));
+  // Digits are wider than letters on average: "2d12+3d10" was cut off at its last figure.
+  const each = /^[\dd+/ -]+$/.test(text) ? 0.62 : 0.5;
+  if (!multi) return Math.max(5, Math.min(max, h * 0.72, (w - 4) / Math.max(1, text.length * each)));
   for (const s of [8, 7.5, 7, 6.5, 6, 5.5, 5, 4.5, 4]) {
     if (s > max) continue;
     const perLine = Math.max(1, (w - 6) / (s * 0.5));
@@ -276,10 +282,10 @@ function featureBox(c: Ctx, name: string, text: string): void {
     .filter(Boolean)
     .map((l) => {
       const m = l.match(/^([^:\n]{2,70}): ([\s\S]+)$/);
-      return m ? { lead: `${m[1]}:`, body: m[2] } : { lead: "", body: l };
+      return { line: l, ...(m ? { lead: `${m[1]}:`, body: m[2] } : { lead: "", body: l }) };
     });
-  const layout = (size: number): { lines: { lead?: string; text: string }[]; h: number } => {
-    const lines: { lead?: string; text: string }[] = [];
+  const layout = (size: number): { lines: { lead?: string; text: string; of: string }[]; h: number } => {
+    const lines: { lead?: string; text: string; of: string }[] = [];
     const w = wd.w - 8;
     for (const e of entries) {
       const lead = e.lead ? `${e.lead} ` : "";
@@ -291,12 +297,12 @@ function featureBox(c: Ctx, name: string, text: string): void {
         const next = cur ? `${cur} ${word}` : word;
         if (r.widthOfTextAtSize(next, size) <= room) cur = next;
         else {
-          lines.push({ lead: first ? e.lead : undefined, text: cur });
+          lines.push({ lead: first ? e.lead : undefined, text: cur, of: e.line });
           first = false;
           cur = word;
         }
       }
-      lines.push({ lead: first ? e.lead : undefined, text: cur });
+      lines.push({ lead: first ? e.lead : undefined, text: cur, of: e.line });
     }
     return { lines, h: lines.length * size * 1.2 };
   };
@@ -308,7 +314,9 @@ function featureBox(c: Ctx, name: string, text: string): void {
   }
   const page = c.doc.getPage(wd.page);
   let y = wd.y + wd.h - 3 - size;
-  for (const l of lay.lines.slice(0, Math.max(1, Math.floor((wd.h - 4) / (size * 1.2))))) {
+  const shown = Math.max(1, Math.floor((wd.h - 4) / (size * 1.2)));
+  for (const l of lay.lines.slice(shown)) c.left.add(l.of);
+  for (const l of lay.lines.slice(0, shown)) {
     let x = wd.x + 4;
     if (l.lead) {
       page.drawText(`${l.lead} `, { x, y, size, font: b });
@@ -414,7 +422,8 @@ function page1a(c: Ctx, d: FillData): void {
   ]);
   const cf = splitEntries(d.classFeatures, 1650, 2);
   featureBox(c, "CLASS FEATURES 1", cf.texts[0]);
-  featureBox(c, "CLASS FEATURES 2", cf.texts[1] + (cf.dropped ? `\n(+${cf.dropped} more features, see Soul Forge)` : ""));
+  featureBox(c, "CLASS FEATURES 2", cf.texts[1] + (cf.dropped ? `\n(+${cf.dropped} more features at the end)` : ""));
+  for (const l of cf.overflow) c.left.add(l);
   featureBox(c, "TRAITS", d.traits.join("\n"));
   featureBox(c, "FEATS", [...d.otherCasting, ...d.feats].join("\n"));
 }
@@ -511,7 +520,8 @@ function page1b(c: Ctx, d: FillData): void {
   ]);
   const cf = splitEntries(d.classFeatures, 1650, 2);
   featureBox(c, "CLASS FEATURES 0", cf.texts[0]);
-  featureBox(c, "CLASS FEATURES 3", cf.texts[1] + (cf.dropped ? `\n(+${cf.dropped} more features, see Soul Forge)` : ""));
+  featureBox(c, "CLASS FEATURES 3", cf.texts[1] + (cf.dropped ? `\n(+${cf.dropped} more features at the end)` : ""));
+  for (const l of cf.overflow) c.left.add(l);
   featureBox(c, "TRAITS0", d.traits.join("\n"));
   featureBox(c, "FEATS0", [...d.otherCasting, ...d.feats].join("\n"));
 }
@@ -701,8 +711,11 @@ function page2b(c: Ctx, d: FillData): void {
   // Features that did not fit on page 1, then the player's notes, go in the additional features box.
   const first = splitEntries(d.classFeatures, 1650, 2);
   const extra = splitEntries([...first.overflow, ...(d.notes ? d.notes.split("\n").filter(Boolean) : [])], 1000, 2);
+  // Page 1 left them for these boxes, not for the end.
+  for (const l of first.overflow) c.left.delete(l);
   featureBox(c, "Text Field118", extra.texts[0]);
   featureBox(c, "Text Field119", extra.texts[1]);
+  for (const l of extra.overflow) c.left.add(l);
   const k = d.companion;
   if (k) {
     setText(c, "Text Field126", k.name);
@@ -776,7 +789,7 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
     }
   }
   const bold = opts.font.bold ? await doc.embedFont(opts.font.bold, { subset: true }) : undefined;
-  const c: Ctx = { doc, form: doc.getForm(), widgets, missing: [], alias, rich: bold ? { r: font, b: bold } : undefined };
+  const c: Ctx = { doc, form: doc.getForm(), widgets, missing: [], alias, rich: bold ? { r: font, b: bold } : undefined, left: new Set() };
   const notes: string[] = [];
   const want = new Set(opts.pages);
   // A blank sheet starts with nothing ticked. DLDM's comes with attunement boxes 6 to 10 ticked, and a page that is
@@ -845,6 +858,8 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
     }
     (fonts as PDFDict).set(PDFName.of(font.name), font.ref);
   }
+  for (const f of c.form.getFields())
+    if (f instanceof PDFTextField && f.needsAppearancesUpdate()) f.updateAppearances(font, wrappedTextProvider);
   c.form.updateFieldAppearances(font);
 
   // Drop pages the player did not ask for.
@@ -853,6 +868,14 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
     .map(([p]) => p)
     .sort((a, b) => b - a);
   for (const p of drop) doc.removePage(p);
+  // What the boxes had no room for, with the features' whole text (the boxes shorten it).
+  const whole = (line: string) => {
+    const f = data.featureList.find((x) => line.startsWith(`${x.name}:`) || line.startsWith(`${x.name} (${x.usage}):`) || line === x.name);
+    return f ? `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}` : line;
+  };
+  const cuts: CutText[] = c.left.size ? [{ box: "features", text: [...c.left].map(whole).join("\n") }] : [];
+  const added = appendTextPages(doc, font, cuts, data.name || "Character");
+  if (added) notes.push(textNote(cuts, added));
   return { bytes: await doc.save(), pages: [...detected.values()].filter((id) => want.has(id)), missing: [...new Set(c.missing)], notes };
 }
 

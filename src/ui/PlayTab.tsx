@@ -2,7 +2,15 @@ import { companionBonuses } from "../aurora/companion";
 import { TextArea, TextInput } from "./TextField";
 import { useEffect, useMemo, useState } from "react";
 import { needsAttunement, type Resolved } from "../aurora/engine";
-import { buildSheet, cantripDamageBonus, headerInfo, type CastingLine, type FeatureLine, type SheetData } from "../aurora/sheet";
+import {
+  buildSheet,
+  cantripDamageBonus,
+  FEATURE_GROUPS,
+  headerInfo,
+  type CastingLine,
+  type FeatureLine,
+  type SheetData,
+} from "../aurora/sheet";
 import {
   castsAtWill,
   freeCastKey,
@@ -795,26 +803,23 @@ function FeatureRow({ f, ch, set, sheet }: { f: FeatureLine; ch: Character; set:
 }
 
 function Features({ ch, sheet, set }: { ch: Character; sheet: SheetData; set: SetCharacter }) {
-  const groups: [string, string[]][] = [
-    ["Class features", ["Class Feature"]],
-    ["Subclass features", ["Archetype Feature"]],
-    ["Species traits", ["Racial Trait"]],
-    ["Feats", ["Feat", "Feat Feature"]],
-    ["Background", ["Background Feature"]],
-  ];
+  // In play a class's features come first.
+  const first = (name: string) => Number(!/^(Class|Subclass) features$/.test(name));
   return (
     <>
-      {groups.map(([title, types]) => {
-        const list = sheet.features.filter((f) => types.includes(f.type));
-        if (!list.length) return null;
-        return (
-          <Panel key={title} title={title}>
-            {list.map((f) => (
-              <FeatureRow key={f.id} f={f} ch={ch} set={set} sheet={sheet} />
-            ))}
-          </Panel>
-        );
-      })}
+      {[...FEATURE_GROUPS]
+        .sort((a, b) => first(a.name) - first(b.name))
+        .map(({ name: title, types }) => {
+          const list = sheet.features.filter((f) => types.includes(f.type));
+          if (!list.length) return null;
+          return (
+            <Panel key={title} title={title}>
+              {list.map((f) => (
+                <FeatureRow key={f.id} f={f} ch={ch} set={set} sheet={sheet} />
+              ))}
+            </Panel>
+          );
+        })}
     </>
   );
 }

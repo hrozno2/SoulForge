@@ -580,9 +580,9 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     featureList: mergeSameName(
       (
         [
-          ["Class features", ["Class Feature", "Archetype Feature"]],
-          ["Species traits", ["Racial Trait"]],
-          ["Feats", ["Feat", "Feat Feature", "Background Feature"]],
+          ["Class features", featureTypesOf("Class features", "Subclass features")],
+          ["Species traits", featureTypesOf("Species traits")],
+          ["Feats", featureTypesOf("Feats", "Background")],
         ] as [string, string[]][]
       ).flatMap(([group, types]) =>
         feat(types).map((f) => ({ group, name: f.name, usage: f.usage ?? "", text: f.text.replace(/\s+/g, " ").trim() })),

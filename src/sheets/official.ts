@@ -3,9 +3,9 @@
  * so the same filler works on a fillable copy (the form's own fields) and on a plain printing copy (text drawn at those positions).
  */
 import { logEvent } from "../logbook";
-import { appendAttackPages, appendSpellPages, attackNote } from "./continuation";
+import { appendAttackPages, appendSpellPages, attackNote, appendTextPages, textNote, type CutText } from "./continuation";
 import type { SpellRow } from "./data";
-import { PDFDocument, type PDFCheckBox, type PDFFont, type PDFTextField } from "pdf-lib";
+import { PDFDocument, drawEllipse, rgb, type AppearanceProviderFor, type PDFCheckBox, type PDFFont, type PDFTextField } from "pdf-lib";
 import type { FillData } from "./data";
 import { fill2014, fill2024Form, formSink, overlaySink, placePortrait, type FormFillResult, type Sink, type W } from "./forms";
 import { autoFill, type AutoField } from "./automap";
@@ -127,6 +127,12 @@ function continueAttacks(doc: PDFDocument, font: PDFFont, rows: FillData["weapon
   if (pages) notes.push(attackNote(rows.length, pages));
 }
 
+/** And for the text of a box that is too small for it. */
+function continueText(doc: PDFDocument, font: PDFFont, cuts: CutText[], data: FillData, notes: string[]): void {
+  const pages = appendTextPages(doc, font, cuts, data.name || "Character");
+  if (pages) notes.push(textNote(cuts, pages));
+}
+
 /** Fills one of the official sheets, fillable or plain. */
 export async function fillOfficialSheet(
   template: Uint8Array | ArrayBuffer,
@@ -167,6 +173,7 @@ export async function fillOfficialSheet(
     notes.push(...run(id.layout, known, data, { ...over, image: (w) => void pics.push(w) }, overflow, attacksLeft));
     continueAttacks(doc, f, attacksLeft, data, notes);
     continueSpells(doc, f, overflow, data, notes);
+    continueText(doc, f, over.cuts, data, notes);
     await placePortrait(doc, data, pics, notes, true);
     notes.push("This copy has no form fields, so the text is written onto the page and cannot be edited afterwards.");
     return { bytes: await doc.save(), notes, layout: id.layout, form: false };
@@ -198,9 +205,29 @@ async function fillAsForm(
   sink.done();
   continueAttacks(doc, f, attacksLeft, data, notes);
   continueSpells(doc, f, overflow, data, notes);
+  continueText(doc, f, sink.cuts, data, notes);
   await placePortrait(doc, data, sink.images, notes);
   return { bytes: await doc.save({ updateFieldAppearances: false }), notes, layout, form: true };
 }
+
+/**
+ * A check box a printed sheet is given: a dot in the sheet's own circle, nothing when it is off. The library draws a
+ * thin black square around both, whatever border the box is given.
+ */
+const dot: AppearanceProviderFor<PDFCheckBox> = (_box, widget) => {
+  const { width, height } = widget.getRectangle();
+  const r = Math.min(width, height) * 0.3;
+  const on = drawEllipse({
+    x: width / 2,
+    y: height / 2,
+    xScale: r,
+    yScale: r,
+    color: rgb(0.05, 0.05, 0.08),
+    borderColor: undefined,
+    borderWidth: 0,
+  });
+  return { normal: { on, off: [] }, down: { on, off: [] } };
+};
 
 /**
  * Form fields for a printed sheet, from its layout (the fillable version's fields and places). Two places with one
@@ -221,6 +248,7 @@ export function addFormFields(doc: PDFDocument, widgets: W[]): void {
         cb = form.createCheckBox(w.name);
       }
       cb.addToPage(page, at);
+      cb.updateAppearances(dot);
     } else {
       let tf: PDFTextField;
       try {

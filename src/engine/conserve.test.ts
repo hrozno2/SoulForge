@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { resolve } from "../aurora/engine";
 import { randomCharacter } from "../aurora/randomCharacter";
-import { buildSheet, stripHtml } from "../aurora/sheet";
+import { buildSheet, isOptionList, stripHtml } from "../aurora/sheet";
 import { buildFillData } from "../sheets/data";
 import { conceptOf } from "./concepts";
 import { loadContentSet, loadTestContent } from "./testContent";
@@ -42,10 +42,12 @@ export function conserve(r: ReturnType<typeof resolve>): { kind: string; what: s
   const printedWords = words(texts.join(" | "));
   const misses: { kind: string; what: string }[] = [];
   const miss = (kind: string, what: string) => misses.push({ kind, what });
+  const listed = new Set(fill.featureList.map((f) => key(f.name.replace(/^level \d+:\s*/i, ""))));
   const onSheet = new Set(sh.features.map((f) => f.id));
   // Features: an active feature with text of its own, not hidden by its content, is on the sheet and in the print.
   for (const a of r.active) {
-    if (!FEATURE_TYPES.test(a.el.type)) continue;
+    // A book's list of the options on offer is no feature the character has; the options taken are.
+    if (!FEATURE_TYPES.test(a.el.type) || isOptionList(a.el)) continue;
     const text = stripHtml(a.el.description ?? "").trim();
     const hidden = !!a.el.sheet && !a.el.sheet.display;
     if (hidden || text.length < 40) continue;
@@ -54,7 +56,10 @@ export function conserve(r: ReturnType<typeof resolve>): { kind: string; what: s
       continue;
     }
     const name = key(sh.features.find((f) => f.id === a.el.id)!.name.replace(/^level \d+:\s*/i, ""));
-    if (!printed.includes(name.slice(0, 40)))
+    // In the list the official sheets print, too: another list of the print data had the chosen invocations, so
+    // "somewhere in it" was true while no official sheet showed them (2026-12-26).
+    const offersFeat = a.el.type === "Background Feature" && a.el.rules.some((x) => x.kind === "select" && x.type === "Feat");
+    if (!printed.includes(name.slice(0, 40)) || (!offersFeat && !listed.has(name)))
       miss(`feature on the sheet, not in the print data (${a.el.type})`, `${a.el.name} [${a.el.source}]`);
   }
   // Spells: every spell the character has (granted, or picked in a spell choice) is in a casting line and printed.

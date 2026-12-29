@@ -515,6 +515,10 @@ export function textItem(raw: string): { name: string; qty: number } {
   return { name: t, qty };
 }
 
+/** Whether a saving throw proficiency is among the character's elements, under either source's id. */
+const hasSave = (ids: ReadonlySet<string>, ability: string): boolean =>
+  ids.has(`ID_5ET_SAVE_${ability.toUpperCase()}`) || ids.has(`ID_PROFICIENCY_SAVINGTHROW_${ability.toUpperCase()}`);
+
 class Importer {
   ch: Character = newCharacter();
   notes: string[] = [];
@@ -592,19 +596,33 @@ class Importer {
    * What each source in the file chose, by source name (Foundry records it: the Druid took Nature and Survival, the
    * Skilled feat took Insight and Perception). A choice of that source takes from its own picks.
    */
-  sourced = new Map<string, { skills: Set<string>; expertise: Set<string>; tools: Set<string>; languages: Set<string> }>();
+  sourced = new Map<string, Record<"skills" | "expertise" | "tools" | "languages" | "saves", Set<string>>>();
   /** The sources of the choice being filled: its owner, and the class, species or background it belongs to. */
   private slotSources: string[] = [];
   /** The name the file gives a background the content lacks (the Custom Background stands in for it). */
   missingBackground = "";
   /** Records a pick a source made. */
-  sourcedPick(source: string, kind: "skills" | "expertise" | "tools" | "languages", value: string): void {
+  sourcedPick(source: string, kind: "skills" | "expertise" | "tools" | "languages" | "saves", value: string): void {
     const key = normalize(source);
     if (!key) return;
     const rec =
       this.sourced.get(key) ??
-      this.sourced.set(key, { skills: new Set(), expertise: new Set(), tools: new Set(), languages: new Set() }).get(key)!;
+      this.sourced
+        .set(key, { skills: new Set(), expertise: new Set(), tools: new Set(), languages: new Set(), saves: new Set() })
+        .get(key)!;
     rec[kind].add(value.toLowerCase());
+  }
+  /** Everything the character has while the choice is being filled. */
+  private slotHas: ReadonlySet<string> = new Set();
+  /**
+   * Whether a feat's saving throw is this one: a save the file is proficient in and the character does not have yet
+   * from its class. A Wizard's Resilient took Wisdom, which every Wizard has, for the file's Constitution. What the
+   * file records under the feat itself settles it before the plain list of proficient saves.
+   */
+  private saveFromHere(ab: AbilityId): boolean {
+    const had = (a: string) => hasSave(this.slotHas, a);
+    const given = this.slotSources.flatMap((x) => [...(this.sourced.get(x)?.saves ?? [])]).filter((a) => !had(a));
+    return !had(ab) && (given.length ? given.includes(ab) : this.hints.saves.has(ab));
   }
   /** Option names that, without their brackets, name several options of the choice being filled. */
   private ambiguous = new Set<string>();
@@ -929,13 +947,13 @@ class Importer {
     if (ab) {
       const total = scores[ab] ?? 0;
       // A feat that grants a saving throw proficiency is best spent on one the class does not already give.
-      if (/resilient/i.test(slotName) || /^resilient/.test(n)) return h.saves.has(ab) ? 60 - total : -total;
+      if (/resilient/i.test(slotName) || /^resilient/.test(n)) return this.saveFromHere(ab) ? 60 - total : -total;
       return guess ? total : 0;
     }
     // A saving throw choice (5e.tools' Resilient: "Saving Throw Proficiency (Constitution)"): a save the file is
     // proficient in. The ones the character already has are not offered.
     const save = /^saving throw proficiency \((\w+)\)$/.exec(n)?.[1] as AbilityId | undefined;
-    if (save && (ABILITY_IDS as readonly string[]).includes(save)) return h.saves.has(save) ? 100 : 0;
+    if (save && (ABILITY_IDS as readonly string[]).includes(save)) return this.saveFromHere(save) ? 100 : 0;
     if (h.skills.has(n)) return h.expertise.has(n) ? 95 : 90;
     // "Strength +1, Dexterity +1" style options: favour the abilities the character is best at.
     const mentioned = ABILITY_IDS.filter((a) => n.includes(a));
@@ -944,7 +962,7 @@ class Importer {
     // file has the Constitution save, and the saving throw, which follows the increase, was left to choose.
     if (mentioned.length === 1 && /[+]\d/.test(n) && /resilient/i.test(slotName)) {
       const total = scores[mentioned[0]] ?? 0;
-      return h.saves.has(mentioned[0]) ? 60 - total : -total;
+      return this.saveFromHere(mentioned[0]) ? 60 - total : -total;
     }
     if (guess && mentioned.length && /[+]\d/.test(n)) return 2 + mentioned.reduce((t, a) => t + (scores[a] ?? 0), 0) / 10;
     // Without data, a level choice takes the plain score improvement rather than an arbitrary feat, and Medium size.
@@ -1162,6 +1180,7 @@ class Importer {
     const skip = new Set<string>();
     for (let i = 0; i < 600; i++) {
       const r = resolve(cur, this.reg);
+      this.slotHas = r.ids;
       // The narrowest choice first: a class's skill list before a background that takes any skill, so the file's
       // skills land where only they fit.
       const open = r.slots
@@ -1778,8 +1797,7 @@ class Importer {
     const rank = (e: AElement) => {
       const inner = (/\((.*)\)\s*$/.exec(e.name)?.[1] ?? "").toLowerCase();
       const ab = ABILITY_IDS.find((a) => a === inner);
-      if (ab && /resilient/i.test(e.name))
-        return this.hints.saves.has(ab) && !r.ids.has(`ID_PROFICIENCY_SAVINGTHROW_${ab.toUpperCase()}`) ? 100 : 0;
+      if (ab && /resilient/i.test(e.name)) return this.hints.saves.has(ab) && !hasSave(r.ids, ab) ? 100 : 0;
       return this.score(w.label, e.name, this.scores) + this.listFit(e, base);
     };
     const el = list.length > 1 ? [...list].sort((x, y) => rank(y) - rank(x))[0] : list[0];
@@ -2595,9 +2613,9 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       else if (Number(a.level) > 0 && Number(a.level) <= levels) b.asiUnsaid++;
     }
   }
-  // What the background or the species raised, for its own choice of increases.
+  // What the background, the species or a feat raised, for its own choice of increases.
   for (const it of items) {
-    if (it.type !== "background" && it.type !== "race") continue;
+    if (it.type !== "background" && it.type !== "race" && it.type !== "feat") continue;
     const raised: Partial<Record<AbilityId, number>> = {};
     for (const a of advancementsOf(it))
       if (a.type === "AbilityScoreImprovement")
@@ -2633,8 +2651,10 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         } else if (kind === "tool") {
           b.hints.tools.add(FTOOL[last] ?? last);
           for (const src of [source, title]) b.sourcedPick(src, "tools", FTOOL[last] ?? last);
-        } else if (kind === "saves" && ABBR[last]) b.hints.saves.add(ABBR[last]);
-        else if (kind === "armor")
+        } else if (kind === "saves" && ABBR[last]) {
+          b.hints.saves.add(ABBR[last]);
+          for (const src of [source, title]) b.sourcedPick(src, "saves", ABBR[last]);
+        } else if (kind === "armor")
           b.hints.armor.add(({ lgt: "light", med: "medium", hvy: "heavy", shl: "shields" } as Record<string, string>)[last] ?? last);
         else if (kind === "weapon" && /^(sim|mar)$/.test(last)) b.hints.weapons.add(last === "sim" ? "simple" : "martial");
         // "weapon:mar:greataxe" names one weapon: a weapon mastery in the 2024 rules.

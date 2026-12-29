@@ -24,6 +24,7 @@ import {
   noteCount,
   textTally,
   applyTextUses,
+  separateClassUses,
   applyTextDiceSteps,
   setUnlimited,
   dropPerCreatureCounts,
@@ -2677,6 +2678,30 @@ function mendSubraceSpells(s: J, raceName: string): J[] | undefined {
 }
 
 /**
+ * A version's trait whose text lost the sentence that counts its uses, though it still says they come back: the MPMM
+ * Shifter's "Shifting (Beasthide)" reads "you gain temporary hit points ..., and you regain all expended uses when you
+ * finish a long rest", where the book has "You can shift a number of times equal to your proficiency bonus, and you
+ * regain all expended uses ..." between the two (p.32). The sentence is taken from the trait it replaces.
+ */
+function withCountOf(originals: J[], e: J): J {
+  const name = /^(.+?) \([^)]+\)$/.exec(String(e?.name ?? ""))?.[1];
+  const from = name ? originals.find((o) => o?.name === name) : undefined;
+  if (!from || !Array.isArray(e.entries) || !Array.isArray(from.entries)) return e;
+  const back = /,? and you regain all expended uses when you finish a (?:short or long|short|long) rest\./i;
+  const counted = (from.entries as unknown[])
+    .filter((x): x is string => typeof x === "string")
+    .flatMap((x) => x.split(/(?<=\.)\s+/))
+    .find((x) => /\ba number of times equal to\b/i.test(x) && back.test(x));
+  if (!counted) return e;
+  return {
+    ...e,
+    entries: (e.entries as unknown[]).map((x) =>
+      typeof x === "string" && back.test(x) && !/\bnumber of times\b/i.test(x) ? x.replace(back, () => `. ${counted}`) : x,
+    ),
+  };
+}
+
+/**
  * A species "_version" merged onto the species, the way 5e.tools does: plain fields replace the species' own, and
  * "_mod" edits its lists ("replaceArr" swaps the entry of that name, "appendArr", "insertArr", "removeArr").
  */
@@ -3018,7 +3043,9 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
           ? additionalSpellRules(fixSpellLevels(v.additionalSpells, String(v.name), v.source ?? r.source), vname, v.source ?? r.source, out)
           : { rules: [] as ARule[], ability: undefined };
       vrules.push(...vSpells.rules);
-      const changed = ((v.entries as J[]) ?? []).filter((e) => !baseTraits.has(JSON.stringify(e)));
+      const changed = ((v.entries as J[]) ?? [])
+        .filter((e) => !baseTraits.has(JSON.stringify(e)))
+        .map((e) => withCountOf((r.entries as J[]) ?? [], e));
       vrules.push(...traitList(changed, vid, ctx, v.source ?? r.source, out, "5et trait", "Racial Trait"));
       out.push(
         base(vid, vname, "Sub Race", srcName(ctx, v.source ?? r.source), {
@@ -3397,16 +3424,27 @@ function castableInText(f: J): ARule[] {
     // {@spell animate dead} spell to your spellbook" (Undead Thralls).
     /\byou (?:can (?:also )?(?:spend [^."]{1,40}? to |use [^."]{1,40}? to |expend [^."]{1,40}? to )?cast|learn|know|add|always have) (?:the )?(?:spell )?\{@spell ([^|}]+)(?:\|([^|}]*))?[^}]*\}/gi,
   )) {
-    const name = m[1].trim().toLowerCase();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    // No spellcasting named: the sheet places it on the class whose list has it (Misty Escape on the Warlock's line,
-    // with its DC), or on a line of its own (Empty Body). Named after the feature, it made a line and a DC of its own.
-    rules.push({
-      kind: "grant",
-      type: "Spell",
-      id: `SPELLREF:${name}|${(m[2] ?? "").trim().toLowerCase()}|${String(f.source ?? "").toLowerCase()}`,
-    } as ARule);
+    const named: [string, string | undefined][] = [[m[1], m[2]]];
+    // The next of several: "You can cast {@spell greater restoration} and {@spell heal} without ..." (Chemical Mastery
+    // gave no Heal).
+    for (
+      let rest = text.slice(m.index + m[0].length), next;
+      (next = /^,? and (?:the )?\{@spell ([^|}]+)(?:\|([^|}]*))?[^}]*\}/i.exec(rest));
+      rest = rest.slice(next[0].length)
+    )
+      named.push([next[1], next[2]]);
+    for (const [spell, book] of named) {
+      const name = spell.trim().toLowerCase();
+      if (seen.has(name)) continue;
+      seen.add(name);
+      // No spellcasting named: the sheet places it on the class whose list has it (Misty Escape on the Warlock's line,
+      // with its DC), or on a line of its own (Empty Body). Named after the feature, it made a line and a DC of its own.
+      rules.push({
+        kind: "grant",
+        type: "Spell",
+        id: `SPELLREF:${name}|${(book ?? "").trim().toLowerCase()}|${String(f.source ?? "").toLowerCase()}`,
+      } as ARule);
+    }
   }
   return rules;
 }
@@ -3862,7 +3900,7 @@ function refRules(
   optionsOnly = false,
 ): ARule[] {
   const rules: ARule[] = [];
-  const idOf = (ref: J): { id: string; type: string } | undefined => {
+  const idOf = (ref: J): { id: string; type: string; optional?: string } | undefined => {
     if (ref.type === "refClassFeature") {
       const [name, cls, csrc, lv, src] = String(ref.classFeature).split("|");
       const f = data.cf.find(
@@ -3877,7 +3915,7 @@ function refRules(
       const id = ftId("CF", `${cls} ${name}`, f.source, String(f.level));
       if (!data.out.some((o) => o.id === id))
         data.out.push(featureElement(f, "5et class feature", "Class Feature", id, data.ctx, false, data.out));
-      return { id, type: "Class Feature" };
+      return { id, type: "Class Feature", ...(f.isClassFeatureVariant ? { optional: `${name} (${cls} ${f.level})` } : {}) };
     }
     if (ref.type === "refSubclassFeature") {
       const [name, , csrc, short, ssrc, lv, src] = String(ref.subclassFeature).split("|");
@@ -3957,7 +3995,19 @@ function refRules(
     }
     if (!inOptions && !optionsOnly && e.type === "refClassFeature") {
       const r = idOf(e);
-      if (r) rules.push({ kind: "grant", type: r.type, id: r.id, level });
+      // An optional class feature named inside another is still a choice (Tasha's Harness Divine Power, which the data
+      // names under the Paladin's Sacred Oath: every 2014 Paladin had it, while the Cleric's was offered).
+      if (r?.optional)
+        rules.push({
+          kind: "select",
+          type: r.type,
+          name: `Optional class feature: ${r.optional}`,
+          supports: r.id,
+          number: 1,
+          level,
+          optional: true,
+        });
+      else if (r) rules.push({ kind: "grant", type: r.type, id: r.id, level });
       return;
     }
     if (e.entries) walk(e.entries, inOptions);
@@ -5539,6 +5589,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a pool the text sizes elsewhere (default use taken back)", dropPoolDefaults(out));
   noteCount("uses a later feature adds to an earlier one", applyTextUseSteps(out));
   noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
+  noteCount("a use two classes each give under one name", separateClassUses(out));
   applyTextAttacks(out);
   noteCount("a later feature changes an attack's dice", applyTextDiceSteps(out));
   resolveSpellRefs(out, spellIds, modernBook, ctx.copiedFor);

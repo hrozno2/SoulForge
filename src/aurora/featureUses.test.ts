@@ -388,7 +388,10 @@ describe.skipIf(!C)("uses on the sheet, from the full 5e.tools content", () => {
       [15, 3],
     ]) {
       const { res } = withSub("Paladin", /_PHB_/, "Oath of Devotion", "PHB", level);
-      expect(res.stats.get(`${name.toLowerCase()}:uses`), `level ${level}`).toBe(want);
+      // An optional feature: the player takes it (it came by itself with the Sacred Oath).
+      const slot = res.slots.find((s) => s.options.some((o) => o.name === name))!;
+      const ch = { ...res.character, selections: { ...res.character.selections, [slot.key]: [slot.options[0].id] } };
+      expect(usage(buildSheet(resolve(ch, reg)), name), `level ${level}`).toEqual([`${want}/Long Rest`]);
     }
     expect(usage(withSub("Monk", /_XPHB_/, "Warrior of Mercy", "XPHB", 11, { wisdom: 15 }).sh, "Flurry of Healing and Harm")).toEqual([
       "2/Long Rest",

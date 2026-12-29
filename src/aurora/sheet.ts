@@ -1083,6 +1083,15 @@ export function buildSheet(r: Resolved): SheetData {
     if (/^(Class|Archetype) Feature$/.test(sl.rule.type))
       for (const id of sl.chosen) chosenIn.set(id, (sl.owner.sheet?.alt ?? sl.owner.name).replace(/^Level \d+:\s*/, ""));
   for (const a of r.active) {
+    // An option taken from a list in a feature's text shows where it is limited itself (the Simic Hybrid's Acid Spit),
+    // among the features of the one that offers it: its uses had nowhere to be counted.
+    if (a.el.type === "Training Option" && a.el.sheet?.usage && /_CHOICE_/.test(a.el.id)) {
+      const t = sheetText(a, r);
+      const parent = r.reg.get(a.el.id.slice(0, a.el.id.lastIndexOf("_CHOICE_")));
+      const type = parent && SHEET_TYPES.includes(parent.type) ? parent.type : "Class Feature Option";
+      features.push({ id: a.el.id, name: a.el.name, type, source: a.el.source, text: t.text, usage: t.usage, level: a.ownerLevel });
+      continue;
+    }
     if (!SHEET_TYPES.includes(a.el.type) || isOptionList(a.el)) continue;
     if (a.el.sheet && !a.el.sheet.display && a.el.type !== "Feat" && chosenIn.has(a.el.id)) {
       const text = stripHtml(fillTemplate(a.el.description, r)).trim();

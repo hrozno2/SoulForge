@@ -2152,7 +2152,7 @@ class Importer {
             .map((id) => normalize(rr.reg.get(id)?.name ?? "")),
         );
         const own = (this.record?.prepared[line.name] ?? []).filter((id) => !!rr.reg.get(id) && marked(id));
-        const ids = preparePool(rr, line)
+        const ids = preparePool(rr, line, { bookOrList: true })
           .filter(
             (e) =>
               this.prepared.has(normalize(e.name)) &&

@@ -1322,7 +1322,7 @@ export function everySpellOf(r: Resolved, line: CastingLine): SpellPick[] {
  * never seen (audit 2026-12, findings 25, 39 and 42). Such ticks stay on the character and the sheet, the rules check
  * names them, and Magic shows them so they can be taken off (strayPrepared).
  */
-export function preparePool(r: Resolved, line: CastingLine): AElement[] {
+export function preparePool(r: Resolved, line: CastingLine, opts: { bookOrList?: boolean } = {}): AElement[] {
   const entry = r.spellcasting.get(line.name.toLowerCase());
   if (!entry) return [];
   const known = line.spells
@@ -1334,7 +1334,10 @@ export function preparePool(r: Resolved, line: CastingLine): AElement[] {
   const book = r.slots.some(
     (s) => s.rule.type === "Spell" && /spellbook/i.test(s.rule.name) && s.rule.name.toLowerCase().includes(line.name.toLowerCase()),
   );
-  if (book && known.length) return known;
+  // An empty spellbook holds nothing to prepare ("choose ... wizard spells from your spellbook", both Player's
+  // Handbooks): the whole list stood in for it, and any wizard spell counted as well prepared. An import, which fills
+  // the book as it goes, may still ask for the list (`bookOrList`), so nothing a file names is lost.
+  if (book && (known.length || !opts.bookOrList)) return known;
   const levels = Array.from({ length: Math.max(1, line.maxSpellLevel) }, (_, i) => i + 1).join("||");
   const owner = r.reg.get(entry.owner);
   const all = byEdition(

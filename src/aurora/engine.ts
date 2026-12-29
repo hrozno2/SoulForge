@@ -350,6 +350,9 @@ export function choiceKey(el: AElement, rule: SelectRule, idx: number): string {
   return keys[idx] || `${el.id}#${hash(`${rule.type}|${rule.name.toLowerCase().trim()}|${rule.level ?? ""}`)}`;
 }
 
+/** The key of what widens every class's list (`SpellcastingInfo.everyClass`); no casting has this name. */
+const EVERY_CLASS = "* every class";
+
 /** One walk over the character's content, with requirements judged against `prev` (exported for the timeline resolver). */
 export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
   const spellAbility: Record<string, string> = {};
@@ -389,7 +392,7 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
 
     const sc: SpellcastingInfo | undefined = el.spellcasting;
     if (sc && sc.name) {
-      const key = lc(sc.name);
+      const key = sc.everyClass ? EVERY_CLASS : lc(sc.name);
       if (sc.extend) {
         extendLists.set(key, [...(extendLists.get(key) ?? []), ...sc.extendLists]);
         // A whole class's list reaches the cantrip choices only when the feature says cantrips: the 2024 Magical
@@ -604,6 +607,15 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
     if (c.stat && c.value) stats.add(c.stat, { value: String(c.value), from: c.note || "Custom bonus" });
   }
 
+  // A species', background's or feat's added spells join every list a class or subclass casts from. Not the entries of
+  // other givers under a class (an invocation's own spell): those have no list to add to.
+  const everyList = extendLists.get(EVERY_CLASS);
+  if (everyList)
+    for (const [key, e] of spellcasting) {
+      if (!e.fromClass || !reg.get(e.giver ?? "")?.spellcasting?.list.length) continue;
+      extendLists.set(key, [...(extendLists.get(key) ?? []), ...everyList]);
+      extendCantrips.set(key, [...(extendCantrips.get(key) ?? []), ...everyList]);
+    }
   for (const [key, more] of extendLists) {
     const entry = spellcasting.get(key);
     if (!entry) continue;

@@ -97,6 +97,12 @@ export interface SpellcastingInfo {
   ability?: string;
   prepare?: boolean;
   extend?: boolean;
+  /**
+   * With `extend`: the lists join those of every class or subclass casting the character has, whatever its name ("If
+   * you have the Spellcasting or the Pact Magic class feature, the spells ... are added to the spell list of your
+   * spellcasting class": the Eberron dragonmarks, the Ravnica and Strixhaven backgrounds).
+   */
+  everyClass?: boolean;
   list: string[];
   extendLists: string[];
 }

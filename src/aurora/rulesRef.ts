@@ -46,8 +46,10 @@ function feat(f: string | Json): { name: string; optional: boolean; level: numbe
   const ref: string = typeof f === "string" ? f : (f.classFeature ?? f.subclassFeature);
   const p = ref.split("|");
   // Class features: name|class|classSource|level|source; a source of its own marks an optional feature (Tasha's).
-  // Subclass features: name|class|classSource|subclass|subclassSource|level|source, the same way.
-  const optional = typeof f === "string" ? (p.length === 5 && !!p[4]) || (p.length === 7 && !!p[6]) : false;
+  // Subclass features: name|class|classSource|subclass|subclassSource|level|source, the same way. The class's own book
+  // named again is no other source: the 2024 Artificer's are written so, and none of its features was ever asked for.
+  const other = (at: number, own: number) => !!p[at] && p[at].toLowerCase() !== (p[own] || "PHB").toLowerCase();
+  const optional = typeof f === "string" ? (p.length === 5 && other(4, 2)) || (p.length === 7 && other(6, 4)) : false;
   const last = p[p.length - 1];
   return {
     name: strip(p[0]),
@@ -336,7 +338,15 @@ export function condenseClassFile(file: Json): Json[] {
           shortName: s.shortName,
           source: s.source,
           caster: s.casterProgression ?? null,
-          features: ((s.subclassFeatures ?? []) as (string | Json)[]).map(feat),
+          features: ((s.subclassFeatures ?? []) as (string | Json)[]).map(feat).map((f) => ({
+            ...f,
+            // Tasha's own subclasses name its optional Blessed Strikes as theirs: the feature itself says it is one.
+            optional:
+              f.optional ||
+              ((file.subclassFeature ?? []) as Json[]).some(
+                (x) => x.isClassFeatureVariant && x.name === f.name && x.level === f.level && x.subclassShortName === s.shortName,
+              ),
+          })),
           spells: preparedSpells(s.additionalSpells),
         })),
     });

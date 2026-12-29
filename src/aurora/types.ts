@@ -144,6 +144,8 @@ export interface AElement {
     dieFormula?: { count: string; faces: string };
     /** An ability the feature lets the attack use instead, when it is higher (the Armorer's Intelligence). */
     orAbility?: string;
+    /** The ability of the damage roll where it is not the attack roll's (the 2025 Dhampir's bite: an Unarmed Strike with Constitution damage). */
+    damageAbility?: string;
     /** What the text says of the weapon, for the line's properties: "simple, range 90/300", "simple, reach". */
     properties?: string;
   }[];

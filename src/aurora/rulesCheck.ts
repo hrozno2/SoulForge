@@ -14,6 +14,7 @@ import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engin
 import { bookKey } from "./books";
 import type { Resolved } from "./engine";
 import {
+  idleShield,
   preparePool,
   strayPrepared,
   weaponAbilityFits,
@@ -1585,23 +1586,30 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         `${n.name}: ${body.el.name} is worn${n.unarmored ? `; without it, armor class is ${n.unarmored}${shield ? " plus the shield" : ""}` : ""}`,
       );
   const misc = [...r.stats.parts("ac:misc"), ...r.stats.parts("ac")];
-  const shieldAc = shield ? 2 + (shield.i.magic ?? 0) : 0;
-  const miscSum = misc.reduce((t, p) => t + p.value, 0);
+  // "You gain the Armor Class benefit of a Shield only if you have training with it" (2024, Equipment): nothing of an
+  // untrained one counts, its enchantment included. The 2014 rules leave the armor class and put other penalties on it.
+  const unusedShield = !!shield && idleShield(r, shield.el);
+  const shieldAc = shield && !unusedShield ? 2 + (shield.i.magic ?? 0) : 0;
+  const miscSum = misc.reduce((t, p) => t + (unusedShield && p.fromId === shield.el.id ? 0 : p.value), 0);
   if (body) {
     const row = ARMOR.find(([re]) => re.test(body.el.name.replace(/^\+\d\s*/, "")));
     if (row) {
       const [, base, cap] = row;
       const dexPart =
         cap === undefined ? dex : cap === 0 ? 0 : Math.min(cap === 2 ? Math.max(2, r.stats.get("ac:armored:dexterity:cap")) : cap, dex);
-      const want =
+      const inArmor =
         base +
         dexPart +
         (body.i.magic ?? 0) +
         (Number(body.el.setters.armorClassBonus?.value) || 0) +
         r.stats.get("ac:armored:enhancement") +
-        r.stats.get("ac:armored:misc") +
-        shieldAc +
-        miscSum;
+        r.stats.get("ac:armored:misc");
+      // Natural armor in place of worn armor that gives less ("if the armor you wear would leave you with a lower AC"),
+      // or of any (armor that gives this body no benefit): the armor's own enchantment goes with it.
+      const natural = r.stats.get("ac:calculation:armored");
+      const worth = misc.filter((p) => p.fromId === body.el.id).reduce((t, p) => t + p.value, 0);
+      const instead = natural > 0 && (natural > inArmor + worth || r.stats.get("ac:armored:no benefit") > 0);
+      const want = (instead ? natural - worth : inArmor) + shieldAc + miscSum;
       if (sh.ac.value !== want)
         add(
           "Armor class",
@@ -1629,7 +1637,7 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       add("Wearing armor without training", `${body.el.name} (${kind})`);
   }
   // A shield is armor training too (PHB 2014 p.144: without it, disadvantage on Strength and Dexterity rolls and no
-  // spellcasting; PHB 2024: no armor class from it at all). A Wizard behind a shield passed in silence.
+  // spellcasting; PHB 2024: no armor class from it at all, idleShield). A Wizard behind a shield passed in silence.
   if (shield && !shield.el.setters.trained && !/shield/i.test(sh.proficiencies.armor.join(" ")))
     add("Wearing armor without training", `${shield.el.name} (shield)`);
 

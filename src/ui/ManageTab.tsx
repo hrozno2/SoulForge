@@ -634,6 +634,7 @@ function Companions({ r, ch, set, onDetail }: { r: Resolved; ch: Character; set:
 }
 
 const COMPANION_LABEL: Record<string, string> = {
+  saves: "Saving Throws",
   skills: "Skills",
   senses: "Senses",
   languages: "Languages",
@@ -676,7 +677,7 @@ export function CompanionCard({ el, worked }: { el: AElement; worked?: { ac: num
         <b>AC</b> {shown(worked?.ac, val("ac"))} · <b>HP</b> {shown(worked?.hp, val("hp"))} · <b>Speed</b> {val("speed")}
       </p>
       {stats.length > 0 && <p className="abil-line">{stats.map((k) => `${k.slice(0, 3).toUpperCase()} ${val(k)}`).join("  ")}</p>}
-      {["skills", "senses", "languages", "challenge", "resistances", "immunities", "conditionImmunities"].filter(val).map((k) => (
+      {["saves", "skills", "senses", "languages", "challenge", "resistances", "immunities", "conditionImmunities"].filter(val).map((k) => (
         <p key={k}>
           <b>{COMPANION_LABEL[k] ?? k}</b> {val(k)}
         </p>

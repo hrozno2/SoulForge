@@ -288,7 +288,9 @@ export class ARegistry {
         const l = lore.get(twinKey(el));
         if (l) el.lore = l;
       }
-      if (!el.attacks?.length) {
+      // Never from one 5e.tools element to another of the same name: each holds its own (the Longtooth shifter's fangs
+      // were on the Beasthide, Swiftstride and Wildhunt too, whose trait is a "Shifting Feature" as well).
+      if (!el.attacks?.length && el.origin !== "5etools") {
         const a = attacks.get(twinKey(el));
         if (a) el.attacks = a;
       }

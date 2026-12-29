@@ -960,7 +960,7 @@ export function attackFromText(name: string, text: string): NonNullable<AElement
   const abil = Object.keys(ABBR).join("|");
   // "1d6 + your Strength modifier slashing damage" (2024, MPMM), or "slashing damage equal to 1d4 + your Strength
   // modifier" (2014), read into the same order: die, ability, type.
-  const older = new RegExp(`\\b(${DAMAGE_TYPES}) damage equal to (\\d+d\\d+|\\d+) \\+ your (${abil}) modifier`, "i").exec(text);
+  const older = new RegExp(`\\b(${DAMAGE_TYPES}) damage equal to (\\d+d\\d+|\\d+) (?:\\+|plus) your (${abil}) modifier`, "i").exec(text);
   const dmg = older
     ? [older[0], older[2], older[3], older[1]]
     : new RegExp(`\\b(\\d+d\\d+|\\d+)(?: \\+ your (${abil}) modifier)? (${DAMAGE_TYPES}) damage`, "i").exec(text);
@@ -976,10 +976,18 @@ export function attackFromText(name: string, text: string): NonNullable<AElement
   if (rolls.size > 1) return undefined;
   // A natural weapon states the strike's own damage: with an ability modifier, or in place of an unarmed strike's
   // usual damage. Extra damage on a hit (Radiant Strikes) or a save effect (Quivering Palm) is not an attack.
-  if (!spell && !dmg[2] && !/instead of the bludgeoning damage normal for an unarmed strike/i.test(text)) return undefined;
+  // "You are proficient with your unarmed strikes, which deal 1d4 slashing damage on a hit" (the 2014 Dungeon Master's
+  // Guide's Aarakocra) names the strike's own damage with no ability: an unarmed strike's, Strength.
+  const strikes = /\bunarmed strikes, which deal \d+d\d+ \w+ damage on a hit\b/i.test(text);
+  if (!spell && !dmg[2] && !strikes && !/instead of the bludgeoning damage normal for an unarmed strike/i.test(text)) return undefined;
   const die = dmg[1];
   if (spell) return { name, die, damageType: dmg[3].toLowerCase(), ability: "spellcasting", ranged: spell[1].toLowerCase() === "ranged" };
-  return { name, die, damageType: dmg[3].toLowerCase(), ability: dmg[2] ? ABBR[dmg[2].toLowerCase()] : "", ranged: false };
+  const own = dmg[2] ? ABBR[dmg[2].toLowerCase()] : strikes ? "str" : "";
+  // Another ability in the damage of an Unarmed Strike ("1d4 plus your Constitution modifier instead of the normal
+  // damage of an Unarmed Strike", the 2025 Dhampir): the attack roll stays the Unarmed Strike's.
+  if (own && own !== "str" && /\binstead of the normal damage of an unarmed strike\b/i.test(text))
+    return { name, die, damageType: dmg[3].toLowerCase(), ability: "str", damageAbility: own, ranged: false };
+  return { name, die, damageType: dmg[3].toLowerCase(), ability: own, ranged: false };
 }
 
 /**
@@ -1015,7 +1023,86 @@ export function applyTextDiceSteps(out: AElement[]): number {
   return n;
 }
 
+/**
+ * What a later feature adds to the weapon an earlier one makes (Eberron: Forge of the Artificer, the Armorer): "You
+ * gain a +1 bonus to attack and damage rolls made with the special weapon of your Arcane Armor model" (level 9) and
+ * "The damage die of your Force Demolisher increases to 2d6" (level 15). The sheet's lines stayed as at level 3. And a
+ * feature's own later step ("When you reach 10th level in this class, the damage increases to 2d8", the Fathomless
+ * warlock's tentacle). The dice go into statistics the steps add to; the bonus is a statistic named after the weapon.
+ * Run after `applyTextAttacks`.
+ */
+export function applyWeaponSteps(out: AElement[]): number {
+  let n = 0;
+  type Attack = NonNullable<AElement["attacks"]>[number];
+  const byName = new Map<string, { owner: AElement; at: Attack }[]>();
+  const special: { owner: AElement; at: Attack }[] = [];
+  for (const el of out)
+    if (el.origin === "5etools" && el.type !== "Companion")
+      for (const at of el.attacks ?? []) {
+        if (!byName.has(at.name)) byName.set(at.name, []);
+        byName.get(at.name)!.push({ owner: el, at });
+        if (at.orAbility) special.push({ owner: el, at });
+      }
+  // The attack's dice as statistics of its own, the die now and what `by` makes of it from `level` on.
+  const step = (owner: AElement, at: Attack, by: AElement, count: number, faces: number, level?: number) => {
+    const now = /^(\d+)d(\d+)$/.exec(at.die);
+    if (!now) return;
+    const key = `${owner.id.toLowerCase()} ${at.name.toLowerCase()}`;
+    const next: Attack = { ...at, die: "", dieFormula: { count: `{${key}:dice}`, faces: `{${key}:faces}` } };
+    owner.attacks = owner.attacks!.map((x) => (x.name === at.name ? next : x));
+    owner.rules = [...owner.rules, stat(`${key}:dice`, now[1]), stat(`${key}:faces`, now[2])];
+    const at2 = level ? { level } : {};
+    if (count !== Number(now[1])) by.rules = [...by.rules, stat(`${key}:dice`, String(count - Number(now[1])), at2)];
+    if (faces !== Number(now[2])) by.rules = [...by.rules, stat(`${key}:faces`, String(faces - Number(now[2])), at2)];
+    n++;
+  };
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    const text = plain(textOf(el));
+    const plus = /\+(\d+) bonus to attack and damage rolls made with the special weapon of your\b/i.exec(text);
+    const own = plus ? groupPrefix(el) : undefined;
+    if (plus && own)
+      for (const name of new Set(special.filter((x) => x.owner.id.startsWith(own)).map((x) => x.at.name.toLowerCase()))) {
+        el.rules = [...el.rules, stat(`${name}:attack`, plus[1]), stat(`${name}:damage`, plus[1])];
+        n++;
+      }
+    for (const m of text.matchAll(/\bThe damage die of your ([A-Z][\w'’]*(?: [A-Z][\w'’]*)*) increases to (\d+)d(\d+)\b/g)) {
+      const owner = nearest(
+        (byName.get(m[1]) ?? []).filter((x) => x.owner !== el && x.owner.source === el.source).map((x) => x.owner),
+        el,
+      );
+      const at = owner?.attacks?.find((x) => x.name === m[1]);
+      if (owner && at) step(owner, at, el, Number(m[2]), Number(m[3]));
+    }
+    const later = /\bWhen you reach (\d+)\w\w level in this class, the damage increases to (\d+)d(\d+)\b/i.exec(text);
+    if (later && el.attacks?.length === 1) step(el, el.attacks[0], el, Number(later[2]), Number(later[3]), Number(later[1]));
+  }
+  return n;
+}
+
 const SIMPLE_WEAPON = /\bcounts as an? simple (melee|ranged) weapon\b/i;
+
+/**
+ * Natural weapons a text names one by one: "If you hit with your bite, you deal piercing damage equal to 1d4 + your
+ * Strength modifier... If you hit with your constrict attack, you deal bludgeoning damage equal to 1d6 + ..." (the Naga
+ * of Amonkhet). One attack each, by the name the sentence gives it; attackFromText leaves a text with several alone.
+ */
+export function namedStrikesFromText(text: string): NonNullable<AElement["attacks"]> {
+  if (!/\bnatural weapons?\b/i.test(text)) return [];
+  const abil = Object.keys(ABBR).join("|");
+  const re = new RegExp(
+    `\\bif you hit with your ([a-z]+)(?: attack)?, you (?:can )?deal (${DAMAGE_TYPES}) damage equal to (\\d+d\\d+) (?:\\+|plus) your (${abil}) modifier`,
+    "gi",
+  );
+  const found = [...text.matchAll(re)].map((m) => ({
+    name: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(),
+    die: m[3],
+    damageType: m[2].toLowerCase(),
+    ability: ABBR[m[4].toLowerCase()],
+    ranged: false,
+  }));
+  return found.length > 1 ? found : [];
+}
 
 /**
  * Weapons a feature's own text makes: "Each of the armor's gauntlets counts as a simple melee weapon..., and it deals
@@ -1079,22 +1166,153 @@ export function specialWeaponAbility(text: string): string | undefined {
   return m ? ABBR[m[1].toLowerCase()] : undefined;
 }
 
+/**
+ * Natural armor that counts under worn armor: "You can use your natural armor to determine your AC if the armor you
+ * wear would leave you with a lower AC" (the Lizardfolk in both books, the Locathah, the Loxodon), and the 2017
+ * Tortle's shell ("You gain no benefit from wearing armor"), which counts in place of any. The same formula under a
+ * statistic of its own, which the armor class compares with the worn armor's; without it all of them had the armor
+ * table's number, 11 in leather with a natural armor of 13. Run after `applyTextStats`, which gives some the formula.
+ */
+export function applyNaturalArmor(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    const calc = el.rules.find((r) => r.kind === "stat" && r.name === "ac:calculation");
+    if (!calc || calc.kind !== "stat") continue;
+    const text = plain(textOf(el));
+    const useless = /\byou gain no benefit from wearing armor\b/i.test(text);
+    if (
+      !useless &&
+      !/\buse your natural armor to determine your (?:ac|armor class) if the armor you wear would leave you with a lower\b/i.test(text)
+    )
+      continue;
+    el.rules = [...el.rules, stat("ac:calculation:armored", calc.value, { bonus: "calculation" })];
+    if (useless) el.rules.push(stat("ac:armored:no benefit", "1", { bonus: "calculation" }));
+    n++;
+  }
+  return n;
+}
+
+/**
+ * A benefit under a feature's opening condition: "While you aren't wearing armor or wielding a Shield, you gain the
+ * following benefits" (the 2024 Dance Bard's Dazzling Footwork) stands on the feature, and its Unarmored Defense, a
+ * part of its own there, says nothing of a shield: the shield's 2 was added to it.
+ */
+export function applyOpeningCondition(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !/^(?:Class|Archetype) Feature$/.test(el.type)) continue;
+    if (!/^\s*while you (?:aren't|are not) wearing armor or wielding a shield, you gain the following benefits/i.test(plain(textOf(el))))
+      continue;
+    // Its parts stand beside it: the same class or subclass, level and heading depth (the end of the id).
+    const own = groupPrefix(el);
+    const end = /_\d+$/.exec(el.id)?.[0];
+    if (!own || !end) continue;
+    for (const p of out.filter((o) => o !== el && o.type === el.type && o.id.startsWith(own) && o.id.endsWith(end)))
+      p.rules = p.rules.map((r) => {
+        if (r.kind !== "stat" || r.name !== "ac:calculation" || r.equipped !== "[armor:none]") return r;
+        n++;
+        return { ...r, equipped: "[armor:none],[shield:none]" };
+      });
+  }
+  return n;
+}
+
+const SPEED_WORDS: Record<string, string> = {
+  fly: "fl(?:y|ying)",
+  climb: "climb(?:ing)?",
+  swim: "swim(?:ming)?",
+  burrow: "burrow(?:ing)?",
+};
+/**
+ * The armor a feature's flying or climbing speed does not work in, by kind of speed: "To use this speed, you can't be
+ * wearing medium or heavy armor" (the Aarakocra; the Fairy, the Owlin and the Aven in like words), "a flying speed of
+ * 30 feet while you aren't wearing heavy armor" (the winged Tiefling), "as long as you are not encumbered or wearing
+ * heavy armor" (the Kor's climb). The condition stands in the sentence that gives the speed or in the next one.
+ */
+export function speedArmorLimits(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [kind, word] of Object.entries(SPEED_WORDS)) {
+    const m = new RegExp(`\\b${word} speed\\b[^.]*\\.(?:[^.]*\\.)?`, "i").exec(text);
+    if (!m) continue;
+    if (!/\b(?:can['’]t|cannot|aren['’]t|are not|not)\b/i.test(m[0])) continue;
+    if (/\bwear(?:ing)? medium or heavy armor\b/i.test(m[0])) out[kind] = "![armor:medium],![armor:heavy]";
+    else if (/\bwear(?:ing)? heavy armor\b/i.test(m[0])) out[kind] = "![armor:heavy]";
+  }
+  return out;
+}
+
+/**
+ * Puts that condition on the speed, on the species and on its trait alike: 5e.tools' data states the number alone, and
+ * an Aarakocra in plate flew 50 feet. Run after `applyTextStats`, which reads some of the speeds from the text.
+ */
+export function applySpeedLimits(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !(readable(el) || /Race/.test(el.type))) continue;
+    if (!el.rules.some((r) => r.kind === "stat" && /^innate speed:(?:fly|climb|swim|burrow)$/.test(r.name))) continue;
+    const limits = speedArmorLimits(plain(textOf(el)));
+    el.rules = el.rules.map((r) => {
+      const when = r.kind === "stat" ? limits[/^innate speed:(\w+)$/.exec(r.name)?.[1] ?? ""] : undefined;
+      if (!when || (r as { equipped?: string }).equipped) return r;
+      n++;
+      return { ...r, equipped: when } as ARule;
+    });
+  }
+  return n;
+}
+
+/**
+ * A fighting style is had once (docs/RULES-DECISIONS.md, row 100): the 2014 option and the 2024 feat of one name share
+ * their bonus, so both on a character give Defense's +1 and Archery's +2 once, as Aurora's do and as Dueling already
+ * did. A bonus of another feature (the Forge Domain's in heavy armor, a Dual Wielder's) still adds to it.
+ */
+export function groupFightingStyles(out: AElement[]): number {
+  let n = 0;
+  for (const el of out) {
+    if (el.origin !== "5etools" || !/^(?:Feat|Optional Feature)$/.test(el.type)) continue;
+    if (!/^(?:defense|archery)$/i.test(el.name)) continue;
+    el.rules = el.rules.map((r) => {
+      if (r.kind !== "stat" || r.bonus || !/^(?:ac:misc|ranged:attack)$/.test(r.name)) return r;
+      n++;
+      return { ...r, bonus: "fighting style" };
+    });
+  }
+  return n;
+}
+
+/** The id of a feature without its own name and level: what the features of one class or subclass share. */
+function groupPrefix(el: AElement): string | undefined {
+  const cut = el.id.lastIndexOf(
+    el.name
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_|_$/g, ""),
+  );
+  return cut > 0 ? el.id.slice(0, cut) : undefined;
+}
+
 /** Gives each 5e.tools feature without an attack the one its text states. Returns how many it gave. */
 export function applyTextAttacks(out: AElement[]): number {
   let n = 0;
   const fromText = new Set<AElement>();
   for (const el of out) {
-    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
+    if (el.origin !== "5etools" || !readable(el)) continue;
     const hasAttack = !!el.attacks?.length;
     if (hasAttack && !textTally.on) continue;
     const name = el.name.replace(/\s*\(.*\)\s*$/, "");
+    // An option of a list (the Simic Hybrid's Grappling Appendage) is read for a natural weapon of its own; one that
+    // gives a feature has the weapon there (the Armorer's models).
+    if (isListedOption(el) && (el.rules.some((r) => r.kind === "grant" && /Feature/.test(r.type)) || !/\bunarmed strike/i.test(textOf(el))))
+      continue;
     const a = attackFromText(name, plain(textOf(el)));
-    const weapons = a ? [] : weaponsFromText(name, textOf(el));
+    const named = a ? [] : namedStrikesFromText(plain(textOf(el)));
+    const weapons = a ? [] : named.length ? named : weaponsFromText(name, textOf(el));
     if (!a && !weapons.length) continue;
     note(a ? "an attack of the feature's own" : "a weapon the feature makes", el, !hasAttack);
     if (hasAttack) continue;
     el.attacks = a ? [a] : weapons;
-    if (!a) fromText.add(el);
+    if (!a && !named.length) fromText.add(el);
     n++;
   }
   // The ability a feature allows for "that weapon" goes to the weapons of the same subclass (the nearest ids).
@@ -1102,15 +1320,10 @@ export function applyTextAttacks(out: AElement[]): number {
     if (el.origin !== "5etools" || !USES_TYPES.has(el.type) || !fromText.size) continue;
     const or = specialWeaponAbility(plain(textOf(el)));
     if (!or) continue;
-    const cut = el.id.lastIndexOf(
-      el.name
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, "_")
-        .replace(/^_|_$/g, ""),
-    );
-    if (cut <= 0) continue;
+    const own = groupPrefix(el);
+    if (!own) continue;
     for (const w of fromText)
-      if (w.id.startsWith(el.id.slice(0, cut)) && w.source === el.source) w.attacks = w.attacks!.map((x) => ({ ...x, orAbility: or }));
+      if (w.id.startsWith(own) && w.source === el.source) w.attacks = w.attacks!.map((x) => ({ ...x, orAbility: or }));
   }
   return n;
 }

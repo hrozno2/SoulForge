@@ -214,7 +214,7 @@ export class StatBook {
       const isWalking =
         innate > 0 &&
         (this.contribs.get(`innate speed:${sp[1]}`) ?? []).some(
-          (c) => !c.inline && c.value.trim().toLowerCase() === "speed" && this.evalValue(c.value) === innate,
+          (c) => !c.inline && /^\{?speed\}?$/i.test(c.value.trim()) && this.evalValue(c.value) === innate,
         );
       return (
         innate +

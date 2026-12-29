@@ -12,6 +12,11 @@ import { tableEffects } from "../engine/effects";
 import { applyLore } from "./lore";
 import {
   applyArmorBonus,
+  applyNaturalArmor,
+  applyOpeningCondition,
+  applySpeedLimits,
+  applyWeaponSteps,
+  groupFightingStyles,
   applyItemConditions,
   applyCompanionBonus,
   applySpellbookChoices,
@@ -2798,6 +2803,17 @@ export function resolveCopies(files: Record<string, J>): Record<string, J> {
   return result;
 }
 
+/**
+ * Traits of the species a subrace does without, where the data only empties the field the trait is about, by subrace,
+ * species and book. Found by looking at every subrace that sets its resistances to nothing (review 2026-12-28): the
+ * Draconblood and the Ravenite replace Damage Resistance by name; this one does not.
+ */
+const SUBRACE_TRAIT_FIXES: Record<string, string[]> = {
+  // Plane Shift: Ixalan p.16: its goblins have Agile Climber. Grit (fire and psychic resistance, AC 11 + Dexterity) is
+  // the Zendikar tribes', and the data sets the resistances to null; the trait and its armor class stayed.
+  "Ixalan|Goblin|PSX": ["Grit"],
+};
+
 function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
   const id = ftId("RACE", r.name, r.source);
   const defenseBy = DEFENSE_FIELDS.map((field) => ({ field, rules: defenseRules({ [field]: r[field] }, String(r.name ?? "")) }));
@@ -3046,6 +3062,11 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
   for (const name of new Set(mine.flatMap((s) => ((s.entries as J[]) ?? []).map((e) => e?.data?.overwrite).filter(Boolean) as string[]))) {
     const by = mine.filter((s) => s.name && ((s.entries as J[]) ?? []).some((e) => e?.data?.overwrite === name)).map(subId);
     gate((x) => x.kind === "grant" && x.type === "Racial Trait" && x.id === `${id}_T_${slug(name)}`, by);
+  }
+  for (const s of mine) {
+    const gone = SUBRACE_TRAIT_FIXES[`${s.name}|${r.name}|${s.source}`];
+    for (const name of gone ?? [])
+      gate((x) => x.kind === "grant" && x.type === "Racial Trait" && x.id === `${id}_T_${slug(name)}`, [subId(s)]);
   }
   // NPC races (the DMG's monsters played as NPCs) are not species a player character takes.
   out.push(
@@ -5025,6 +5046,21 @@ function planTables(entries: unknown): { level: number; rows: J[] }[] {
 }
 
 /**
+ * An item of the Armor category (DMG 2024, Magic Item Categories: armor and shields), or a kind of item made from
+ * armor ("+1 Armor", "Armor of Resistance", named there by the base items it fits).
+ */
+function armorCategory(raw: J): boolean {
+  const armor = (x: J) =>
+    /^(?:LA|MA|HA|S)$/.test(String(x?.type ?? "").split("|")[0]) ||
+    x?.armor === true ||
+    // A base item by name (the Elven Chain's Chain Mail and Chain Shirt).
+    /\b(?:mail|armor|shirt|shield)$/i.test(x === raw ? "" : String(x?.name ?? ""));
+  // A group of items ("Armor of Resistance") and one the data lists under another name ("+1 Shield") say it in the name.
+  if (!raw.wondrous && /^(?:\+\d )?(?:armor|shield)\b/i.test(String(raw.name))) return true;
+  return armor(raw) || (Array.isArray(raw.over) && raw.over.length > 0 && (raw.over as J[]).every(armor));
+}
+
+/**
  * One option for each magic item a feature can make, for its choice: Tasha's Replicate Magic Item ("each time you do
  * so, choose a magic item that you can make with it") and the 2025 Artificer's Replicate Magic Item ("choose four plans
  * to learn", and more by the Plans Known column). The items are those the feature's tables name, at the class level of
@@ -5061,7 +5097,7 @@ function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]):
         ...((j?.magicvariant as J[]) ?? [])
           .filter((v) => v.inherits?.source)
           .map((v) => {
-            const raw = { ...v.inherits, name: v.name, entries: v.inherits.entries ?? v.entries } as J;
+            const raw = { ...v.inherits, name: v.name, entries: v.inherits.entries ?? v.entries, over: v.requires } as J;
             // The text's templates take the variant's own numbers ("a {=bonusWeapon} bonus"); there is no base item yet.
             if (raw.entries)
               raw.entries = JSON.parse(
@@ -5111,6 +5147,17 @@ function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]):
     // The id has the item's book and not the feature's, whose code would make every option a 2024 one (edition.ts).
     const old = !modern(f.source);
     const own = slug(`${f.name} ${old ? "A" : "B"}`);
+    // "You learn an additional plan for your Replicate Magic Item feature, and it must be in the Armor category. If you
+    // replace that plan, you must replace it with another Armor plan" (Eberron: Forge of the Artificer, the Armorer's
+    // Improved Armorer, level 9): a choice of its own, among the plans of that category at the level they open.
+    const more = out.flatMap((el) => {
+      if (!/ Feature$/.test(el.type) || srcName(ctx, f.source) !== el.source) return [];
+      const m = /\blearn an additional plan for your ([\w' ]+?) feature, and it must be in the (\w+) category\b/i.exec(
+        (el.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
+      );
+      return m && m[1].toLowerCase() === String(f.name).toLowerCase() && /^armor$/i.test(m[2]) ? [el] : [];
+    });
+    const armorTag = `${tag} armor`;
     // One option of a name for each edition: a later book's reprint of an item is the same plan. The core book's first.
     const core = (source: unknown) => (/^X?DMG$/.test(String(source)) ? 0 : 1);
     const had = new Set<string>();
@@ -5124,13 +5171,25 @@ function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]):
       out.push(
         base(ftId(`PLAN_${own}`, raw.name, raw.source), raw.name, "Optional Feature", source, {
           compendiumHidden: true,
-          supports: [tag],
+          supports: more.length && armorCategory(raw) ? [tag, armorTag] : [tag],
           requirements: `[level:${level}]`,
           description: html,
           sheet: { display: true, alt: `${f.name} (${plainName(raw.name)})`, descriptions: [{ text: html }] },
         }),
       );
     }
+    for (const el of more)
+      el.rules = [
+        ...el.rules,
+        {
+          kind: "select",
+          type: "Optional Feature",
+          name: "Magic Item Plan (Armor)",
+          supports: armorTag,
+          number: 1,
+          allowReplace: true,
+        } as ARule,
+      ];
     // The 2025 Artificer's plans: how many, by the class table; one can be replaced at every level.
     const known = cls && tableColumn(cls, /^plans known/i);
     const feature = known && out.find((e) => e.id === ftId("CF", `${f.className} ${f.name}`, f.source, String(f.level)));
@@ -5527,6 +5586,10 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
       return vid;
     },
   });
+  noteCount("natural armor counted under worn armor", applyNaturalArmor(out));
+  noteCount("a speed that does not work in some armor", applySpeedLimits(out));
+  noteCount("a fighting style's bonus had once", groupFightingStyles(out));
+  noteCount("an armor class under its feature's opening condition", applyOpeningCondition(out));
   gateTraitTwins(out);
   otherLanguageChoices(out);
   landResistances(out);
@@ -5553,6 +5616,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
   applyTextAttacks(out);
   noteCount("a later feature changes an attack's dice", applyTextDiceSteps(out));
+  noteCount("a later step of a feature's weapon", applyWeaponSteps(out));
   resolveSpellRefs(out, spellIds, modernBook, ctx.copiedFor);
   // Expanded lists: each named spell carries the subclass's list tag ("sleep", "hex|xphb": by name, the book when
   // given; every edition's copy otherwise, and the choice's edition rule offers the right one).

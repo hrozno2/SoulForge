@@ -14,7 +14,7 @@ import {
   type SpellPick,
 } from "./engine";
 import { ABILITY_IDS, SKILL_ABILITY, itemLabel, type AbilityId, type InvItem } from "./character";
-import { isModern as modern } from "./edition";
+import { characterRules, isModern as modern } from "./edition";
 import { byEdition, editionOfElement } from "../engine/editionPolicy";
 
 const lc = (s: string) => s.toLowerCase();
@@ -568,15 +568,41 @@ function buildCasting(r: Resolved): CastingLine[] {
   ];
 }
 
+/** Armor training with shields, as the sheet lists it and the rules check reads it. */
+const shieldTrained = (r: Resolved): boolean => /shield/i.test(proficiencyGroups(r).armor.join(" "));
+/** What an armor or shield adds to armor class by an enchantment of its own ("+1 Plate"'s 1, a +2 set on the item). */
+const ownArmorBonus = (r: Resolved, el: AElement, it: InvItem): number =>
+  (it.magic ?? 0) +
+  r.stats
+    .parts("ac:misc")
+    .filter((p) => p.fromId === el.id)
+    .reduce((t, p) => t + p.value, 0);
+/**
+ * The character gets nothing from its shield: "You gain the Armor Class benefit of a Shield only if you have training
+ * with it" (the 2024 rules, Equipment). In the 2014 rules an untrained shield still gives its 2 (PHB p.144 puts
+ * disadvantage and no spellcasting on it instead).
+ */
+export function idleShield(r: Resolved): boolean {
+  const first = r.reg.get(r.character.classes[0]?.classId ?? "");
+  return !!first && characterRules(first) === "2024" && !shieldTrained(r);
+}
+
 function buildAc(r: Resolved): { value: number; parts: string[] } {
   const s = r.stats;
   const dex = s.get("dexterity:modifier");
   const parts: string[] = [];
   let armor: AElement | undefined;
+  let armorItem: InvItem | undefined;
+  const shields: { el: AElement; it: InvItem }[] = [];
   for (const it of r.character.inventory) {
     const el = it.equipped && it.id ? r.reg.get(it.id) : undefined;
-    if (el && el.type === "Armor" && lc(el.setters.armor?.value ?? "") !== "shield" && !/shield/i.test(el.name)) armor = el;
+    if (el?.type !== "Armor") continue;
+    if (lc(el.setters.armor?.value ?? "") !== "shield" && !/shield/i.test(el.name)) [armor, armorItem] = [el, it];
+    else shields.push({ el, it });
   }
+  // What stands in the armor class and does not count: the bonus of an armor natural armor is used instead of, a shield
+  // without training.
+  let lost = 0;
   let value: number;
   const armorBase = s.get("ac:armored:armor");
   if (armor && armorBase > 0) {
@@ -588,8 +614,19 @@ function buildAc(r: Resolved): { value: number; parts: string[] } {
     const cap =
       own !== undefined ? Math.min(Number(own) || 0, dex) : kind === "heavy" ? 0 : kind === "medium" ? Math.min(mediumCap, dex) : dex;
     value = armorBase + cap + s.get("ac:armored:enhancement") + s.get("ac:armored:misc");
-    parts.push(`${armor.name} ${armorBase}`);
-    if (cap) parts.push(`Dex ${signed(cap)}`);
+    // "You can use your natural armor to determine your AC if the armor you wear would leave you with a lower AC"
+    // (Lizardfolk, Locathah, Loxodon), or armor that gives no benefit at all (the 2017 Tortle's shell).
+    const natural = s.get("ac:calculation:armored");
+    const enchanted = ownArmorBonus(r, armor, armorItem!);
+    if (natural > 0 && (natural > value + enchanted || s.get("ac:armored:no benefit") > 0)) {
+      value = natural;
+      lost += enchanted;
+      const giver = s.parts("ac:calculation:armored").sort((x, y) => y.value - x.value)[0]?.from;
+      parts.push(`${giver || "Natural armor"} ${natural} (in ${armor.name})`);
+    } else {
+      parts.push(`${armor.name} ${armorBase}`);
+      if (cap) parts.push(`Dex ${signed(cap)}`);
+    }
   } else {
     const alt = s.get("ac:calculation");
     const base = Math.max(10 + dex, alt);
@@ -604,10 +641,15 @@ function buildAc(r: Resolved): { value: number; parts: string[] } {
     const el = it.equipped && it.magic && it.id ? r.reg.get(it.id) : undefined;
     if (el?.type === "Armor") enchant += it.magic ?? 0;
   }
-  const shield = s.get("ac:shield");
-  const misc = s.get("ac:misc") + s.get("ac");
+  const idle = shields.length > 0 && idleShield(r);
+  if (idle) for (const x of shields) lost += ownArmorBonus(r, x.el, x.it);
+  const shield = idle ? 0 : s.get("ac:shield");
+  // `lost` comes off the bonus set on the item first, then off the one its content states: only the lines differ.
+  const misc = s.get("ac:misc") + s.get("ac") - Math.max(0, lost - enchant);
+  enchant -= Math.min(lost, enchant);
   value += shield + misc + enchant;
   if (shield) parts.push(`Shield ${signed(shield)}`);
+  if (idle) parts.push("Shield 0 (no training)");
   if (enchant) parts.push(`Magic armor ${signed(enchant)}`);
   if (misc) parts.push(`Other ${signed(misc)}`);
   return { value, parts };
@@ -701,6 +743,9 @@ const PROPERTY_WORDS = new Set([
   "versatile",
 ]);
 
+/** Armor worn or a shield held: what ends Martial Arts and the features like it. */
+const wearsArmor = (r: Resolved): boolean => r.character.inventory.some((i) => i.equipped && i.id && r.reg.get(i.id)?.type === "Armor");
+
 /** Attack lines from equipped weapons and custom attacks. With `carried`, weapons that are only carried count too, once per kind. */
 function buildAttacks(r: Resolved, carried = false): AttackLine[] {
   const s = r.stats;
@@ -734,7 +779,7 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
   const martialDie = s.get("martial arts:dice");
   const monkClass =
     martialDie > 0 ? r.character.classes.map((c) => r.reg.get(c.classId)).find((c) => c && /^monk$/i.test(c.name)) : undefined;
-  const armored = r.character.inventory.some((i) => i.equipped && i.id && r.reg.get(i.id)?.type === "Armor");
+  const armored = wearsArmor(r);
   const isMonkWeapon = (el: AElement, tags: string[], ranged: boolean): boolean => {
     if (!monkClass || armored || ranged) return false;
     const has = (p: string) => tags.some((t) => t === p || t.endsWith(`_${p.replace(/-/g, "_")}`) || t.endsWith(`_${p.replace(/-/g, "")}`));
@@ -1386,6 +1431,17 @@ function featureAttacks(r: Resolved): AttackLine[] {
   const fromData: AttackLine[] = [];
   const seenNames = new Set<string>();
   const withData = new Set<string>();
+  // Martial Arts, Flurry of Blows, Bardic Damage: "while you aren't wearing armor or wielding a Shield" (both Player's
+  // Handbooks), as the Unarmed Strike's own line has it.
+  const bare = !wearsArmor(r);
+  const martialDie = bare ? s.get("martial arts:dice") : 0;
+  const strikeBonus = s.get("unarmed:attack") + s.get("unarmed strike:attack") + s.get("natural:attack");
+  const strikeDamage = s.get("unarmed:damage") + s.get("unarmed strike:damage") + s.get("natural:damage");
+  // The Martial Arts die in place of a smaller one of an unarmed strike or a monk weapon.
+  const monkDie = (die: string) => {
+    const own = /^1d(\d+)$/.exec(die);
+    return own && martialDie > Number(own[1]) ? `1d${martialDie}` : die;
+  };
   for (const a of r.active) {
     // A feature that changes the Unarmed Strike's die (the 2024 Unarmed Fighting feat) is on that strike's own line:
     // its data's "Unarmed Strike (Weapon in Hand)" and "(Empty Hand)" would say the same twice more, without the
@@ -1396,6 +1452,24 @@ function featureAttacks(r: Resolved): AttackLine[] {
       if (onStrike && /^unarmed strike\b/i.test(at.name)) continue;
       if (seenNames.has(at.name.toLowerCase())) continue;
       seenNames.add(at.name.toLowerCase());
+      const scale = at.dieFormula?.faces ?? "";
+      const strike = !at.ranged && at.ability !== "spellcasting" && /\bunarmed strikes?\b/i.test(a.el.description.replace(/<[^>]+>/g, " "));
+      // The unarmed strikes of a Monk's feature (Flurry of Blows, Empowered Strikes, Elemental Attunement) are the
+      // character's Unarmed Strike, in armor or behind a shield as well: that line's numbers.
+      if (strike && /\{level:monk\}/i.test(scale)) {
+        const own = unarmedStrike(r);
+        fromData.push({
+          ...own,
+          id: `data-${a.el.id}-${at.name}`,
+          name: at.name,
+          damageType: at.damageType,
+          properties: at.properties ?? "",
+          notes: a.el.name,
+        });
+        continue;
+      }
+      // The Dance Bard's strike with the Bardic Inspiration die: only bare; in armor the Unarmed Strike's line is all.
+      if (strike && !bare && /\{level:bard\}/i.test(scale)) continue;
       const FULL: Record<string, string> = {
         str: "strength",
         dex: "dexterity",
@@ -1412,30 +1486,48 @@ function featureAttacks(r: Resolved): AttackLine[] {
           : Math.max(s.get("strength:modifier"), s.get("dexterity:modifier"));
       // An ability the feature allows in its place ("you can add your Intelligence modifier, instead of Strength or
       // Dexterity", the Armorer's special weapons), when it is the higher.
-      const mod = at.orAbility && FULL[at.orAbility] ? Math.max(usual, s.get(`${FULL[at.orAbility]}:modifier`)) : usual;
+      // A Monk makes an unarmed strike, or uses a simple melee weapon (a monk weapon), with Dexterity for Strength.
+      const monkly = martialDie > 0 && !at.ranged && (strike || /^simple\b/.test(at.properties ?? ""));
+      const either = monkly && abil === "strength" ? Math.max(usual, s.get("dexterity:modifier")) : usual;
+      const mod = at.orAbility && FULL[at.orAbility] ? Math.max(either, s.get(`${FULL[at.orAbility]}:modifier`)) : either;
+      const dmgMod = at.damageAbility && FULL[at.damageAbility] ? s.get(`${FULL[at.damageAbility]}:modifier`) : mod;
       const kind = at.ranged ? "ranged" : "melee";
-      const bonus = mod + s.get("proficiency") + s.get(`${kind}:attack`) + s.get("attack");
-      const extra = mod + s.get(`${kind}:damage`) + s.get("damage");
-      // A die that grows with level (a Monk's Martial Arts die): worked out from its scale formulas now.
-      const die = at.dieFormula
+      // What adds to unarmed strikes, or to this weapon by its name (the Armorer's +1 with its special weapon).
+      const named = canonicalName(at.name);
+      const ownBonus = strike ? strikeBonus : s.get(`${named}:attack`);
+      const ownDamage = strike ? strikeDamage : s.get(`${named}:damage`);
+      const bonus = mod + s.get("proficiency") + s.get(`${kind}:attack`) + s.get("attack") + ownBonus;
+      const extra = dmgMod + s.get(`${kind}:damage`) + s.get("damage") + ownDamage;
+      // The missile a 2014 Monk throws back counts as a monk weapon: its Martial Arts die while bare (the data's scale
+      // is the 2024 one), and in armor the missile's own damage, which this line cannot know.
+      const thrownBack = at.ranged && /\{level:monk\}/i.test(scale);
+      // A die that grows with level: worked out from its scale formulas now.
+      const stated = at.dieFormula
         ? `${evalFormula(at.dieFormula.count, (n) => s.get(n))}d${evalFormula(at.dieFormula.faces, (n) => s.get(n))}`
         : at.die;
+      const die = thrownBack ? `1d${martialDie}` : monkly ? monkDie(stated) : stated;
       fromData.push({
         id: `data-${a.el.id}-${at.name}`,
         auto: true,
         name: at.name,
         bonus,
-        damage: `${die}${extra ? signed(extra) : ""}`,
+        damage: thrownBack && !martialDie ? "" : `${die}${extra ? signed(extra) : ""}`,
         damageType: at.damageType,
         properties: at.properties ?? (at.ranged ? "ranged" : ""),
-        notes: a.el.name,
+        notes: [
+          a.el.name,
+          thrownBack && !martialDie ? `the missile's own damage ${signed(extra)}` : "",
+          die !== stated && !thrownBack ? `Martial Arts d${martialDie}` : "",
+        ]
+          .filter(Boolean)
+          .join("; "),
       });
     }
   }
   const prof = s.get("proficiency");
   const str = s.get("strength:modifier");
   const dex = s.get("dexterity:modifier");
-  const martial = s.get("martial arts:dice") > 0;
+  const martial = martialDie > 0;
   // The hand-written table only where the data has nothing: no attack of that name, none from that feature.
   return [
     ...fromData,
@@ -1445,26 +1537,15 @@ function featureAttacks(r: Resolved): AttackLine[] {
         const mod = e.ability === "finesse" || martial ? Math.max(str, dex) : str;
         const unarmed = e.ability === "unarmed";
         const bonus =
-          mod +
-          prof +
-          s.get("melee:attack") +
-          s.get("attack") +
-          (unarmed
-            ? s.get("unarmed:attack") + s.get("unarmed strike:attack") + s.get("natural:attack")
-            : s.get(`${canonicalName(from.name)}:attack`));
+          mod + prof + s.get("melee:attack") + s.get("attack") + (unarmed ? strikeBonus : s.get(`${canonicalName(from.name)}:attack`));
         const extra =
-          mod +
-          s.get("melee:damage") +
-          s.get("damage") +
-          (unarmed
-            ? s.get("unarmed:damage") + s.get("unarmed strike:damage") + s.get("natural:damage")
-            : s.get(`${canonicalName(from.name)}:damage`));
+          mod + s.get("melee:damage") + s.get("damage") + (unarmed ? strikeDamage : s.get(`${canonicalName(from.name)}:damage`));
         return {
           id: `feature-${from.id}-${e.name}`,
           auto: true,
           name: e.name,
           bonus,
-          damage: `${e.die}${extra ? signed(extra) : ""}`,
+          damage: `${monkDie(e.die)}${extra ? signed(extra) : ""}`,
           damageType: e.damageType,
           properties: e.properties ?? (unarmed ? "unarmed strike" : ""),
           notes: [from.name, e.notes].filter(Boolean).join("; "),
@@ -1478,7 +1559,7 @@ function unarmedStrike(r: Resolved): AttackLine {
   const worn = r.character.inventory.map((i) => (i.equipped && i.id ? r.reg.get(i.id) : undefined)).filter((e): e is AElement => !!e);
   // Martial Arts holds "while you aren't wearing armor or wielding a shield" (PHB 2014 p.78, PHB 2024): in armor or
   // behind a shield the strike is 1 + Strength again, as a monk weapon's line already was (audit 2026-12-24).
-  const martial = worn.some((e) => e.type === "Armor") ? 0 : s.get("martial arts:dice");
+  const martial = wearsArmor(r) ? 0 : s.get("martial arts:dice");
   const fighting = s.get("unarmed fighting:size");
   // Unarmed Fighting's d6 is a d8 with no weapon and no shield in hand.
   const handsFull = worn.some(

@@ -176,6 +176,46 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
   const beastSaves = new Map(
     [...statBlockBonuses(set.saves?.value, sh.proficiency)].map(([k, v]) => [ABILITIES.find((a) => a.startsWith(k.slice(0, 3))) ?? k, v]),
   );
+  // What a form can neither hold nor wear (a Staff of Power, a Luck Blade, armor) gives it nothing, on a saving throw as
+  // little as on the armor class below.
+  const held = new Set(
+    r.character.inventory.filter((i) => i.equipped && i.id && /^(?:Armor|Weapon)$/.test(r.reg.get(i.id)?.type ?? "")).map((i) => i.id!),
+  );
+  const fromHeld = (stat: string) =>
+    r.stats
+      .parts(stat)
+      .filter((p) => p.fromId && held.has(p.fromId))
+      .reduce((t, p) => t + p.value, 0);
+  // "While in a Wild Shape form, you gain the following benefits... You can add your Wisdom modifier to your
+  // Constitution saving throws" (the 2024 Circle of the Moon, level 6): a save the feature adds to in a form alone.
+  const formSaves = new Map<string, number>();
+  if (keepsMind)
+    for (const el of new Set(r.active.map((x) => x.el))) {
+      const text = el.description
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const m = /^while in a wild shape form, you gain the following\b.*\badd your (\w+) modifier to your (\w+) saving throws/i.exec(text);
+      const [from, to] = [m?.[1], m?.[2]].map((x) => ABILITIES.find((a) => a === x?.toLowerCase()));
+      if (from && to) formSaves.set(to, mod(abilities[from]));
+    }
+  // The 2014 Beast Master's beast: "Add your proficiency bonus to the beast's AC, attack rolls, and damage rolls, as well
+  // as to any saving throws and skills it is proficient in" (PHB p.93), on the companion chosen for that feature.
+  const trainer =
+    kind === "companion"
+      ? r.slots.find(
+          (s) =>
+            s.rule.type === "Companion" &&
+            s.chosen.includes(beast.id) &&
+            /\badd your proficiency bonus to the beast's ac\b[^.]*\bany saving throws and skills it is proficient in\b/i.test(
+              s.owner.description
+                .replace(/<[^>]+>/g, " ")
+                .replace(/’/g, "'")
+                .replace(/\s+/g, " "),
+            ),
+        )?.owner
+      : undefined;
+  if (trainer) for (const line of [beastSkills, beastSaves]) for (const [k, v] of line) line.set(k, v + sh.proficiency);
   const inForm = (a: Ability, mine: { bonus: number; trained: boolean; half: number }, listed: number | undefined, stated: number) => {
     if (!keepsMind) return stated;
     const gained = listed !== undefined && !mine.trained ? sh.proficiency - mine.half : 0;
@@ -186,7 +226,15 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
       const listed = beastSaves.get(a);
       // The 2024 rule compares with the stat block's modifier, which lists every save; the 2014 one with a proficiency's.
       const stated = listed ?? mod(keepsMind && rules === "2024" ? beastScore(a) : abilities[a]);
-      return [a, inForm(a, { bonus: own(a).save, trained: own(a).saveProficient, half: 0 }, listed, stated)];
+      return [
+        a,
+        inForm(
+          a,
+          { bonus: own(a).save - fromHeld(`${a}:save:misc`) + (formSaves.get(a) ?? 0), trained: own(a).saveProficient, half: 0 },
+          listed,
+          stated,
+        ),
+      ];
     }),
   ) as Record<Ability, number>;
   const skills = sh.skills.map((s) => {
@@ -199,7 +247,12 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
       .reduce((t, c) => Math.max(t, r.stats.get(c.value.trim())), 0);
     return {
       name: s.name,
-      bonus: inForm(a, { bonus: s.bonus, trained: s.level !== "none", half }, listed, listed ?? mod(abilities[a] ?? 10)),
+      bonus: inForm(
+        a,
+        { bonus: s.bonus - fromHeld(`${s.name.toLowerCase()}:misc`), trained: s.level !== "none", half },
+        listed,
+        listed ?? mod(abilities[a] ?? 10),
+      ),
     };
   });
   // Worn things: "you choose whether your equipment falls to the ground, merges into your new form, or is worn by it"
@@ -251,6 +304,14 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
     if (fhp !== undefined) {
       hp = fhp;
       notes.push(`Hit points ${set.hp?.value?.replace(/\s*\(.*\)\s*/g, " ").trim()}.`);
+    }
+    if (trainer) {
+      // Aurora's copy of the feature says so in a statistic of its own, counted below.
+      if (!trainer.rules.some((x) => x.kind === "stat" && x.name.toLowerCase() === "companion:ac")) ac += sh.proficiency;
+      const ranger = r.character.classes.find((c) => r.reg.get(c.classId)?.name === "Ranger")?.level ?? 0;
+      // "Its hit point maximum equals its normal maximum or four times your ranger level, whichever is higher."
+      hp = Math.max(hp, 4 * ranger);
+      notes.push(`${trainer.name}: your proficiency bonus on its armor class, attack and damage rolls, and proficient skills and saves.`);
     }
     // Aurora's companion statistics are the companion's own numbers worked out with the character's (the Steel
     // Defender's "2 + your Intelligence modifier + five times your artificer level"), not bonuses on top. They share

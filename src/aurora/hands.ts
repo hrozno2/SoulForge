@@ -2,19 +2,22 @@
 import type { Character, InvItem } from "./character";
 import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
+import { needsAttunement } from "./engine";
 
 export const HANDS = 2;
 
 export const isShieldEl = (el?: AElement): boolean =>
   !!el && el.type === "Armor" && (el.setters.armor?.value.toLowerCase() === "shield" || /shield/i.test(el.name));
 
-/** What one worn suit or shield is worth: its own armor class, its magic, and the Dexterity it lets count. */
+/**
+ * What one worn suit or shield is worth: its own armor class, its magic, and the Dexterity it lets count. The magic of
+ * one that is not attuned yet, and needs it, gives nothing.
+ */
 function armorWorth(it: InvItem, el: AElement, dex: number): number {
+  const counts =
+    needsAttunement(el) && !it.attuned ? /^ac:(?:armored:armor|shield)$/i : /^ac:(?:armored:armor|armored:enhancement|shield|misc)$/i;
   const own = el.rules.reduce(
-    (n, r) =>
-      r.kind === "stat" && !r.equipped && /^ac:(?:armored:armor|armored:enhancement|shield|misc)$/i.test(r.name)
-        ? n + (Number(r.value) || 0)
-        : n,
+    (n, r) => (r.kind === "stat" && !r.equipped && counts.test(r.name) ? n + (Number(r.value) || 0) : n),
     it.magic ?? 0,
   );
   if (isShieldEl(el)) return own;

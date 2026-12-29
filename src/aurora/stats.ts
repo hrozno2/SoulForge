@@ -159,7 +159,11 @@ export class StatBook {
       // only as ":max", Primal Champion's +4 and an Epic Boon's +1 stopped at 20 on every content set (2026-11-12).
       const max = Math.max(20 + Math.max(this.aggregate(`${name}:max`), this.aggregate(`${name}:max:extra`)), inp.abilityBase[id]);
       let score = Math.min(raw, max);
-      if (this.contribs.has(`${name}:score:set`)) score = Math.max(score, this.aggregate(`${name}:score:set`));
+      if (this.contribs.has(`${name}:score:set`)) {
+        // Gauntlets (19) and a belt (21) worn together: each says what the score is, so the best one is, not their sum.
+        const set = this.contribs.get(`${name}:score:set`)!.filter((c) => !c.inline);
+        score = Math.max(score, ...set.map((c) => this.evalValue(c.value)));
+      }
       return score;
     }
     const mod = name.match(/^(strength|dexterity|constitution|intelligence|wisdom|charisma):modifier$/);

@@ -8,6 +8,7 @@ import {
   FULL_CASTER_SLOTS,
   itemWeight,
   multiclassCasterLevel,
+  needsAttunement,
   sharedSlotLevel,
   type ActiveElement,
   type Resolved,
@@ -795,8 +796,10 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
         const c = need ? conceptOf(need) : undefined;
         return !!c && trainedConcepts().has(c);
       });
-    const magicAtk = (Number(el.setters.attackBonus?.value) || 0) + (it.magic ?? 0);
-    const magicDmg = (Number(el.setters.damageBonus?.value) || 0) + (it.magic ?? 0);
+    // Until attuned, a weapon that needs it is a plain one of its kind (DMG 2014 p.136; 2024 alike).
+    const magical = it.attuned || !needsAttunement(el);
+    const magicAtk = (magical ? Number(el.setters.attackBonus?.value) || 0 : 0) + (it.magic ?? 0);
+    const magicDmg = (magical ? Number(el.setters.damageBonus?.value) || 0 : 0) + (it.magic ?? 0);
     const kind = ranged ? "ranged" : "melee";
     // Fighting styles and similar features add to every attack of a kind.
     // Bonuses for this kind of weapon by name (Bracers of Archery: longbow:damage; Fell Handed: handaxe:attack).
@@ -1010,8 +1013,9 @@ export function grantSource(r: Resolved, p: Pick<SpellPick, "from">): string | u
  * checks": the 2014 Medium Armor Master). The setter was written and read nowhere (audit 2026-12-24).
  */
 export function stealthDisadvantage(r: Resolved): string | undefined {
+  const { spare } = wornArmor(r.character, r.reg);
   for (const it of r.character.inventory) {
-    const el = it.equipped && it.id ? r.reg.get(it.id) : undefined;
+    const el = it.equipped && it.id && !spare.has(it.uid) ? r.reg.get(it.id) : undefined;
     if (!el || el.type !== "Armor" || !/disadvantage/i.test(el.setters.stealth?.value ?? "")) continue;
     const text = stripHtml(el.description).replace(/\s+/g, " ");
     if (/imposes disadvantage on dexterity \(stealth\) checks[^.]*\bdoesn['’]t\b/i.test(text)) continue;
@@ -1043,7 +1047,10 @@ function weightlessInside(it: InvItem, r: Resolved): boolean {
   const text = `${stripHtml(el?.description ?? "")} ${it.custom?.description ?? ""}`.replace(/\s+/g, " ");
   return (
     /regardless of (?:its|their) contents|\bnever weigh(?:s|ing) more than\b|\bfunctions as an? bag of holding\b/i.test(text) ||
-    /\b(?:bag of holding|handy haversack|portable hole)\b/i.test(`${el?.name ?? ""} ${it.custom?.name ?? ""} ${it.label ?? ""}`)
+    /\b(?:bag of holding|handy haversack|portable hole)\b/i.test(
+      // What the player wrote of an item of their own is meant for it ("works like a bag of holding").
+      `${el?.name ?? ""} ${it.custom?.name ?? ""} ${it.label ?? ""} ${it.custom?.description ?? ""}`,
+    )
   );
 }
 

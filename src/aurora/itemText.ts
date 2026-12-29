@@ -278,7 +278,9 @@ function given(
       "i",
     ).exec(whole);
     if ((formula || ability) && !TURNED_ON.test(whole)) {
-      if (ability) rules.push(stat("ac:misc", `${ability[1].toLowerCase()}:modifier`, { bonus: group, equipped: "[armor:none]" }));
+      // "You can add": nobody has to add a penalty.
+      if (ability)
+        rules.push(stat("ac:misc", `max(0, {${ability[1].toLowerCase()}:modifier})`, { bonus: group, equipped: "[armor:none]" }));
       if (formula) {
         const dex = !/dexterity (?:modifier|bonus)/i.test(formula[0])
           ? ""
@@ -383,7 +385,14 @@ function given(
     )) {
       const immune = /^immun/i.test(m[1]);
       const what = m[2].toLowerCase();
-      for (const d of names(immune ? data.immune : data.resist))
+      // Where the data lists none for the item, the types the sentence names; not a resistance to some attacks only.
+      const listed =
+        data.resist || data.immune
+          ? names(immune ? data.immune : data.resist)
+          : /\byou (?:also )?(?:have|gain)\b/i.test(s) && !/\b(?:non-?magical|attacks?|dealt|from|by)\b/.test(what)
+            ? DAMAGE.split("|")
+            : [];
+      for (const d of listed)
         if (new RegExp(`\\b${d}\\b`).test(what) && new RegExp(`^(?:${DAMAGE})$`).test(d))
           grant("Condition", `ID_INTERNAL_CONDITION_DAMAGE_${immune ? "IMMUNITY" : "RESISTANCE"}_${d.toUpperCase()}`);
       if (immune)
@@ -392,6 +401,22 @@ function given(
     }
   }
   return { rules, trained: trained && /^(?:Armor|Weapon)$/.test(el.type), alsoBy };
+}
+
+/** Whether an item's data raises an ability its text does not: Foundry's Ioun Stone of Fortitude raises Strength too. */
+function wrongAbility(r: ARule, text: ItemSentence[]): boolean {
+  if (r.kind !== "stat" || !ABILITIES.includes(r.name.toLowerCase())) return false;
+  const raises = text.filter((s) => new RegExp(`\\b(?:${ABILITY})\\b(?: score)? increases by \\d`, "i").test(s.whole));
+  return raises.length > 0 && !raises.some((s) => new RegExp(`\\b${r.name}\\b`, "i").test(s.whole));
+}
+
+/** The bonuses of an item that add to a number: two of the same item, or it from two books, give them once. */
+const ADDS = new RegExp(`^(?:${ABILITY}|hp|initiative|[a-z][a-z' -]*:(?:misc|attack|damage))$`);
+/** The group a bonus of this item counts in once: its name without its +N and its weapon kind (a Luck Blade is one item). */
+function ownGroup(el: AElement): string {
+  const plain = el.name.replace(/^[+-]\d+\s*/, "").toLowerCase();
+  const kind = el.setters["weapon kind"]?.value.toLowerCase();
+  return `item ${(kind && plain.endsWith(kind) && plain.slice(0, -kind.length).trim()) || plain}`;
 }
 
 const key = (r: ARule) => (r.kind === "stat" ? `s ${r.name.toLowerCase()} ${r.bonus ?? ""}` : r.kind === "grant" ? `g ${r.id}` : "");
@@ -419,6 +444,10 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
         continue;
       }
       if (othersOwn(r, byId, text)) {
+        changed = true;
+        continue;
+      }
+      if (wrongAbility(r, text)) {
         changed = true;
         continue;
       }
@@ -458,6 +487,14 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
       el.rules = [...kept, ...added];
       n++;
     }
+    // Reading a manual raises the score for good, each time; everything else is the item's while it is in use.
+    const read = /\bspend (?:48 hours|the requisite amount of time)\b/i.test(el.description);
+    const own = ownGroup(el);
+    el.rules = el.rules.map((r) =>
+      r.kind === "stat" && (r.bonus ? r.bonus.startsWith("item ") && r.bonus !== own : !read && ADDS.test(r.name.toLowerCase()))
+        ? { ...r, bonus: own }
+        : r,
+    );
   }
   return n;
 }

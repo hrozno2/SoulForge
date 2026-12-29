@@ -27,7 +27,7 @@ import { itemsHeldFromText } from "./textMechanics";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
 import { meets } from "./requirements";
-import { hitDieOf, reqCtx, resolve, stillToChoose } from "./engine";
+import { hitDieOf, needsAttunement, reqCtx, resolve, stillToChoose } from "./engine";
 import { isModern } from "./edition";
 import { isShieldEl, wornArmor } from "./hands";
 import { ownerTitle } from "./titles";
@@ -1729,7 +1729,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         first.startWeaponNames?.some((n) => n === plainName || n === `${plainName}s` || `${n}s` === plainName) ||
         (martial && first.startMartialWith?.some((p) => prop(p))));
     if (!proficient && trains) add("Weapon the class trains counted as untrained", `${a.name}: ${first!.name} trains it`);
-    const magic = (it?.magic ?? 0) + (Number(el.setters.attackBonus?.value) || 0);
+    // A weapon that needs attunement and has none is a plain one of its kind.
+    const magical = !!it?.attuned || !needsAttunement(el);
+    const magic = (it?.magic ?? 0) + (magical ? Number(el.setters.attackBonus?.value) || 0 : 0);
     // Fighting styles, features and items add to every attack of a kind: named parts of "ranged:attack",
     // "melee:attack" and "attack".
     const ofKind = (what: string) => weaponBonusNames(el).flatMap((w) => r.stats.parts(`${w}:${what}`));
@@ -1785,7 +1787,12 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         (p) => !(dueling && /^(?:level \d+:\s*|fighting style:\s*)?dueling$/i.test(p.from)),
       );
       const flat =
-        m + (it?.magic ?? 0) + (Number(el.setters.damageBonus?.value) || 0) + duel + thrown + dparts.reduce((t, p) => t + p.value, 0);
+        m +
+        (it?.magic ?? 0) +
+        (magical ? Number(el.setters.damageBonus?.value) || 0 : 0) +
+        duel +
+        thrown +
+        dparts.reduce((t, p) => t + p.value, 0);
       const wantDamage = die ? `${die}${flat ? (flat > 0 ? `+${flat}` : String(flat)) : ""}` : "";
       if (die && a.damage.replace(/\s+/g, "") !== wantDamage.replace(/\s+/g, ""))
         add(

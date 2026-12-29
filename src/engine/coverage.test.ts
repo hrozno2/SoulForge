@@ -84,9 +84,10 @@ function sweep(reg: ARegistry, set: ContentSet, ref: RefClass[]) {
       if (
         !/Class not in the rules reference/.test(f.rule) &&
         // Taking an option in place of another leaves the other's picks behind, with no place: told, cleared on a click.
+        // So with a spell prepared from the list the other widened (Mark of Healing's False Life on a Cleric).
         !(
           forced &&
-          /repeats something|Same feat twice|does not meet its requirements|feature missing|requirements not met|with no place now|Increases of one choice on the same ability/.test(
+          /repeats something|Same feat twice|does not meet its requirements|feature missing|requirements not met|with no place now|Prepared spell not on the class's list|Increases of one choice on the same ability/.test(
             f.rule,
           )
         )

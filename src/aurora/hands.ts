@@ -1,5 +1,5 @@
 /** A character has two hands: what is wielded or carried in them cannot add up to more. */
-import type { InvItem } from "./character";
+import type { Character, InvItem } from "./character";
 import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
 
@@ -7,6 +7,43 @@ export const HANDS = 2;
 
 export const isShieldEl = (el?: AElement): boolean =>
   !!el && el.type === "Armor" && (el.setters.armor?.value.toLowerCase() === "shield" || /shield/i.test(el.name));
+
+/** What one worn suit or shield is worth: its own armor class, its magic, and the Dexterity it lets count. */
+function armorWorth(it: InvItem, el: AElement, dex: number): number {
+  const own = el.rules.reduce(
+    (n, r) =>
+      r.kind === "stat" && !r.equipped && /^ac:(?:armored:armor|armored:enhancement|shield|misc)$/i.test(r.name)
+        ? n + (Number(r.value) || 0)
+        : n,
+    it.magic ?? 0,
+  );
+  if (isShieldEl(el)) return own;
+  const kind = el.setters.armor?.value.toLowerCase();
+  const cap = el.setters["dexterity max"]?.value ?? (kind === "heavy" ? 0 : kind === "medium" ? 2 : undefined);
+  return own + (cap === undefined ? dex : Number(cap) === 0 ? 0 : Math.min(Number(cap) || 0, dex));
+}
+
+/**
+ * The suit of armor and the shield that count. A creature wears one suit and wields one shield at a time (both Player's
+ * Handbooks); a saved or imported character may hold two of a kind equipped, and then the better one counts and the
+ * others (`spare`, by uid) give nothing, instead of their armor classes adding up.
+ */
+export function wornArmor(
+  ch: Pick<Character, "inventory" | "abilityBase">,
+  reg: ARegistry,
+): { body?: InvItem; shield?: InvItem; spare: Set<string> } {
+  const dex = Math.floor(((ch.abilityBase.dexterity ?? 10) - 10) / 2);
+  const best = (shield: boolean) => {
+    const all = ch.inventory
+      .filter((i) => i.equipped && i.id && reg.get(i.id)?.type === "Armor" && isShieldEl(reg.get(i.id)) === shield)
+      .map((i) => ({ i, worth: armorWorth(i, reg.get(i.id)!, dex) }));
+    const top = all.length > 1 ? all.reduce((a, b) => (b.worth > a.worth ? b : a)) : all[0];
+    return { top: top?.i, rest: all.filter((x) => x !== top).map((x) => x.i.uid) };
+  };
+  const body = best(false);
+  const shield = best(true);
+  return { body: body.top, shield: shield.top, spare: new Set([...body.rest, ...shield.rest]) };
+}
 
 /** How many hands an item takes while equipped: 0 for anything not held. */
 export function handsFor(it: InvItem, el?: AElement): number {

@@ -1430,6 +1430,9 @@ function featureAttacks(r: Resolved): AttackLine[] {
   // Dexterity, the better (Foundry's default for a feature's weapon-like attack); "spellcasting", the casting ability.
   const fromData: AttackLine[] = [];
   const seenNames = new Set<string>();
+  // One line for the same attack from two elements; two natural weapons that only share a name (a Lizardfolk's Bite and
+  // the Path of the Beast's) are two attacks.
+  const seenAttacks = new Set<string>();
   const withData = new Set<string>();
   // Martial Arts, Flurry of Blows, Bardic Damage: "while you aren't wearing armor or wielding a Shield" (both Player's
   // Handbooks), as the Unarmed Strike's own line has it.
@@ -1450,7 +1453,9 @@ function featureAttacks(r: Resolved): AttackLine[] {
     for (const at of a.el.attacks ?? []) {
       withData.add(a.el.id);
       if (onStrike && /^unarmed strike\b/i.test(at.name)) continue;
-      if (seenNames.has(at.name.toLowerCase())) continue;
+      const same = [at.name.toLowerCase(), at.die, at.dieFormula?.count, at.dieFormula?.faces, at.ability, at.ranged].join("|");
+      if (seenAttacks.has(same)) continue;
+      seenAttacks.add(same);
       seenNames.add(at.name.toLowerCase());
       const scale = at.dieFormula?.faces ?? "";
       const strike = !at.ranged && at.ability !== "spellcasting" && /\bunarmed strikes?\b/i.test(a.el.description.replace(/<[^>]+>/g, " "));

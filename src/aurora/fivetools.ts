@@ -30,6 +30,8 @@ import {
   noteCount,
   textTally,
   applyTextUses,
+  castRestsFromText,
+  separateClassUses,
   applyTextDiceSteps,
   setUnlimited,
   dropPerCreatureCounts,
@@ -2416,6 +2418,7 @@ function convertFeat(f: J, ctx: Ctx, out: AElement[]): AElement {
   ];
   const spells = additionalSpellRules(f.additionalSpells, f.name, f.source, out);
   rules.push(...tableSpellChoices(f, spells.rules));
+  rules.push(...addedToClassLists(f.additionalSpells, f.name, ftId("FEAT", f.name, f.source), f.source, ctx, out));
   // The options a feat teaches (Martial Adept's maneuvers, Metamagic Adept's options, Fighting Initiate's style).
   rules.push(...optionalFeatureRules(f, rules));
   rules.push(...proseChoiceRules(f, ftId("FEAT", f.name, f.source), undefined, ctx, out));
@@ -2694,6 +2697,30 @@ function mendSubraceSpells(s: J, raceName: string): J[] | undefined {
     else first[k] = v;
   }
   return [first, ...adds.slice(1)];
+}
+
+/**
+ * A version's trait whose text lost the sentence that counts its uses, though it still says they come back: the MPMM
+ * Shifter's "Shifting (Beasthide)" reads "you gain temporary hit points ..., and you regain all expended uses when you
+ * finish a long rest", where the book has "You can shift a number of times equal to your proficiency bonus, and you
+ * regain all expended uses ..." between the two (p.32). The sentence is taken from the trait it replaces.
+ */
+function withCountOf(originals: J[], e: J): J {
+  const name = /^(.+?) \([^)]+\)$/.exec(String(e?.name ?? ""))?.[1];
+  const from = name ? originals.find((o) => o?.name === name) : undefined;
+  if (!from || !Array.isArray(e.entries) || !Array.isArray(from.entries)) return e;
+  const back = /,? and you regain all expended uses when you finish a (?:short or long|short|long) rest\./i;
+  const counted = (from.entries as unknown[])
+    .filter((x): x is string => typeof x === "string")
+    .flatMap((x) => x.split(/(?<=\.)\s+/))
+    .find((x) => /\ba number of times equal to\b/i.test(x) && back.test(x));
+  if (!counted) return e;
+  return {
+    ...e,
+    entries: (e.entries as unknown[]).map((x) =>
+      typeof x === "string" && back.test(x) && !/\bnumber of times\b/i.test(x) ? x.replace(back, () => `. ${counted}`) : x,
+    ),
+  };
 }
 
 /**
@@ -3049,7 +3076,9 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
           ? additionalSpellRules(fixSpellLevels(v.additionalSpells, String(v.name), v.source ?? r.source), vname, v.source ?? r.source, out)
           : { rules: [] as ARule[], ability: undefined };
       vrules.push(...vSpells.rules);
-      const changed = ((v.entries as J[]) ?? []).filter((e) => !baseTraits.has(JSON.stringify(e)));
+      const changed = ((v.entries as J[]) ?? [])
+        .filter((e) => !baseTraits.has(JSON.stringify(e)))
+        .map((e) => withCountOf((r.entries as J[]) ?? [], e));
       vrules.push(...traitList(changed, vid, ctx, v.source ?? r.source, out, "5et trait", "Racial Trait"));
       out.push(
         base(vid, vname, "Sub Race", srcName(ctx, v.source ?? r.source), {
@@ -3122,6 +3151,7 @@ function convertRace(r: J, ctx: Ctx, subs: J[], out: AElement[]): void {
     srules.push(...traitList(s.entries, sid, ctx, s.source, out, "5et trait", "Racial Trait"));
     const subSpells = additionalSpellRules(mendSubraceSpells(s, String(r.name)), s.name ?? r.name, s.source, out);
     srules.push(...subSpells.rules);
+    srules.push(...addedToClassLists(s.additionalSpells, `${s.name ?? r.name}`, sid, s.source ?? r.source, ctx, out));
     // A subrace's own languages (the Sea Elf's Aquan... and the like) swap under Tasha's Customized Language too.
     if (!isModern({ id: sid, source: String(s.source ?? r.source) })) {
       customProficiencies(srules, s.name ?? r.name, ctx, out);
@@ -3308,6 +3338,37 @@ function featRules(owner: J): ARule[] {
   return rules;
 }
 
+/** The spells of "expanded" sections, as `Ctx.expanded` takes them: names, and "@all:" filters (every Cleric spell of a level). */
+const expandedRefs = (adds: J[] | undefined): string[] =>
+  (adds ?? [])
+    .flatMap((a) => Object.values((a?.expanded as J) ?? {}).flat())
+    // A filter ("every Cleric spell of level 1": the Divine Soul's {"all": "level=1|class=Cleric"}) as well as names;
+    // read as "[object Object]" before, so a 5e.tools Divine Soul could learn no Cleric spell (found 2026-11-17 by
+    // the move's laws test).
+    .map((x) => (x && typeof x === "object" && (x as J).all ? `@all:${String((x as J).all)}` : String(x)));
+
+/**
+ * Spells a species, background or feat adds to the class's list: "If you have the Spellcasting or the Pact Magic class
+ * feature, the spells on the Mark of Making Spells table are added to the spell list of your spellcasting class" (ERLW
+ * p.51; the guild spells of GGR, the college spells of SCC, the 2025 dragonmark feats: "to that feature's spell list").
+ * Unread before, so no dragonmarked Cleric could prepare them and the rules check named them as off the list. Every
+ * class that casts gets them (engine.ts, `everyClass`).
+ */
+function addedToClassLists(adds: J[] | undefined, owner: string, ownerId: string, source: string, ctx: Ctx, out: AElement[]): ARule[] {
+  const spells = expandedRefs(adds);
+  if (!spells.length) return [];
+  const id = `${ownerId}_ADDED_SPELLS`;
+  const tag = `5et added ${ownerId.replace(/^ID_5ET_/, "").replace(/_/g, " ")}`.toLowerCase();
+  (ctx.expanded ??= []).push({ tag, spells });
+  out.push(
+    base(id, `${owner}: spells added to the class's list`, "Grants", srcName(ctx, source), {
+      compendiumHidden: true,
+      spellcasting: { name: owner, extend: true, everyClass: true, list: [], extendLists: [tag] },
+    }),
+  );
+  return [{ kind: "grant", type: "Grants", id }];
+}
+
 function convertBackground(b: J, ctx: Ctx, out: AElement[]): void {
   const id = ftId("BG", b.name, b.source);
   // A background that raises ability scores (the 2024 ones) is where the increases come from: "If you're using a
@@ -3323,6 +3384,7 @@ function convertBackground(b: J, ctx: Ctx, out: AElement[]): void {
   rules.push(...featRules(b));
   rules.push(...traitList(b.entries, id, ctx, b.source, out, "5et trait", "Background Feature"));
   if (raises) rules.push({ kind: "grant", type: "Grants", id: "ID_INTERNAL_GRANTS_BACKGROUND_ASI" });
+  rules.push(...addedToClassLists(b.additionalSpells, b.name, id, b.source, ctx, out));
   out.push(
     base(id, b.name, "Background", srcName(ctx, b.source), {
       rules,
@@ -3445,16 +3507,27 @@ function castableInText(f: J): ARule[] {
     // {@spell animate dead} spell to your spellbook" (Undead Thralls).
     /\byou (?:can (?:also )?(?:spend [^."]{1,40}? to |use [^."]{1,40}? to |expend [^."]{1,40}? to )?cast|learn|know|add|always have) (?:the )?(?:spell )?\{@spell ([^|}]+)(?:\|([^|}]*))?[^}]*\}/gi,
   )) {
-    const name = m[1].trim().toLowerCase();
-    if (seen.has(name)) continue;
-    seen.add(name);
-    // No spellcasting named: the sheet places it on the class whose list has it (Misty Escape on the Warlock's line,
-    // with its DC), or on a line of its own (Empty Body). Named after the feature, it made a line and a DC of its own.
-    rules.push({
-      kind: "grant",
-      type: "Spell",
-      id: `SPELLREF:${name}|${(m[2] ?? "").trim().toLowerCase()}|${String(f.source ?? "").toLowerCase()}`,
-    } as ARule);
+    const named: [string, string | undefined][] = [[m[1], m[2]]];
+    // The next of several: "You can cast {@spell greater restoration} and {@spell heal} without ..." (Chemical Mastery
+    // gave no Heal).
+    for (
+      let rest = text.slice(m.index + m[0].length), next;
+      (next = /^,? and (?:the )?\{@spell ([^|}]+)(?:\|([^|}]*))?[^}]*\}/i.exec(rest));
+      rest = rest.slice(next[0].length)
+    )
+      named.push([next[1], next[2]]);
+    for (const [spell, book] of named) {
+      const name = spell.trim().toLowerCase();
+      if (seen.has(name)) continue;
+      seen.add(name);
+      // No spellcasting named: the sheet places it on the class whose list has it (Misty Escape on the Warlock's line,
+      // with its DC), or on a line of its own (Empty Body). Named after the feature, it made a line and a DC of its own.
+      rules.push({
+        kind: "grant",
+        type: "Spell",
+        id: `SPELLREF:${name}|${(book ?? "").trim().toLowerCase()}|${String(f.source ?? "").toLowerCase()}`,
+      } as ARule);
+    }
   }
   return rules;
 }
@@ -3910,7 +3983,7 @@ function refRules(
   optionsOnly = false,
 ): ARule[] {
   const rules: ARule[] = [];
-  const idOf = (ref: J): { id: string; type: string } | undefined => {
+  const idOf = (ref: J): { id: string; type: string; optional?: string } | undefined => {
     if (ref.type === "refClassFeature") {
       const [name, cls, csrc, lv, src] = String(ref.classFeature).split("|");
       const f = data.cf.find(
@@ -3925,7 +3998,7 @@ function refRules(
       const id = ftId("CF", `${cls} ${name}`, f.source, String(f.level));
       if (!data.out.some((o) => o.id === id))
         data.out.push(featureElement(f, "5et class feature", "Class Feature", id, data.ctx, false, data.out));
-      return { id, type: "Class Feature" };
+      return { id, type: "Class Feature", ...(f.isClassFeatureVariant ? { optional: `${name} (${cls} ${f.level})` } : {}) };
     }
     if (ref.type === "refSubclassFeature") {
       const [name, , csrc, short, ssrc, lv, src] = String(ref.subclassFeature).split("|");
@@ -4005,7 +4078,19 @@ function refRules(
     }
     if (!inOptions && !optionsOnly && e.type === "refClassFeature") {
       const r = idOf(e);
-      if (r) rules.push({ kind: "grant", type: r.type, id: r.id, level });
+      // An optional class feature named inside another is still a choice (Tasha's Harness Divine Power, which the data
+      // names under the Paladin's Sacred Oath: every 2014 Paladin had it, while the Cleric's was offered).
+      if (r?.optional)
+        rules.push({
+          kind: "select",
+          type: r.type,
+          name: `Optional class feature: ${r.optional}`,
+          supports: r.id,
+          number: 1,
+          level,
+          optional: true,
+        });
+      else if (r) rules.push({ kind: "grant", type: r.type, id: r.id, level });
       return;
     }
     if (e.entries) walk(e.entries, inOptions);
@@ -4656,13 +4741,29 @@ function convertClass(c: J, data: { cf: J[]; sc: J[]; sf: J[] }, ctx: Ctx, out: 
     // An expanded spell list (2014 Warlock patrons: "expanded": {"s1": ["faerie fire", "sleep"], ...}): those spells
     // join the class's list while the subclass is had, as Aurora's "extend" does. Unread, a 2014 Warlock could not learn
     // its patron's spells on 5e.tools content (found moving characters, 2026-11-16).
-    const expanded = ((s.additionalSpells as J[] | undefined) ?? [])
-      .flatMap((a) => Object.values((a.expanded as J) ?? {}).flat())
-      // A filter ("every Cleric spell of level 1": the Divine Soul's {"all": "level=1|class=Cleric"}) as well as names;
-      // read as "[object Object]" before, so a 5e.tools Divine Soul could learn no Cleric spell (found 2026-11-17 by
-      // the move's laws test).
-      .map((x) => (x && typeof x === "object" && (x as J).all ? `@all:${String((x as J).all)}` : String(x)));
+    const sets = spellSetsOf(s.additionalSpells);
+    // Lists that differ by the set the player picks are that set's, not the subclass's: "the Genie Expanded Spells
+    // table shows the genie spells ..., along with the spells associated in the table with your patron's kind" (TCE).
+    // All four kinds' spells were offered to every Genie Warlock.
+    const perSet = sets.length > 1 && new Set(sets.map((a) => JSON.stringify(a.expanded ?? null))).size > 1;
+    const expanded = perSet ? [] : expandedRefs(s.additionalSpells);
     const expandTag = `5et expanded ${slug(s.source ?? "")} ${slug(s.shortName ?? s.name)}`.toLowerCase();
+    if (perSet && !subCasting.spellcasting)
+      sets.forEach((a, i) => {
+        const el = out.slice(before).find((o) => o.id === `ID_5ET_SPELLSET_${slug(s.source)}_${slug(s.name)}_${i + 1}`);
+        const spells = expandedRefs([a]);
+        if (!el || !spells.length) return;
+        const tag = `${expandTag} ${i + 1}`;
+        (ctx.expanded ??= []).push({ tag, spells });
+        el.spellcasting = {
+          name: c.name,
+          ability: cap(abilFull(String(c.spellcastingAbility ?? "cha"))),
+          prepare: false,
+          list: [],
+          extend: true,
+          extendLists: [tag],
+        };
+      });
     if (expanded.length && !subCasting.spellcasting) (ctx.expanded ??= []).push({ tag: expandTag, spells: expanded });
     out.push(
       base(sid, s.name, "Archetype", srcName(ctx, s.source), {
@@ -4763,6 +4864,15 @@ function castingAbilityChoice(ab: J, casting: string, ownerSource: string, out: 
   return [{ kind: "select", type: "Spellcasting Ability", name: `Spellcasting ability (${casting})`, supports: tag, number: 1 } as ARule];
 }
 
+/** The spell sets an owner's data offers, without empty ones. */
+function spellSetsOf(adds: J[] | undefined): J[] {
+  // A set that holds nothing is no option: Primal Awareness's data has an empty set named after the feature it
+  // replaces ("Primeval Awareness") beside its own, and asked the player to choose between nothing and its spells
+  // (TCE p.57: the spells, nothing to choose; audit 2026-12-24).
+  const real = (adds ?? []).filter((a) => ["innate", "known", "prepared", "expanded"].some((k) => a?.[k]));
+  return real.length ? real : (adds ?? []);
+}
+
 /**
  * Rules for the spells a race, feat or feature adds. Fixed spells are resolved to element ids after conversion.
  * More than one entry in `additionalSpells` is a choice of one of them, as 5e.tools and Plutonium read it (Circle of
@@ -4775,13 +4885,7 @@ export function additionalSpellRules(
   ownerSource: string,
   out?: AElement[],
 ): { rules: ARule[]; ability?: string } {
-  // A set that holds nothing is no option: Primal Awareness's data has an empty set named after the feature it
-  // replaces ("Primeval Awareness") beside its own, and asked the player to choose between nothing and its spells
-  // (TCE p.57: the spells, nothing to choose; audit 2026-12-24).
-  if (out && (adds?.length ?? 0) > 1) {
-    const real = adds!.filter((a) => ["innate", "known", "prepared", "expanded"].some((k) => a?.[k]));
-    if (real.length && real.length < adds!.length) adds = real;
-  }
+  if (out) adds = spellSetsOf(adds);
   if (out && (adds?.length ?? 0) > 1) {
     const tag = `5et spell set ${slug(ownerSource)} ${slug(owner)}`.toLowerCase();
     let ability: string | undefined;
@@ -5583,6 +5687,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a count on a use limited per creature", dropPerCreatureCounts(out));
   applySpellbookChoices(out);
   applyTextUses(out);
+  noteCount("the rest that brings a cast back", castRestsFromText(out));
   noteCount("a bonus to armor class under a condition", applyArmorBonus(out));
   noteCount("an item's bonus under the condition its text sets", applyItemConditions(out));
   noteCount("a companion's armor class bonus", applyCompanionBonus(out));
@@ -5629,6 +5734,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a pool the text sizes elsewhere (default use taken back)", dropPoolDefaults(out));
   noteCount("uses a later feature adds to an earlier one", applyTextUseSteps(out));
   noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
+  noteCount("a use two classes each give under one name", separateClassUses(out));
   applyTextAttacks(out);
   noteCount("a later feature changes an attack's dice", applyTextDiceSteps(out));
   noteCount("a later step of a feature's weapon", applyWeaponSteps(out));
@@ -5650,6 +5756,14 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
       if (ref.startsWith("@all:")) {
         const level = /level=(\d)/.exec(ref)?.[1];
         const cls = /class=([^|]+)/.exec(ref)?.[1]?.trim().toLowerCase();
+        // A whole book's spells: the dunamancy spells a Chronurgy or Graviturgy wizard may learn ("source=EGW"); they
+        // are on no class's list, so without this nobody could.
+        const book = /source=([^|]+)/.exec(ref)?.[1]?.trim().toLowerCase();
+        if (book && !level && !cls) {
+          const ids = new Set(Object.values(spellIds).flatMap((l) => l.filter((s) => s.source.toLowerCase() === book).map((s) => s.id)));
+          for (const el of out) if (ids.has(el.id) && !el.supports.includes(x.tag)) el.supports = [...el.supports, x.tag];
+          continue;
+        }
         for (const el of out)
           if (
             el.type === "Spell" &&
@@ -5660,9 +5774,12 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
             el.supports = [...el.supports, x.tag];
         continue;
       }
-      const [nm, book] = ref.toLowerCase().split("|");
+      // "friends#c", "encode thoughts|ggr#c": a cantrip. A named book is one printing; the other edition's joins it, as
+      // with no book named: a 2014 Cleric with a 2025 dragonmark has its own Aid, a 2024 one with a Strixhaven
+      // background the newer Wither and Bloom.
+      const [nm, book] = ref.toLowerCase().split("#")[0].split("|");
       for (const sp of spellIds[nm.trim()] ?? []) {
-        if (book && sp.source.toLowerCase() !== book) continue;
+        if (book && sp.source.toLowerCase() !== book && modernBook(sp.source) === modernBook(book)) continue;
         const el = out.find((e) => e.id === sp.id);
         if (el && !el.supports.includes(x.tag)) el.supports = [...el.supports, x.tag];
       }
@@ -5781,6 +5898,8 @@ function resolveSpellRefs(
   // Burning Hands). The features under each copy for a 2024 class, with those classes.
   const byId = new Map(out.map((e) => [e.id, e]));
   const under2024 = new Map<string, Set<string>>();
+  const offered = new Map<string, string[]>();
+  for (const e of out) if (e.type !== "Spell") for (const t of e.supports) (offered.get(t) ?? offered.set(t, []).get(t)!).push(e.id);
   for (const x of copiedFor) {
     if (!modernBook(x.classSource)) continue;
     const queue = [x.subclass];
@@ -5790,7 +5909,13 @@ function resolveSpellRefs(
       if (seen.has(id)) continue;
       seen.add(id);
       if (id !== x.subclass) (under2024.get(id) ?? under2024.set(id, new Set()).get(id)!).add(x.classId);
-      for (const r of byId.get(id)?.rules ?? []) if (r.kind === "grant" && /Feature/.test(r.type)) queue.push(r.id);
+      for (const r of byId.get(id)?.rules ?? []) {
+        if (r.kind === "grant" && /Feature/.test(r.type)) queue.push(r.id);
+        // What its choices offer too: the Divine Soul's affinities, the disciplines of the Four Elements, the Path of
+        // the Giant's cantrips.
+        if (r.kind === "select" && /Feature|^Training Option$|^Spell Set$/.test(r.type))
+          queue.push(...r.supports.split("|").flatMap((x) => (byId.has(x) ? [x] : (offered.get(x) ?? []))));
+      }
     }
   }
   for (const el of out) {
@@ -5806,7 +5931,11 @@ function resolveSpellRefs(
       const list = spellIds[name] ?? [];
       const modern = modernBook(rules || owner);
       const core = modern ? "xphb" : "phb";
+      // Under a 2024 class, a 2014 subclass's spell named with its older book is the 2024 printing where it has one
+      // (Tasha's Summon Aberration, Mind Sliver and Summon Construct, reprinted in the 2024 Player's Handbook).
+      const reprinted = modern && !modernBook(owner) && src && !modernBook(src);
       return (
+        (reprinted ? (list.find((x) => x.source === core) ?? list.find((x) => modernBook(x.source))) : undefined) ??
         list.find((x) => src && x.source === src) ??
         (modernBook(owner) === modern ? list.find((x) => x.source === owner) : undefined) ??
         list.find((x) => x.source === core) ??
@@ -5832,7 +5961,7 @@ function resolveSpellRefs(
       const classes = [...(under2024.get(el.id) ?? [])];
       const [name, src, , rules] = String(r.id).slice(9).split("|");
       const newer =
-        classes.length && !src && !rules && !modernBook(hit.source)
+        classes.length && !(src && modernBook(src)) && !rules && !modernBook(hit.source)
           ? ((spellIds[name] ?? []).find((x) => x.source === "xphb") ?? (spellIds[name] ?? []).find((x) => modernBook(x.source)))
           : undefined;
       if (!newer) return [{ ...r, id: hit.id }];

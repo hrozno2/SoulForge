@@ -317,6 +317,15 @@ export function usesFromText(text: string): string | undefined {
   // (Portent: one use showed for two foretelling rolls).
   m = /\broll (two|three|four|\d+) d20s and record\b/i.exec(text);
   if (m) return String(count(m[1]));
+  // A pool of dice the text counts: "You have a pool of four d12s ... Your pool regains all expended dice" (the 2024
+  // Warrior of the Gods), "a pool of fey energy represented by a number of d6s equal to your druid level" (Balm of the
+  // Summer Court). Not beside a benefit used once: that is another limit (Boon of Recovery's Last Stand).
+  if (/\bregains? all (?:the )?(?:spent |expended )dice\b/i.test(text) && !ONCE_THEN_REST.test(text)) {
+    m = /\bpool of (two|three|four|five|six|seven|eight|nine|ten|\d+) d\d+s\b/i.exec(text);
+    if (m) return String(count(m[1]));
+    m = /\bnumber of d\d+s equal to your (\w+) level\b/i.exec(text);
+    if (m) return `{level:${m[1].toLowerCase()}}`;
+  }
   // A pool of dice sized by a class level: "The number of dice in the pool equals 1 + your warlock level" (Healing
   // Light, Xanathar's; "1 plus your Warlock level" in 2024).
   m = /\bnumber of (?:dice|points) in the pool equals (\d+) (?:\+|plus) your (\w+) level\b/i.exec(text);
@@ -362,6 +371,11 @@ export function stepsOfUsesFromText(text: string): { base: string; steps: [numbe
     const all = list.map((x) => [Number(x[1]), count(x[2])] as [number, number]).sort((a, b) => a[0] - b[0]);
     return { base: String(all[0][1]), steps: all.slice(1) };
   }
+  // "You have one use of this feature ... You gain one additional use of this feature at 13th, 15th, and 17th level"
+  // (the Mystic's Psionic Mastery).
+  const more = /\byou gain one additional use of this feature at ([\w, ]+?) levels?\b/i.exec(text);
+  const at = more ? [...more[1].matchAll(/\d+/g)].map((x) => Number(x[0])) : [];
+  if (at.length) return { base: "1", steps: at.map((lv, i) => [lv, i + 2]) };
   const steps: [number, number][] = [];
   for (const x of text.matchAll(new RegExp(`\\b(${TIMES}) ${BETWEEN_RESTS},? starting at ${AT_LEVEL}`, "gi")))
     steps.push([Number(x[2] ?? x[3]), count(x[1])]);
@@ -465,6 +479,25 @@ export function recoveryFromText(text: string): string | undefined {
   if (/when(?:ever)? you finish a short rest, .* can't do so again until you finish a long rest/i.test(text)) return "Long Rest";
   // "Once per day when you finish a short rest, you can..." (Arcane Recovery): the short rest is when it is used.
   if (/\bonce per day\b/i.test(text)) return "Long Rest";
+  // "You can't use it again until you finish 1d4 long rests" (Limited Wish, Necrotic Husk, Lethargy Resilience): no one
+  // rest brings it back, so the sheet names the number and a night leaves it spent (rest.ts).
+  const nights = /\bcan't (?:do so|use (?:it|this \w+)) again until you finish (\d+d\d+) long rests\b/i.exec(text);
+  if (nights) return `${nights[1]} Long Rests`;
+  // "You have one use of this feature, and you regain any expended use of it with a long rest" (Psionic Mastery).
+  if (/\bregain (?:any|all|the) expended uses?(?: of it)? with a long rest\b/i.test(text)) return "Long Rest";
+  // "Once you perform the ritual, you can't do so again until you start a long rest" (Spirit Session).
+  if (/\b(?:can't|cannot)\b[^.]*\bagain until you start a long rest\b/i.test(text)) return "Long Rest";
+  // The whole thing once a day, not one property of several: "Once used, the ring can't be used again until the next
+  // dawn" (the Spell-Refueling Ring infusion, beside infusions whose charges were counted).
+  if (/\bonce used, the [\w'’-]+ can't be used again until the next dawn\b/i.test(text)) return "Dawn";
+  // An object filled at a long rest and used up: "The spell stays in the object until it's been used a number of times
+  // equal to twice your Intelligence modifier" (Spell-Storing Item), "the spell vanishes from the scroll when you cast
+  // it" (Master Scrivener).
+  if (
+    /when(?:ever)? you finish a long rest, you can\b/i.test(text) &&
+    /\buntil it's been used a number of times\b|\bthe spell vanishes from the scroll when you cast it\b/i.test(text)
+  )
+    return "Long Rest";
   // "Whenever you finish a Short Rest, ..." describes something else happening on a rest, not the uses coming back.
   // So do a rest that is when the thing is done ("When you finish a Long Rest, you can change your choice", "As you
   // finish a Short or Long Rest, you can play a song", "you can choose one damage type when you finish a short or
@@ -474,8 +507,16 @@ export function recoveryFromText(text: string): string | undefined {
   if (/when you finish a long rest, you can\b/i.test(text) && /\bthen immediately loses its magic\b/i.test(text)) return "Long Rest";
   const t = NOT_A_RECOVERY.reduce((x, re) => x.replace(re, " "), text.trim());
   // "... until he or she finishes a long rest" (the Dungeon Master's Guide's Oathbreaker, a sidekick's features).
-  if (/(?<!whenever you )(?:finish(?:es)?|complete) a short (?:or long )?rest(?! the \w+ resets)/i.test(t)) return "Short Rest";
-  if (/(?<!whenever you )(?:finish(?:es)?|complete) a long rest(?! the \w+ resets)/i.test(t)) return "Long Rest";
+  // "... until you finish a rest" (the 2014 Third Eye) is any rest, so a short one, and so is "a Long Rest or Short
+  // Rest" (Boon of Erupting Spellpower). One text lost its article: "until you finish long rest" (Mark of Hospitality).
+  if (
+    /(?<!whenever you )(?:finish(?:es)?|complete) (?:(?:a )?short (?:or long )?rest|a long (?:rest )?or (?:a )?short rest)(?! the \w+ resets)/i.test(
+      t,
+    )
+  )
+    return "Short Rest";
+  if (/\buntil you finish a rest\b/i.test(t)) return "Short Rest";
+  if (/(?<!whenever you )(?:finish(?:es)?|complete) (?:a )?long rest(?! the \w+ resets)/i.test(t)) return "Long Rest";
   // Charges that come back a die at a time: "regains 1d4 expended charges daily at dawn".
   const dice = /regains? (\d+d\d+(?: ?\+ ?\d+)?) (?:of (?:its|the) )?expended charges (?:daily|each day) at dawn/i.exec(t);
   if (dice) return `Dawn (regains ${dice[1].replace(/\s+/g, "")})`;
@@ -493,7 +534,7 @@ const NO_LIMIT = "(?![^.]*\\b(?:can't|cannot|must)\\b)";
 const NOT_A_RECOVERY = [
   // A rest that is when the thing is done or chosen, with or without a heading before it (the 2024 feats' benefits).
   new RegExp(
-    `(?:^|(?<=[.:!] ))${HEADING}(?:When|Whenever|As|After) you finish a ${REST}, (?:you can|you gain|choose) ${NO_LIMIT}[^.]*\\.`,
+    `(?:^|(?<=[.:!] ))${HEADING}(?:In addition, )?(?:When|Whenever|As|After) you finish a ${REST}(?: or use [\\w'’ ]+)?, (?:you can|you gain|choose) ${NO_LIMIT}[^.]*\\.`,
     "gi",
   ),
   new RegExp(`[^.]*\\byou can finish a ${REST} in\\b[^.]*\\.`, "gi"),
@@ -525,9 +566,12 @@ const NOT_A_RECOVERY = [
   // One use of another feature coming back: "When you finish a Short Rest, you regain one expended use of your Flash
   // of Genius feature" (Advanced Artifice), "You regain one expended use of Bloodthirst when you finish a Short Rest".
   new RegExp(
-    `[^.]*\\bregain one expended use of (?:your )?[A-Z][\\w'’]*(?: (?:of|the|[A-Z][\\w'’]*))*(?: feature)?(?: when you finish a ${REST})?\\.`,
+    `[^.]*\\bregain one expended use of (?:your )?[A-Z][\\w'’]*(?: (?:of|the|[A-Z][\\w'’]*))*(?: feature)?(?: when you finish a (?:[Ss]hort or [Ll]ong|[Ss]hort|[Ll]ong) [Rr]est)?\\.`,
     "g",
   ),
+  // A cost that rises until a rest, where nothing says the feature is spent: "If you use this feature again before you
+  // finish a long rest, you take 2d12 necrotic damage for each level of the spell" (Overchannel, both editions).
+  new RegExp(`[^.]*\\buse this feature again before (?:you finish|finishing) a ${REST},[^.]*\\.`, "gi"),
 ];
 
 /**
@@ -627,6 +671,121 @@ function spellsCarryUses(el: AElement, out: AElement[]): boolean {
 }
 
 /**
+ * The rest that brings a counted cast back, where the text names a short one and the data says "daily": "you regain the
+ * ability to cast it in that way when you finish a Short or Long Rest" (Boon of Siberys, Fey Teleportation), and for one
+ * spell of two in the Legacy of Minauros (Tenser's floating disk; arcane lock is once a long rest). A spell's sentences
+ * run from the one that names it to the next that names another; the words of all the text speak for a spell it does
+ * not name, or a chosen one, when they name no other rest. A text that limits nothing gives no count: the 2014 Ritual
+ * Caster's book is cast as rituals, Quicksmithing's effects as often as wanted. Returns how many it changed.
+ */
+export function castRestsFromText(out: AElement[]): number {
+  let n = 0;
+  const LONG = /^(.*)\/Long Rest$/;
+  const nameOf = (r: ARule) =>
+    String((r as { id?: string }).id).startsWith("SPELLREF:")
+      ? String((r as { id: string }).id)
+          .slice(9)
+          .split("|")[0]
+      : undefined;
+  const usesOf = (r: ARule) => ((r.kind === "grant" || r.kind === "select") && r.type === "Spell" ? r.uses : undefined);
+  for (const el of out) {
+    if (el.origin !== "5etools" || !["Feat", "Race", "Sub Race", "Spell Set"].includes(el.type)) continue;
+    if (!el.rules.some((r) => LONG.test(usesOf(r) ?? ""))) continue;
+    const speaker =
+      el.type === "Spell Set"
+        ? out.find(
+            (o) =>
+              o.type === "Feat" && o.rules.some((r) => r.kind === "select" && r.type === "Spell Set" && el.supports.includes(r.supports)),
+          )
+        : el;
+    if (!speaker) continue;
+    const text = plain(textOf(speaker)).replace(/[’]/g, "'");
+    const unlimited = /\brests?\b|\bdawn\b|\bper day\b/i.test(text)
+      ? undefined
+      : /\bspells that you can cast as rituals\b/i.test(text)
+        ? { uses: undefined }
+        : /\ba 1st-level spell that has the ritual tag\b/i.test(text)
+          ? { uses: "At will" }
+          : undefined;
+    if (!unlimited && !/\bshort or long rest\b/i.test(text)) continue;
+    const sentences = text.toLowerCase().split(/(?<=[.!])\s+/);
+    const names = el.rules.flatMap((r) => (r.kind === "grant" && r.type === "Spell" ? (nameOf(r) ?? []) : []));
+    // The sentences that speak of a cast coming back.
+    const casts = (of: string[]) => of.filter((x) => /\brest\b/.test(x) && /\bcast\b|\bdo so\b/.test(x));
+    const short = (of: string[]) => of.length > 0 && of.every((x) => /\bfinish a short or long rest\b/.test(x));
+    el.rules = el.rules.map((r) => {
+      const m = LONG.exec(usesOf(r) ?? "");
+      if (!m) return r;
+      if (unlimited) {
+        n++;
+        return { ...r, ...unlimited } as ARule;
+      }
+      const name = r.kind === "grant" ? nameOf(r) : undefined;
+      const from = name ? sentences.findIndex((x) => x.includes(name)) : -1;
+      const next = from < 0 ? -1 : sentences.findIndex((x, i) => i > from && names.some((o) => o !== name && x.includes(o)));
+      const own = from < 0 ? [] : casts(sentences.slice(from, next < 0 ? undefined : next));
+      if (!short(own.length ? own : casts(sentences))) return r;
+      n++;
+      return { ...r, uses: `${m[1]}/Short Rest` } as ARule;
+    });
+  }
+  return n;
+}
+
+/** The text lets a spell be cast without a slot, or once, until a rest. */
+const FREE_CAST =
+  /without (?:expending |using )?a spell slot|requiring no spell slot|\bcast\b[^.]*\bonce\b|before you can cast (?:it|them)|\bcast\b[^.]*\b(?:can't cast|can't do so again|must finish|regain the ability)\b/i;
+/**
+ * Each of several spells has its own cast: "Once you cast either of these spells with this trait, you can't cast that
+ * spell with it again until you finish a long rest" (Hex Magic, Firbolg Magic, Innkeeper's Magic, Chemical Mastery).
+ */
+const EACH_CAST =
+  /\bcan't cast that spell\b[^.]*\bagain until\b|\bbefore you can cast (?:each|that|the) spell in (?:this|that) way again\b|\bcast each spell\b[^.]*\bregain the ability to cast it\b|\bcast either spell\b[^.]*\bcan't cast it again\b/i;
+
+/**
+ * The casts without a slot that a feature's text limits, as they stand on the spells: the counts of those spells, once
+ * the ones the data left without a count have theirs (5e.tools lists the spells of Hex Magic, Magical Detection and
+ * Innkeeper's Magic as simply known). A species' spells stand on the species, not on the trait that speaks of them: the
+ * trait's are the ones its text names. A cantrip has no count.
+ */
+function countedCasts(el: AElement, giver: AElement | undefined, text: string, rest: string, cantrip: (name: string) => boolean): string[] {
+  const words = text.toLowerCase().replace(/[’]/g, "'");
+  const nameOf = (r: ARule) =>
+    r.kind === "grant" && String(r.id).startsWith("SPELLREF:") ? String(r.id).slice(9).split("|")[0] : undefined;
+  const holders = el.type === "Racial Trait" && giver ? [el, giver] : [el];
+  const mine = (holder: AElement, r: ARule) => {
+    if ((r.kind !== "grant" && r.kind !== "select") || r.type !== "Spell") return false;
+    const name = nameOf(r);
+    if (name && cantrip(name)) return false;
+    if (r.kind === "select" && /,\s*0\b/.test(String(r.supports))) return false;
+    return holder === el || (!!name && new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(words));
+  };
+  const all = holders.flatMap((h) => h.rules.filter((r) => mine(h, r)));
+  const bare = all.filter((r) => !(r as { uses?: string }).uses);
+  // Not where the data gives one spell of the several ("cast either spell"): the feature then keeps the count.
+  const each = EACH_CAST.test(text) && !(all.length < 2 && /\b(?:either|any|each)\b[^.]*\bspells?\b/i.test(text));
+  if (bare.length && FREE_CAST.test(text) && (each || (el.type === "Racial Trait" && all.length === 1)))
+    for (const h of holders) h.rules = h.rules.map((r) => (bare.includes(r) ? ({ ...r, uses: `1/${rest}` } as ARule) : r));
+  return holders.flatMap((h) => h.rules.filter((r) => mine(h, r))).flatMap((r) => (r as { uses?: string }).uses ?? []);
+}
+
+/**
+ * What a feature limits besides the casts its spells already count, as text to read a count from; undefined when
+ * nothing is left. A feat's other benefits stand under headings of their own (Aberrant Fortitude beside Aberrant
+ * Magic); a count unlike any of the spells' is of something else in the same paragraph ("cast it as a bonus action a
+ * number of times equal to your proficiency bonus": the MPMM Earth Genasi's Blade Ward).
+ */
+function besidesCasts(el: AElement, text: string, casts: string[]): string | undefined {
+  const parts = textOf(el)
+    .split(/(?=<h\d>|<li>|<p><b>)/)
+    .map(plain);
+  const left = parts.filter((p) => !FREE_CAST.test(p)).join(" ");
+  if (parts.length > 1 && recoveryFromText(left)) return left;
+  const n = usesFromText(text);
+  return n && n !== "1" && !casts.some((c) => c.replace(/[{}\s]/g, "").startsWith(n.replace(/[{}\s]/g, ""))) ? text : undefined;
+}
+
+/**
  * A choice among the spells of the class's spellbook, from the feature's text: "Choose a 1st-level wizard spell and a
  * 2nd-level wizard spell that are in your spellbook" (Spell Mastery, PHB p.115), "Choose two level 3 spells in your
  * spellbook as your signature spells" (Signature Spells, PHB 2024 p.167). Neither had a choice: nothing could be cast
@@ -691,6 +850,9 @@ export function applySpellbookChoices(out: AElement[]): number {
   return n;
 }
 
+/** "Invoke each rune you know from your Rune Carver feature twice, rather than once" (Master of Runes). */
+const EACH_TWICE = /\b(?:invoke|use) each (\w+) you know from your [A-Z][\w'’ ]+? feature (twice|three times), rather than once\b/;
+
 /** Gives each 5e.tools feature without a usage line the one its text states. Returns how many it gave. */
 export function applyTextUses(out: AElement[]): number {
   let n = 0;
@@ -710,11 +872,24 @@ export function applyTextUses(out: AElement[]): number {
     const first = firstWith.get(sameAs(el));
     if (!first || levelOf(el, out) < levelOf(first, out)) firstWith.set(sameAs(el), el);
   }
-  for (const el of out) {
-    if (el.origin !== "5etools" || !USES_TYPES.has(el.type)) continue;
-    const hasUsage = !!el.sheet?.usage || !!el.sheet?.descriptions?.some((d) => d.usage);
+  const byId = new Map(out.map((o) => [o.id, o]));
+  const hasCount = (o?: AElement) => !!o?.sheet?.usage || !!o?.sheet?.descriptions?.some((d) => d.usage);
+  const cantrips = new Set(out.filter((o) => o.type === "Spell" && o.setters.level?.value === "0").map((o) => o.name.toLowerCase()));
+  // An option taken from a list in a feature's text is read too (the Simic Hybrid's Acid Spit), after the features: the
+  // count is not taken twice where the feature that offers the options states it for all of them (Strike of the
+  // Giants), or where the option gives a feature that has it (the Dreadnaught's Giant Stature).
+  const counted = (el: AElement) =>
+    hasCount(byId.get(el.id.slice(0, el.id.lastIndexOf("_CHOICE_")))) ||
+    el.rules.some((r) => r.kind === "grant" && hasCount(byId.get(r.id)));
+  for (const el of [...out.filter((o) => !isListedOption(o)), ...out.filter(isListedOption)]) {
+    if (el.origin !== "5etools" || !readable(el)) continue;
+    if (isListedOption(el) && counted(el)) continue;
+    const hasUsage = hasCount(el);
     if (hasUsage && !textTally.on) continue;
-    const text = plain(textOf(el));
+    let text = plain(textOf(el));
+    // "You can invoke each rune you know from your Rune Carver feature twice, rather than once": the runes' uses
+    // (`applyTextUseSteps`), none of its own.
+    if (EACH_TWICE.test(text)) continue;
     if (giverOf.has(el.id) && firstWith.get(sameAs(el)) !== el) continue;
     // "You can cast compulsion once using a warlock spell slot" (the 2014 invocations): once a long rest, and it
     // costs a slot. The data files it with the casts that need none; here the feature keeps the count and the spell
@@ -728,7 +903,7 @@ export function applyTextUses(out: AElement[]): number {
     // What it says of another feature's uses is that feature's (Font of Inspiration: Bardic Inspiration's rest), not
     // a count of its own.
     const other = recoveryOfAnother(text, el.name);
-    const rest = recoveryFromText(other ? text.replace(other.sentence, "") : text);
+    let rest = recoveryFromText(other ? text.replace(other.sentence, "") : text);
     if (!rest) continue;
     if (hasUsage) {
       note("limited uses and their rest", el, false);
@@ -739,11 +914,13 @@ export function applyTextUses(out: AElement[]): number {
     // The casts without a slot belong to the spells the feature gives ("you can cast it once without a spell slot":
     // Magic Initiate, Fey Touched, a Tiefling's legacy): the spell's row counts them, so the feature has no counter
     // of its own beside it (two counters for one cast, and casting the spell left the feature's untouched).
-    if (
-      spellsCarryUses(el, out) &&
-      /without (?:expending |using )?a spell slot|requiring no spell slot|\bcast\b[^.]*\bonce\b|before you can cast (?:it|them)/i.test(text)
-    )
-      continue;
+    const casts = countedCasts(el, byId.get(giverOf.get(el.id) ?? ""), text, rest, (name) => cantrips.has(name));
+    if ((casts.length || spellsCarryUses(el, out)) && FREE_CAST.test(text)) {
+      const left = besidesCasts(el, text, casts);
+      if (!left) continue;
+      text = left;
+      rest = recoveryFromText(left) ?? rest;
+    }
     // The feature's own table of numbers by level comes first: the text beside it only points at the table.
     const table = tableUsesFromHtml(textOf(el));
     // Then a count that grows by level in the text itself; then a plain count; with neither, one use.
@@ -762,8 +939,8 @@ export function applyTextUses(out: AElement[]): number {
     // a Tasha's Psi Warrior had 8 Psionic Energy dice for 6).
     const name = table ? `${el.id.toLowerCase()}:uses` : shared;
     // More at later levels, stated in the same text: "when you reach Fighter levels 7 (five dice total) and 15 (six
-    // dice total)".
-    const steps = [...text.matchAll(/\b(\d+) \((\w+) (?:dice|uses) total\)/gi)].map(
+    // dice total)" (Psionic Energy), "Barbarian levels 6 (5 dice), 12 (6 dice), and 17 (7 dice)" (Warrior of the Gods).
+    const steps = [...text.matchAll(/\b(\d+) \((\w+) (?:(?:dice|uses) total|dice)\)/gi)].map(
       (x) => ({ kind: "stat", name, value: String(count(x[2])), bonus: "text uses", level: Number(x[1]) }) as ARule,
     );
     for (const [level, n] of [...(table ?? []).slice(1), ...(grows?.steps ?? [])])
@@ -771,6 +948,36 @@ export function applyTextUses(out: AElement[]): number {
     el.rules = [...el.rules, { kind: "stat", name, value: max, bonus: "text uses" } as ARule, ...steps];
     el.sheet = { ...(el.sheet ?? { display: true, descriptions: [] }), usage: `{{${name}}}/${rest}` };
     n++;
+  }
+  return n;
+}
+
+/**
+ * One name, two classes: Tasha's gives the Cleric and the Paladin a Harness Divine Power each, counted by "the level
+ * you've reached in this class". Under one shared statistic a Cleric 6/Paladin 3 had 3 uses on both, for 2 and 1. Each
+ * then counts under a name of its own. Channel Divinity stays shared: "you gain the additional effects ... but ...
+ * don't give you additional uses of it" (PHB p.164, Multiclassing). Run last, once every pass that knows the
+ * shared name is done. Returns how many it renamed.
+ */
+export function separateClassUses(out: AElement[]): number {
+  const classOf = (el: AElement) => el.id.split(`_${el.name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`)[0];
+  const groups = new Map<string, AElement[]>();
+  for (const el of out) {
+    if (el.origin !== "5etools" || el.type !== "Class Feature" || /^channel divinity$/i.test(el.name)) continue;
+    if (!el.sheet?.usage?.startsWith(`{{${el.name.toLowerCase()}:uses}}`)) continue;
+    const key = `${el.source}|${el.name}`;
+    groups.set(key, [...(groups.get(key) ?? []), el]);
+  }
+  let n = 0;
+  for (const list of groups.values()) {
+    if (new Set(list.map(classOf)).size < 2) continue;
+    for (const el of list) {
+      const was = `${el.name.toLowerCase()}:uses`;
+      const name = `${el.id.toLowerCase()}:uses`;
+      el.rules = el.rules.map((r) => (r.kind === "stat" && r.name.toLowerCase() === was ? { ...r, name } : r));
+      el.sheet = { ...el.sheet!, usage: el.sheet!.usage!.replace(`{{${was}}}`, `{{${name}}}`) };
+      n++;
+    }
   }
   return n;
 }
@@ -840,6 +1047,18 @@ export function applyTextUseSteps(out: AElement[]): number {
       // The feature it speaks of is one of the same book (a Cleric's and a Paladin's Channel Divinity share the name).
       if (counted.get(stat)?.some((o) => o.source === el.source) && !el.rules.some((r) => r.kind === "stat" && r.name === stat)) {
         el.rules = [...el.rules, { kind: "stat", name: stat, value: String(count(between[2])), bonus: "text uses" } as ARule];
+        n++;
+      }
+    }
+    // Every option of the kind it names is used so many times (Master of Runes: each rune twice).
+    const each = EACH_TWICE.exec(text);
+    if (each) {
+      for (const o of out) {
+        const stat = `${o.name.toLowerCase()}:uses`;
+        if (o.source !== el.source || o.type !== "Optional Feature" || !o.name.toLowerCase().endsWith(` ${each[1].toLowerCase()}`))
+          continue;
+        if (!o.rules.some((r) => r.kind === "stat" && r.name === stat)) continue;
+        el.rules = [...el.rules, { kind: "stat", name: stat, value: String(count(each[2])), bonus: "text uses" } as ARule];
         n++;
       }
     }

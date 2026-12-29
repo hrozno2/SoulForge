@@ -421,7 +421,8 @@ function buildCasting(r: Resolved): CastingLine[] {
   }
   /**
    * The ability of a class that does not cast, for a spell its feature gives without naming one: the one its own save
-   * DC uses ("Ki save DC = 8 + your proficiency bonus + your Wisdom modifier": the Sun Soul's Burning Hands is a ki
+   * DC uses ("Ki save DC = 8 + your proficiency bonus + your Wisdom modifier", 2024 "The save DC equals 8 plus your
+   * Wisdom modifier and Proficiency Bonus": the Sun Soul's Burning Hands is a ki
    * feature; the Psi Warrior's powers use Intelligence). A reading, where the book is silent; the highest of
    * Intelligence, Wisdom and Charisma was used, so a Monk with more Charisma cast with it (finding 32).
    */
@@ -434,7 +435,7 @@ function buildCasting(r: Resolved): CastingLine[] {
       if (a.el.id !== classId && !(r.via.get(a.el.id) ?? []).some((chain) => chain.includes(classId))) continue;
       const text = stripHtml(`${a.el.description ?? ""} ${a.el.sheet?.descriptions.map((d) => d.text).join(" ") ?? ""}`);
       for (const m of text.matchAll(
-        /8 \+ your (?:proficiency bonus \+ your (intelligence|wisdom|charisma) modifier|(intelligence|wisdom|charisma) modifier \+ your proficiency bonus)/gi,
+        /8 (?:\+|plus) your (?:proficiency bonus (?:\+|plus|and) your (intelligence|wisdom|charisma) modifier|(intelligence|wisdom|charisma) modifier (?:\+|plus|and) (?:your )?proficiency bonus)/gi,
       ))
         found.add((m[1] ?? m[2]).toLowerCase());
     }
@@ -1157,6 +1158,15 @@ export function buildSheet(r: Resolved): SheetData {
     if (/^(Class|Archetype) Feature$/.test(sl.rule.type))
       for (const id of sl.chosen) chosenIn.set(id, (sl.owner.sheet?.alt ?? sl.owner.name).replace(/^Level \d+:\s*/, ""));
   for (const a of r.active) {
+    // An option taken from a list in a feature's text shows where it is limited itself (the Simic Hybrid's Acid Spit),
+    // among the features of the one that offers it: its uses had nowhere to be counted.
+    if (a.el.type === "Training Option" && a.el.sheet?.usage && /_CHOICE_/.test(a.el.id)) {
+      const t = sheetText(a, r);
+      const parent = r.reg.get(a.el.id.slice(0, a.el.id.lastIndexOf("_CHOICE_")));
+      const type = parent && SHEET_TYPES.includes(parent.type) ? parent.type : "Class Feature Option";
+      features.push({ id: a.el.id, name: a.el.name, type, source: a.el.source, text: t.text, usage: t.usage, level: a.ownerLevel });
+      continue;
+    }
     if (!SHEET_TYPES.includes(a.el.type) || isOptionList(a.el)) continue;
     if (a.el.sheet && !a.el.sheet.display && a.el.type !== "Feat" && chosenIn.has(a.el.id)) {
       const text = stripHtml(fillTemplate(a.el.description, r)).trim();
@@ -1386,7 +1396,7 @@ export function everySpellOf(r: Resolved, line: CastingLine): SpellPick[] {
  * never seen (audit 2026-12, findings 25, 39 and 42). Such ticks stay on the character and the sheet, the rules check
  * names them, and Magic shows them so they can be taken off (strayPrepared).
  */
-export function preparePool(r: Resolved, line: CastingLine): AElement[] {
+export function preparePool(r: Resolved, line: CastingLine, opts: { bookOrList?: boolean } = {}): AElement[] {
   const entry = r.spellcasting.get(line.name.toLowerCase());
   if (!entry) return [];
   const known = line.spells
@@ -1398,7 +1408,10 @@ export function preparePool(r: Resolved, line: CastingLine): AElement[] {
   const book = r.slots.some(
     (s) => s.rule.type === "Spell" && /spellbook/i.test(s.rule.name) && s.rule.name.toLowerCase().includes(line.name.toLowerCase()),
   );
-  if (book && known.length) return known;
+  // An empty spellbook holds nothing to prepare ("choose ... wizard spells from your spellbook", both Player's
+  // Handbooks): the whole list stood in for it, and any wizard spell counted as well prepared. An import, which fills
+  // the book as it goes, may still ask for the list (`bookOrList`), so nothing a file names is lost.
+  if (book && (known.length || !opts.bookOrList)) return known;
   const levels = Array.from({ length: Math.max(1, line.maxSpellLevel) }, (_, i) => i + 1).join("||");
   const owner = r.reg.get(entry.owner);
   const all = byEdition(

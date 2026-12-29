@@ -595,7 +595,22 @@ export function applyFoundry(
                   .startsWith(`${String(e.name).toLowerCase()}|`),
             ),
           );
-          if (max && max !== "0" && period && !spendsAnother && !el.sheet?.usage && !el.sheet?.descriptions?.some((d) => d.usage)) {
+          // The book names no rest where a feature has no count of its own: the 2024 Step of the Wind carries Monk's
+          // Focus' points in the data, though its text only spends one. And a number that is what the feature makes has
+          // in Hit Points (the 2024 Arcane Ward: twice the Wizard level) is not how often it is used.
+          const words = (el.description ?? "").replace(/<[^>]+>/g, " ");
+          const own = !words.trim() || /\brests?\b|\bdawn\b|\bper day\b/i.test(words);
+          const hitPoints = /\{level:/.test(max ?? "") && /\bhit point maximum equal to\b/i.test(words);
+          if (
+            max &&
+            max !== "0" &&
+            period &&
+            own &&
+            !hitPoints &&
+            !spendsAnother &&
+            !el.sheet?.usage &&
+            !el.sheet?.descriptions?.some((d) => d.usage)
+          ) {
             const name = `${el.name.toLowerCase()}:uses`;
             // A bonus group: two elements of the same name (a species and its version) count once.
             // "a number of times equal to your Wisdom modifier (minimum of once)": the data's bare modifier gave the

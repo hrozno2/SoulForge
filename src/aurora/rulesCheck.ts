@@ -1462,7 +1462,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         add("Prepared spells", `${x.el.name} ${x.c.level}: may prepare ${line.prepareMax}, the class table gives ${want}`);
       // The list to prepare from must hold at least as many spells as may be prepared.
       const pool = preparePool(r, line).length;
-      if (line.prepareMax && pool < line.prepareMax)
+      // A spellbook still to be filled is an open choice, reported as one.
+      const bookOpen = r.slots.some((s) => s.rule.type === "Spell" && /spellbook/i.test(s.rule.name) && s.chosen.length < s.rule.number);
+      if (line.prepareMax && pool < line.prepareMax && !(bookOpen && !pool))
         add("Too few spells to prepare from", `${x.el.name} ${x.c.level}: ${pool} on the list, ${line.prepareMax} may be prepared`);
     } else {
       // Only the class's own spellcasting choices count; a subclass's extra spells (Magical Secrets) are on top.

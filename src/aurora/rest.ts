@@ -177,12 +177,14 @@ export function rollDice(dice: string): number {
 }
 
 /**
- * Uses still spent after a night for charges that come back a die at a time ("4/Dawn (regains 1d4)": the Radiant
- * Weapon infusion). Everything else returns whole.
+ * Uses still spent after a night, for what needs several ("1/1d4 Long Rests") and for charges that come back a die at
+ * a time ("4/Dawn (regains 1d4)": the Radiant Weapon infusion). Everything else returns whole.
  */
 function chargesStillSpent(ch: Character, sheet: SheetData, roll: (dice: string) => number): Record<string, number> {
   const left: Record<string, number> = {};
   for (const f of sheet.features) {
+    // "1/1d4 Long Rests" (Limited Wish): one night does not bring it back; the player clears it when it returns.
+    if (/\/\d+d\d+ long rests/i.test(f.usage ?? "") && ch.play.featureUses[f.id]) left[f.id] = ch.play.featureUses[f.id];
     const dice = /\(regains (\d+d\d+(?:\+\d+)?)\)/i.exec(f.usage ?? "")?.[1];
     const used = ch.play.featureUses[f.id] ?? 0;
     if (!dice || used <= 0) continue;

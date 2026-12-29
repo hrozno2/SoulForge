@@ -7,6 +7,7 @@ import { conceptOf } from "../engine/concepts";
 import { choiceEdition, editionOfElement } from "../engine/editionPolicy";
 import { buildSheet, preparePool } from "./sheet";
 import { featRepeatable, repeatedPicks } from "./rulesCheck";
+import { sameFeat } from "../engine/featVersions";
 
 /**
  * Fills every open choice with the first sensible option. Used for random characters and tests.
@@ -147,7 +148,10 @@ export function autoFill(
           later.has(o.id) ||
           // The very element, too, though the feat may repeat: each time is a numbered copy with an id of its own
           // (Skilled was taken twice under one id, full check 2026-12-25).
-          (o.type === "Feat" && (heldLater.has(o.id) || (laterFeats.has(o.name) && !featRepeatable(reg, o.name)))) ||
+          (o.type === "Feat" &&
+            (heldLater.has(o.id) ||
+              (laterFeats.has(o.name) && !featRepeatable(reg, o.name)) ||
+              [...heldLater].some((id) => sameFeat(reg.get(id), o)))) ||
           (!!conceptOf(o) && (hadConcepts.has(conceptOf(o)) || laterConcepts.has(conceptOf(o)))));
       // The choice offers one numbered copy at a time, the next one the character lacks at this level. One a later
       // level's choice holds gives way to the next copy after it: a Fighter 10 / Sorcerer 5 gaining Fighter levels took

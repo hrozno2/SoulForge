@@ -10,7 +10,7 @@ import { repeatedPicks } from "./rulesCheck";
 import { ABILITY_IDS, newCharacter, uid, type AbilityId, type Character, type PlayState } from "./character";
 import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
-import { hitDieOf, resolve, stillToChoose } from "./engine";
+import { attunedItems, hitDieOf, needsAttunement, resolve, stillToChoose } from "./engine";
 import { buildSheet, preparePool } from "./sheet";
 import { ItemIndex, resolveChosenTools } from "./startingEquipment";
 import { isModern, isPlaytest } from "./edition";
@@ -1319,14 +1319,14 @@ class Importer {
       const el = it.id ? this.reg.get(it.id) : undefined;
       if (!el || (it.equipped && it.attuned) || /^(armor|weapon)$/i.test(el.type)) continue;
       if (!el.rules.some((x) => x.kind === "stat" && /^ac(:|$)/i.test(x.name))) continue;
-      if (cur.inventory.filter((x) => x.attuned).length >= 3 && !it.attuned) continue;
-      const inventory = cur.inventory.map((x, j) => (j === i ? { ...x, equipped: true, attuned: true } : x));
+      if (needsAttunement(el) && attunedItems(cur, this.reg).length >= 3 && !it.attuned) continue;
+      const inventory = cur.inventory.map((x, j) => (j === i ? { ...x, equipped: true, attuned: x.attuned || needsAttunement(el) } : x));
       const next = { ...cur, inventory };
       const now = buildSheet(resolve(next, this.reg)).ac.value;
       if (now > ac && now <= f.ac) {
         cur = next;
         ac = now;
-        this.notes.push(`${el.name}: worn and attuned, as the file's armor class counts it.`);
+        this.notes.push(`${el.name}: worn${needsAttunement(el) ? " and attuned" : ""}, as the file's armor class counts it.`);
       }
     }
     return cur;

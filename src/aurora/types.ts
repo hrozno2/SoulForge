@@ -39,6 +39,8 @@ export interface GrantRule {
   uses?: string;
   /** The slot level such a spell is cast at when it is higher than the spell's own (a Tiefling's Hellish Rebuke: 2). */
   castAt?: number;
+  /** A spell the giver writes into the spellbook ("you add the animate dead spell to your spellbook"). */
+  toSpellbook?: boolean;
 }
 
 export interface SelectRule {
@@ -69,6 +71,8 @@ export interface SelectRule {
    * (Resilient: the saving throw of the ability raised).
    */
   sameAbilityAs?: string;
+  /** Only what the character lacks when the choice is made ("in which you lack saving throw proficiency": Resilient 2024). */
+  lacking?: boolean;
   /**
    * A choice among the spells of the spellbook its spellcasting keeps ("Choose two 3rd-level wizard spells in your
    * spellbook": Signature Spells, Spell Mastery). Only those are offered, and a pick is still the spellbook's one

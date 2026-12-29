@@ -16,8 +16,9 @@ import { explainUnmet, meets } from "../aurora/requirements";
 import { totalLevel, type Character } from "../aurora/character";
 import type { ARegistry } from "../aurora/registry";
 import type { AElement } from "../aurora/types";
-import { ONCE_EACH, replaceable } from "./replace";
-import { byEdition, choiceEdition, sameOption } from "./editionPolicy";
+import { HAD_ONCE, ONCE_EACH, replaceable } from "./replace";
+import { byEdition, choiceEdition, sameOption, sameTraining } from "./editionPolicy";
+import { sameFeat } from "./featVersions";
 import { bookKey } from "../aurora/books";
 
 export interface LevelState {
@@ -155,6 +156,13 @@ export const abilityKey = (id: string): string | undefined =>
 /** Tasha's "Customized Ability Score Increases" (5e.tools content): the species' increases go where the player says. */
 const CUSTOM_ORIGIN_ASI = "ID_5ET_OPTION_TCE_CUSTOMIZED_ABILITY_SCORE_INCREASES";
 
+/** An increase a species or its subrace gives, which Tasha's option moves. */
+const speciesIncrease = (s: Pick<SelectSlot, "rule" | "owner" | "root">) =>
+  s.root === "race" &&
+  /^(Race|Sub Race|Race Variant)$/.test(s.owner.type) &&
+  s.rule.type === "Ability Score Improvement" &&
+  /^5et asi one\b/i.test(s.rule.supports);
+
 /**
  * The choices of single increases that are one improvement together, so each raises a different ability: the slots
  * of one owner at one level (+2 to one score and +1 to another), and, with Tasha's customized origin, every increase
@@ -166,10 +174,7 @@ export function increaseGroups<T extends Pick<SelectSlot, "rule" | "owner" | "ro
   const origin = ids.has(CUSTOM_ORIGIN_ASI);
   for (const s of slots)
     if (s.rule.type === "Ability Score Improvement" && /^5et asi one\b/i.test(s.rule.supports)) {
-      const k =
-        origin && s.root === "race" && /^(Race|Sub Race|Race Variant)$/.test(s.owner.type)
-          ? "species"
-          : `${s.owner.id}|${s.root}|${s.ownerLevel}`;
+      const k = origin && speciesIncrease(s) ? "species" : `${s.owner.id}|${s.root}|${s.ownerLevel}`;
       (groups.get(k) ?? groups.set(k, []).get(k)!).push(s);
     }
   return [...groups.values()];
@@ -204,19 +209,21 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
   const hadAsTwin = (e: { type: string; name: string; source: string; origin?: string }) =>
     featsHad.get(twinKey(e))?.has(e.origin !== "5etools") ?? false;
   const shared = sharedSlotLevel(final);
-  // Where each option of a feature is picked: one taken in another choice is not offered again (ONCE_EACH).
+  // Where each option of a feature is picked: one taken in another choice is not offered again (HAD_ONCE).
   const pickedBy = new Map<string, Set<string>>();
   for (const s of final.rawSlots)
-    if (ONCE_EACH.test(s.rule.type)) for (const id of s.chosen) (pickedBy.get(id) ?? pickedBy.set(id, new Set()).get(id)!).add(s.key);
+    if (HAD_ONCE.test(s.rule.type)) for (const id of s.chosen) (pickedBy.get(id) ?? pickedBy.set(id, new Set()).get(id)!).add(s.key);
   const pickedIn = (id: string, notKey: string) => [...(pickedBy.get(id) ?? [])].some((k) => k !== notKey);
   // The same option in the other edition's version, picked in another choice (a 2024 Fighting Style is a feat).
   const optionPicks = final.rawSlots
     .filter((s) => ONCE_EACH.test(s.rule.type) || s.rule.type === "Feat")
     .flatMap((s) => s.chosen.map((id) => ({ key: s.key, el: reg.get(id) })))
     .filter((p): p is { key: string; el: AElement } => !!p.el);
+  const trainings = final.rawSlots.filter((s) => s.rule.type === "Training Option" && s.chosen.length);
   // The spells of a spellbook, by its spellcasting: what the class's own spell choices hold (its picks at each level;
-  // not a choice made among the spellbook's spells, nor one whose spells are always prepared), and a spell added by
-  // hand that its list has (one copied into the book).
+  // not a choice made among the spellbook's spells, nor one whose spells are always prepared), a spell a feature of the
+  // class writes into it (Undead Thralls: animate dead), and a spell added by hand that its list has (one copied into
+  // the book).
   const books = new Map<string, Set<string>>();
   const spellbook = (casting: string | undefined): Set<string> => {
     const key = lc(casting ?? "");
@@ -227,6 +234,11 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
           .filter((o) => o.rule.type === "Spell" && !o.rule.inSpellbook && !o.rule.prepared && lc(o.rule.spellcasting ?? "") === key)
           .flatMap((o) => o.chosen),
       );
+      const owner = final.spellcasting.get(key)?.owner;
+      for (const a of final.active)
+        if (owner && a.root === `class:${owner}`)
+          for (const r of a.el.rules)
+            if (r.kind === "grant" && r.toSpellbook && final.spellPicks.some((p) => p.id === r.id && p.from === a.el.id)) book.add(r.id);
       const lists = (final.spellcasting.get(key)?.lists ?? []).map(lc);
       for (const id of ch.extras ?? []) {
         const el = reg.get(id);
@@ -244,7 +256,11 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
     // A choice the rules let the character change later (spells known, invocations...) may hold what the current
     // level allows; anything else must have been legal when it was made.
     const changeable = replaceable(s);
-    const filter = resolveSupports(s.rule.supports, s.rule.spellcasting, changeable ? final : then, shared);
+    const asked = resolveSupports(s.rule.supports, s.rule.spellcasting, changeable ? final : then, shared);
+    // With Tasha's customized origin an increase the species lets the player place goes to any score too (TCE p.8: "you
+    // can change it to an ability score of your choice"): the Half-Elf's +1s exclude Charisma only because its +2 is
+    // there. The same choice, so what is picked in it stays; two on one score are closed below (increaseGroups).
+    const filter = final.ids.has(CUSTOM_ORIGIN_ASI) && speciesIncrease(s) ? asked.replace(/,\([A-Z]{3}(?:\|\|[A-Z]{3})*\)$/, "") : asked;
     // The options for this kind, filter, edition and book restriction, the same on every resolve, so kept: one
     // option per element of one book (the primary provider's, as in the lists), and the edition rule (the choice's own
     // edition's version of each option; no 2024-only option in a 2014 choice). Picks already made are added back;
@@ -281,12 +297,30 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
           why.set(e.id, "not in your spellbook");
         }
     }
+    // A feat's "Level 19+" is the character's level (PHB 2024 p.199), whichever class gives the choice: a Wizard 16 /
+    // Fighter 4 has an Epic Boon at 20th level. A feature's other options name a level of their class.
+    const featCtx =
+      s.rule.type === "Feat" ? makeCtx(then, Math.max(st.level, thenSlot.ownerLevel), atLevel(ch, st.level), reg, then.stats) : ctx;
     // Each option is judged as itself: "Draconic, unless you have Draconic" is not blocked by this pick of it.
     for (const e of options) {
       if (!e.requirements) continue;
-      if (!meets(e.requirements, ctx.as?.(e.id) ?? ctx) && !(nowCtx && meets(e.requirements, nowCtx.as?.(e.id) ?? nowCtx))) {
+      let asked = e.type === "Feat" ? featCtx : ctx;
+      // A feat's score is asked before it is taken: Keen Mind (Intelligence 13) raises Intelligence, and met its own
+      // requirement at 12 once picked, so a file holding it so passed while the picker had it closed.
+      if (
+        e.type === "Feat" &&
+        s.chosen.includes(e.id) &&
+        /\[(?:str|dex|con|int|wis|cha):/.test(e.requirements) &&
+        meets(e.requirements, asked)
+      ) {
+        const at = timeline.indexOf(st);
+        const before = atLevel({ ...ch, selections: { ...ch.selections, [s.key]: s.chosen.filter((id) => id !== e.id) } }, st.level);
+        const pass = settleCached(before, reg, timeline[at - 1]?.pass ?? null, [], st.level);
+        asked = makeCtx(pass, Math.max(st.level, thenSlot.ownerLevel), before, reg, pass.stats);
+      }
+      if (!meets(e.requirements, asked.as?.(e.id) ?? asked) && !(nowCtx && meets(e.requirements, nowCtx.as?.(e.id) ?? nowCtx))) {
         blocked.add(e.id);
-        const c = ctx.as?.(e.id) ?? ctx;
+        const c = asked.as?.(e.id) ?? asked;
         const req = e.requirements;
         why.set(e.id, () => explainUnmet(req, c, (x) => reg.get(x)?.name) ?? "requirements not met");
       }
@@ -299,6 +333,7 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
         if (
           (final.ids.has(e.id) ||
             hadAsTwin(e) ||
+            final.active.some((a) => sameFeat(a.el, e) && !s.chosen.includes(a.el.id)) ||
             final.active.some((a) => a.el.type === "Feat" && a.el.id !== e.id && a.el.name === e.name && a.el.source !== e.source)) &&
           !s.chosen.includes(e.id) &&
           e.setters["allow duplicate"]?.value !== "true"
@@ -306,11 +341,27 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
           blocked.add(e.id);
           why.set(e.id, "you already have this feat");
         }
+    // One taken again each time with another option of its own (Elemental Adept: "a different damage type") ends when
+    // none is left: a sixth had no type to choose.
+    if (s.rule.type === "Feat")
+      for (const e of options)
+        if (
+          !s.chosen.includes(e.id) &&
+          !blocked.has(e.id) &&
+          e.rules.some((x) => x.kind === "select" && x.type === "Training Option" && x.supports.split("|").every((id) => final.ids.has(id)))
+        ) {
+          blocked.add(e.id);
+          why.set(e.id, "you have every option of this feat");
+        }
     // A training option the character already has from another choice is not offered again (Simic Hybrid's 5th-level
     // enhancement offers the 1st-level ones too: "one of the options you didn't take").
     if (s.rule.type === "Training Option")
       for (const e of options)
-        if (final.ids.has(e.id) && !s.chosen.includes(e.id)) {
+        if (
+          (final.ids.has(e.id) || trainings.some((p) => p.key !== s.key && p.chosen.some((id) => sameTraining(p, reg.get(id), s, e)))) &&
+          !s.chosen.includes(e.id) &&
+          e.setters["allow duplicate"]?.value !== "true"
+        ) {
           blocked.add(e.id);
           why.set(e.id, "you already have this");
         }
@@ -318,7 +369,7 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
     // an infusion) is not offered again: an element is had once, so the second pick would give nothing (PHB 2014 p.72,
     // "You can't take a Fighting Style option more than once, even if you later get to choose again"). What may be
     // taken again has numbered copies with their own ids, or says so.
-    if (ONCE_EACH.test(s.rule.type))
+    if (HAD_ONCE.test(s.rule.type))
       for (const e of options)
         if (!s.chosen.includes(e.id) && e.setters["allow duplicate"]?.value !== "true" && pickedIn(e.id, s.key)) {
           blocked.add(e.id);
@@ -398,6 +449,10 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
     if (!s.rule.sameAbilityAs) continue;
     const lead = slots.find((o) => o !== s && o.owner.id === s.owner.id && o.root === s.root && o.rule.name === s.rule.sameAbilityAs);
     if (!lead) continue;
+    // What the character had from elsewhere when the choice was made (a save a later level gives does not count).
+    const st = openedAt.get(s.key) ?? timeline[timeline.length - 1];
+    const elsewhere = makeCtx(st.pass, s.ownerLevel, atLevel(ch, st.level), reg, st.pass.stats, s.owner.id);
+    s.hadThen = s.options.filter((o) => elsewhere.hasId(o.id)).map((o) => o.id);
     const raised = lead.chosen.map(abilityKey).find(Boolean);
     const saved = s.chosen.map(abilityKey).find(Boolean);
     if (raised) {
@@ -411,6 +466,16 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
       const off = (id: string) => abilityKey(id) !== saved && !lead.chosen.includes(id);
       for (const o of lead.options) if (off(o.id)) lead.blocked.add(o.id);
       lead.whyBlocked = (id) => (off(id) ? `the increase goes to the ability chosen for ${s.rule.name}` : prev?.(id));
+    }
+    // "Choose one ability in which you lack saving throw proficiency" (the 2024 feat): neither its increase nor its
+    // saving throw goes to one the character had.
+    if (s.rule.lacking && s.hadThen.length) {
+      const had = new Set(s.hadThen.map(abilityKey));
+      for (const x of [lead, s]) {
+        const prev = x.whyBlocked;
+        for (const o of x.options) if (had.has(abilityKey(o.id))) x.blocked.add(o.id);
+        x.whyBlocked = (id) => (had.has(abilityKey(id)) ? "you already have this saving throw proficiency" : prev?.(id));
+      }
     }
   }
 

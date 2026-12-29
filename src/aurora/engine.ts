@@ -77,6 +77,8 @@ export interface SelectSlot {
   filter: string;
   /** The class level at which this choice is made (1 for species and background choices). */
   at?: number;
+  /** For a choice tied to an increase (Resilient's saving throw): the options the character had when it was made. */
+  hadThen?: string[];
 }
 
 export interface Pass {
@@ -258,7 +260,7 @@ function inputsFor(ch: Character, reg: ARegistry, spellAbility: Record<string, s
     const el = reg.get(c.classId);
     if (el) classLevels[lc(el.name)] = (classLevels[lc(el.name)] ?? 0) + c.level;
   }
-  const attunedCount = ch.inventory.filter((i) => i.attuned).length;
+  const attunedCount = attunedItems(ch, reg).length;
   return {
     abilityBase: ch.abilityBase,
     totalLevel: totalLevel(ch),
@@ -883,3 +885,13 @@ export function attunementFrom(el?: AElement): "data" | "text" | undefined {
   return /requires attunement/i.test(el.description.slice(0, 400)) ? "text" : undefined;
 }
 export const needsAttunement = (el?: AElement): boolean => !!attunementFrom(el);
+
+/**
+ * The items a character is attuned to: marked so, and asking it. A file can mark a plain Longsword attuned, which is no
+ * attunement and takes none of the three; an item of no loaded book is taken at the file's word.
+ */
+export const attunedItems = (ch: Character, reg: ARegistry): Character["inventory"] =>
+  ch.inventory.filter((i) => {
+    const el = i.id ? reg.get(i.id) : undefined;
+    return i.attuned && (!el || needsAttunement(el));
+  });

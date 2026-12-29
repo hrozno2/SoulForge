@@ -92,8 +92,9 @@ describe.skipIf(!C)("legality on 5e.tools content", () => {
       const need = el(/^Feat$/, "Vampiric Exultation", "Ixalan").requirements ?? "";
       expect(need).toContain("VAMPIRE_IXALAN");
       expect(need).not.toMatch(/GOBLIN|MERFOLK/);
-      // "elf" with "drow" still finds the half-elf of drow descent.
-      expect(el(/^Feat$/, "Drow High Magic", "Xanathar").requirements).toContain("HALF_ELF_VARIANT_DROW_DESCENT");
+      // "Elf (drow)" is the Drow, not a half-elf of drow descent: XGE names half-elves apart where they qualify.
+      expect(el(/^Feat$/, "Drow High Magic", "Xanathar").requirements).toContain("ID_5ET_SUBRACE_PHB_ELF_DROW");
+      expect(el(/^Feat$/, "Drow High Magic", "Xanathar").requirements).not.toContain("HALF_ELF");
     });
 
     it("Strike of the Giants with Fire Strike opens Ember of the Fire Giant and no other giant's feat", () => {
@@ -295,6 +296,8 @@ describe.skipIf(!C)("legality on 5e.tools content", () => {
         ...["Battleaxe", "Club", "Dagger", "Flail", "Greatclub", "Handaxe", "Javelin", "Light Hammer", "Longsword", "Mace", "Morningstar"],
         ...["Quarterstaff", "Rapier", "Scimitar", "Shortsword", "Sickle", "Spear", "Trident", "War Pick", "Warhammer", "Whip"],
         ...["Blowgun", "Dart", "Hand Crossbow", "Light Crossbow", "Shortbow", "Sling", "Longbow"],
+        // The weapons of the later 2014 books (Tomb of Annihilation, Out of the Abyss).
+        ...["Yklwa", "Hooked Shortspear", "Light Repeating Crossbow"],
       ];
       expect([...offered].sort()).toEqual([...legal].sort());
     });
@@ -337,9 +340,10 @@ describe.skipIf(!C)("legality on 5e.tools content", () => {
       expect(hob).toContain("Whip");
       expect(hob).toContain("Greatsword");
       expect(hob).not.toContain("Dagger");
-      expect(hob).toHaveLength(23);
+      // 23 of the Player's Handbook, and the Double-Bladed Scimitar, the Hooked Shortspear and the Hoopak.
+      expect(hob).toHaveLength(26);
       const master = options(/^Feat:Weapon Master:.*2014/, / weapon$/i);
-      expect(master).toHaveLength(37);
+      expect(master).toHaveLength(42);
       expect(master).not.toContain("Improvised");
       const blade = options(/Training in War and Song/, /weapon/i);
       expect(blade).toContain("Rapier");

@@ -3,7 +3,7 @@
  * of its choice (the choice opens again for the player), or keep only as many picks as the choice allows.
  */
 import { describe, expect, it } from "vitest";
-import { resolve } from "./engine";
+import { choiceKey, resolve } from "./engine";
 import { buildSheet } from "./sheet";
 import { checkCharacter } from "./rulesCheck";
 import { applyFix } from "./findingFix";
@@ -80,11 +80,13 @@ describe.skipIf(!C)("fix-it on rules-check findings", () => {
     expect(check(down).some((f) => f.rule === RULE)).toBe(false);
     // An item's choice waits while the item is not equipped (or not attuned): never flagged.
     const item = reg.all().find((e) => /item/i.test(e.type) && e.rules.some((x) => x.kind === "select"));
-    if (item) {
+    const at = item?.rules.findIndex((x) => x.kind === "select") ?? -1;
+    const own = item?.rules[at];
+    if (item && own?.kind === "select") {
       const unequipped = {
         ...ch,
         inventory: [...ch.inventory, { uid: "t", id: item.id, qty: 1, equipped: false } as (typeof ch.inventory)[number]],
-        selections: { ...ch.selections, [`${item.id}#x`]: ["ID_5ET_SKILL_STEALTH"] },
+        selections: { ...ch.selections, [choiceKey(item, own, at)]: ["ID_5ET_SKILL_STEALTH"] },
       };
       expect(check(unequipped).some((f) => f.rule === RULE)).toBe(false);
     }

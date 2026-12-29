@@ -1,5 +1,5 @@
 import { ownerTitle } from "./titles";
-import { senseLines } from "./senses";
+import { senseLines, senseRange } from "./senses";
 import { canonicalName, effectsOfKind, tableEffects } from "../engine/effects";
 import { conceptOf, conceptOfMarker } from "../engine/concepts";
 import type { AElement } from "./types";
@@ -8,11 +8,13 @@ import {
   FULL_CASTER_SLOTS,
   itemWeight,
   multiclassCasterLevel,
+  needsAttunement,
   sharedSlotLevel,
   type ActiveElement,
   type Resolved,
   type SpellPick,
 } from "./engine";
+import { wornArmor } from "./hands";
 import { ABILITY_IDS, SKILL_ABILITY, itemLabel, type AbilityId, type InvItem } from "./character";
 import { isModern as modern } from "./edition";
 import { byEdition, editionOfElement } from "../engine/editionPolicy";
@@ -572,11 +574,8 @@ function buildAc(r: Resolved): { value: number; parts: string[] } {
   const s = r.stats;
   const dex = s.get("dexterity:modifier");
   const parts: string[] = [];
-  let armor: AElement | undefined;
-  for (const it of r.character.inventory) {
-    const el = it.equipped && it.id ? r.reg.get(it.id) : undefined;
-    if (el && el.type === "Armor" && lc(el.setters.armor?.value ?? "") !== "shield" && !/shield/i.test(el.name)) armor = el;
-  }
+  const worn = wornArmor(r.character, r.reg);
+  const armor = worn.body ? r.reg.get(worn.body.id) : undefined;
   let value: number;
   const armorBase = s.get("ac:armored:armor");
   if (armor && armorBase > 0) {
@@ -601,7 +600,7 @@ function buildAc(r: Resolved): { value: number; parts: string[] } {
   // +1, +2 and +3 armor and shields from the inventory.
   let enchant = 0;
   for (const it of r.character.inventory) {
-    const el = it.equipped && it.magic && it.id ? r.reg.get(it.id) : undefined;
+    const el = it.equipped && it.magic && it.id && !worn.spare.has(it.uid) ? r.reg.get(it.id) : undefined;
     if (el?.type === "Armor") enchant += it.magic ?? 0;
   }
   const shield = s.get("ac:shield");
@@ -701,6 +700,20 @@ const PROPERTY_WORDS = new Set([
   "versatile",
 ]);
 
+/**
+ * The names a bonus to one kind of weapon may go by ("longbow:damage"): the weapon's own, without its +N, and the kind
+ * it is. An Oathbow and a Vicious Longbow are longbows (Bracers of Archery: "with the longbow and shortbow"). Each once.
+ */
+export function weaponBonusNames(el: AElement): string[] {
+  const plain = (s: string) =>
+    s
+      .replace(/^[+-]\d+\s*/, "")
+      .replace(/\s*,?\s*[+-]\d+$/, "")
+      .replace(/\s*\(.*\)\s*$/, "")
+      .toLowerCase();
+  return [...new Set([plain(el.name), plain(el.setters["weapon kind"]?.value ?? "")])].filter(Boolean);
+}
+
 /** Attack lines from equipped weapons and custom attacks. With `carried`, weapons that are only carried count too, once per kind. */
 function buildAttacks(r: Resolved, carried = false): AttackLine[] {
   const s = r.stats;
@@ -773,31 +786,32 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     // Trained by the id the weapon names, or by the same training under the other provider's id: a 5e.tools magic
     // weapon (Frost Brand Longsword) in the hands of an Aurora Paladin asked for 5e.tools' "martial weapons" element,
     // which that Paladin's training is not, and counted as untrained (found by the FastCharacter run, 2026-11-12).
-    const proficient = (el.setters.proficiency?.value ?? "").split(",").some((id) => {
-      const k = id.trim();
-      if (r.ids.has(k)) return true;
-      const need = r.reg.get(k);
-      const c = need ? conceptOf(need) : undefined;
-      return !!c && trainedConcepts().has(c);
-    });
-    const magicAtk = (Number(el.setters.attackBonus?.value) || 0) + (it.magic ?? 0);
-    const magicDmg = (Number(el.setters.damageBonus?.value) || 0) + (it.magic ?? 0);
+    // Or by the item's own word: "a magic melee weapon with which you're proficient".
+    const proficient =
+      !!el.setters.trained ||
+      (el.setters.proficiency?.value ?? "").split(",").some((id) => {
+        const k = id.trim();
+        if (r.ids.has(k)) return true;
+        const need = r.reg.get(k);
+        const c = need ? conceptOf(need) : undefined;
+        return !!c && trainedConcepts().has(c);
+      });
+    // Until attuned, a weapon that needs it is a plain one of its kind (DMG 2014 p.136; 2024 alike).
+    const magical = it.attuned || !needsAttunement(el);
+    const magicAtk = (magical ? Number(el.setters.attackBonus?.value) || 0 : 0) + (it.magic ?? 0);
+    const magicDmg = (magical ? Number(el.setters.damageBonus?.value) || 0 : 0) + (it.magic ?? 0);
     const kind = ranged ? "ranged" : "melee";
     // Fighting styles and similar features add to every attack of a kind.
     // Bonuses for this kind of weapon by name (Bracers of Archery: longbow:damage; Fell Handed: handaxe:attack).
-    const wname = el.name
-      .replace(/^[+-]\d+\s*/, "")
-      .replace(/\s*,?\s*[+-]\d+$/, "")
-      .replace(/\s*\(.*\)\s*$/, "")
-      .toLowerCase();
-    const atkExtra = s.get(`${kind}:attack`) + s.get("attack") + magicAtk + s.get(`${wname}:attack`);
+    const ofKind = (what: string) => weaponBonusNames(el).reduce((n, w) => n + s.get(`${w}:${what}`), 0);
+    const atkExtra = s.get(`${kind}:attack`) + s.get("attack") + magicAtk + ofKind("attack");
     const twoHandedWeapon = tags.some((t) => /two.?handed/.test(t)) || it.twoHanded;
     const duel = dueling && kind === "melee" && !twoHandedWeapon && weaponsHeld <= 1 ? dueling : 0;
     // A weapon with the Thrown property: one that is a ranged weapon (a dart) is always thrown, so the bonus is in its
     // damage; a melee one (a dagger, a javelin) has it only when thrown, which the line's note says.
     const thrown = tags.some((t) => t === "thrown" || /_thrown$/.test(t));
     const thrownExtra = thrownFx && thrown && ranged ? thrownFx.value : 0;
-    const dmgExtra = s.get(`${kind}:damage`) + s.get("damage") + magicDmg + duel + thrownExtra + s.get(`${wname}:damage`);
+    const dmgExtra = s.get(`${kind}:damage`) + s.get("damage") + magicDmg + duel + thrownExtra + ofKind("damage");
     const ownDmg =
       it.twoHanded && el.setters.versatile
         ? { value: el.setters.versatile.value, attrs: el.setters.damage?.attrs ?? {} }
@@ -809,7 +823,9 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     // A 2024 weapon's mastery property applies only when the character has mastered that weapon (issue #3).
     const isMastery = (t: string) => /^ID_WOTC_PHB24_WEAPON_PROPERTY_/.test(t);
     // Properties a feature removes (Crossbow Expert: crossbows lose Loading).
-    const lost = dropped.filter((d) => d.effect.weapons.test(el.name)).map((d) => d.effect.property.toUpperCase());
+    const lost = dropped
+      .filter((d) => d.effect.weapons.test(el.name) || d.effect.weapons.test(weaponKind))
+      .map((d) => d.effect.property.toUpperCase());
     const props = el.supports
       .filter(
         (t) => /WEAPON_PROPERTY/.test(t) && (!isMastery(t) || mastered.has(weaponKind)) && !lost.some((p) => t.toUpperCase().endsWith(p)),
@@ -997,10 +1013,14 @@ export function grantSource(r: Resolved, p: Pick<SpellPick, "from">): string | u
  * checks": the 2014 Medium Armor Master). The setter was written and read nowhere (audit 2026-12-24).
  */
 export function stealthDisadvantage(r: Resolved): string | undefined {
+  const { spare } = wornArmor(r.character, r.reg);
   for (const it of r.character.inventory) {
-    const el = it.equipped && it.id ? r.reg.get(it.id) : undefined;
+    const el = it.equipped && it.id && !spare.has(it.uid) ? r.reg.get(it.id) : undefined;
     if (!el || el.type !== "Armor" || !/disadvantage/i.test(el.setters.stealth?.value ?? "")) continue;
-    if (/imposes disadvantage on dexterity \(stealth\) checks[^.]*\bdoesn['’]t\b/i.test(stripHtml(el.description))) continue;
+    const text = stripHtml(el.description).replace(/\s+/g, " ");
+    if (/imposes disadvantage on dexterity \(stealth\) checks[^.]*\bdoesn['’]t\b/i.test(text)) continue;
+    // "This armor does not impose disadvantage on your Dexterity (Stealth) checks" (Serpent Scale Armor).
+    if (/\barmor (?:also )?(?:does not|doesn['’]t) impose disadvantage on (?:your )?dexterity \(stealth\) checks/i.test(text)) continue;
     const kind = lc(el.setters.armor?.value ?? "");
     if (
       kind &&
@@ -1016,11 +1036,22 @@ export function stealthDisadvantage(r: Resolved): string | undefined {
   return undefined;
 }
 
-/** Whether what is put in this item weighs nothing on its bearer: "weighs 15 pounds, regardless of its contents". */
+/**
+ * Whether what is put in this item weighs nothing on its bearer: the data says so, or its text does ("weighs 15 pounds,
+ * regardless of its contents"; "while never weighing more than 2 pounds"), or it is one of the bags known for it, by
+ * its own name. A text that only mentions a bag of holding says nothing of this one's weight (Bag of Devouring).
+ */
 function weightlessInside(it: InvItem, r: Resolved): boolean {
   const el = it.id ? r.reg.get(it.id) : undefined;
-  const text = `${el?.name ?? ""} ${it.custom?.name ?? ""} ${it.label ?? ""} ${stripHtml(el?.description ?? "")} ${it.custom?.description ?? ""}`;
-  return /regardless of (?:its|their) contents|\b(?:bag of holding|handy haversack|portable hole)\b/i.test(text);
+  if (el?.setters.weightless) return true;
+  const text = `${stripHtml(el?.description ?? "")} ${it.custom?.description ?? ""}`.replace(/\s+/g, " ");
+  return (
+    /regardless of (?:its|their) contents|\bnever weigh(?:s|ing) more than\b|\bfunctions as an? bag of holding\b/i.test(text) ||
+    /\b(?:bag of holding|handy haversack|portable hole)\b/i.test(
+      // What the player wrote of an item of their own is meant for it ("works like a bag of holding").
+      `${el?.name ?? ""} ${it.custom?.name ?? ""} ${it.label ?? ""} ${it.custom?.description ?? ""}`,
+    )
+  );
 }
 
 /**
@@ -1207,7 +1238,7 @@ export function buildSheet(r: Resolved): SheetData {
     // one sense are one line (senses.ts).
     vision: senseLines(
       r.active.filter((a) => a.el.type === "Vision").map((a) => ({ name: a.el.name })),
-      (sense) => r.stats.get(`${sense}:range`),
+      (sense) => senseRange(sense, r.active, (n) => r.stats.get(n)),
     ),
     lists: r.slots
       .filter((x) => x.listItems && x.chosen.length)

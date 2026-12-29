@@ -13,14 +13,23 @@ import { abilityKey, increaseGroups } from "../engine/timeline";
 import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engine/editionPolicy";
 import { bookKey } from "./books";
 import type { Resolved } from "./engine";
-import { preparePool, strayPrepared, weaponAbilityFits, finesseGiven, weaponAbilityOptions, type SheetData } from "./sheet";
+import {
+  preparePool,
+  strayPrepared,
+  weaponAbilityFits,
+  finesseGiven,
+  weaponAbilityOptions,
+  weaponBonusNames,
+  type SheetData,
+} from "./sheet";
 import type { AElement } from "./types";
 import { itemsHeldFromText } from "./textMechanics";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
 import { meets } from "./requirements";
-import { hitDieOf, reqCtx, resolve, stillToChoose } from "./engine";
+import { hitDieOf, needsAttunement, reqCtx, resolve, stillToChoose } from "./engine";
 import { isModern } from "./edition";
+import { isShieldEl, wornArmor } from "./hands";
 import { ownerTitle } from "./titles";
 import { checkStartingEquipment } from "./equipmentCheck";
 
@@ -1552,8 +1561,17 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     .filter((i) => i.equipped && i.id)
     .map((i) => ({ i, el: reg.get(i.id)! }))
     .filter((x) => x.el?.type === "Armor");
-  const body = worn.find((x) => !/shield/i.test(x.el.name) && !/shield/i.test(x.el.setters.armor?.value ?? ""));
-  const shield = worn.find((x) => /shield/i.test(x.el.name) || /shield/i.test(x.el.setters.armor?.value ?? ""));
+  // One suit and one shield count, the better of two; the others give nothing and are named here.
+  const { body: bodyWorn, shield: shieldWorn, spare } = wornArmor(ch, reg);
+  const body = worn.find((x) => x.i === bodyWorn);
+  const shield = worn.find((x) => x.i === shieldWorn);
+  for (const x of worn.filter((y) => spare.has(y.i.uid))) {
+    const kept = isShieldEl(x.el) ? shield! : body!;
+    add(
+      isShieldEl(x.el) ? "More than one shield worn" : "More than one suit of armor worn",
+      `${kept.el.name} counts, ${x.el.name} does not; only one can be worn at a time`,
+    );
+  }
   const dex = mod("dexterity");
   // Worn armor: its base and Dexterity cap from the armor table, not from the content. Everything else that changes
   // AC (an unarmored defense, natural armor, a shield, a fighting style, an item) is a named part of a stat; AC above
@@ -1606,12 +1624,14 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   if (body) {
     const kind = lc(body.el.setters.armor?.value ?? "");
     const trained = sh.proficiencies.armor.join(" ").toLowerCase();
-    if (kind && !/shield/.test(kind) && !trained.includes(kind) && !trained.includes("all armor"))
+    // "You are considered proficient with this armor even if you lack proficiency with medium armor" (Elven Chain).
+    if (kind && !body.el.setters.trained && !/shield/.test(kind) && !trained.includes(kind) && !trained.includes("all armor"))
       add("Wearing armor without training", `${body.el.name} (${kind})`);
   }
   // A shield is armor training too (PHB 2014 p.144: without it, disadvantage on Strength and Dexterity rolls and no
   // spellcasting; PHB 2024: no armor class from it at all). A Wizard behind a shield passed in silence.
-  if (shield && !/shield/i.test(sh.proficiencies.armor.join(" "))) add("Wearing armor without training", `${shield.el.name} (shield)`);
+  if (shield && !shield.el.setters.trained && !/shield/i.test(sh.proficiencies.armor.join(" ")))
+    add("Wearing armor without training", `${shield.el.name} (shield)`);
 
   // Attunement: no more items than the character can be attuned to (three, both Dungeon Master's Guides; an Artificer
   // four, five and six from levels 10, 14 and 18, which the sheet's own count holds).
@@ -1709,24 +1729,20 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         first.startWeaponNames?.some((n) => n === plainName || n === `${plainName}s` || `${n}s` === plainName) ||
         (martial && first.startMartialWith?.some((p) => prop(p))));
     if (!proficient && trains) add("Weapon the class trains counted as untrained", `${a.name}: ${first!.name} trains it`);
-    const magic = (it?.magic ?? 0) + (Number(el.setters.attackBonus?.value) || 0);
+    // A weapon that needs attunement and has none is a plain one of its kind.
+    const magical = !!it?.attuned || !needsAttunement(el);
+    const magic = (it?.magic ?? 0) + (magical ? Number(el.setters.attackBonus?.value) || 0 : 0);
     // Fighting styles, features and items add to every attack of a kind: named parts of "ranged:attack",
     // "melee:attack" and "attack".
-    const wname = el.name
-      .replace(/^[+-]\d+\s*/, "")
-      .replace(/\s*,?\s*[+-]\d+$/, "")
-      .replace(/\s*\(.*\)\s*$/, "")
-      .toLowerCase();
+    const ofKind = (what: string) => weaponBonusNames(el).flatMap((w) => r.stats.parts(`${w}:${what}`));
     // The Archery fighting style by its own rule (PHB 2014 p.72; PHB 2024): +2 to attack rolls with ranged weapons.
     // Counted here and left out of the named parts, so an archer whose content lacks it is a finding.
     const styled = (name: string) =>
       r.active.some((x) => new RegExp(`^(?:fighting style:\\s*)?${name}$`, "i").test(lc(x.el.name).replace(/^level \d+:\s*/, "")));
     const archery = ranged && styled("archery") ? 2 : 0;
-    const parts = [
-      ...r.stats.parts(`${ranged ? "ranged" : "melee"}:attack`),
-      ...r.stats.parts("attack"),
-      ...r.stats.parts(`${wname}:attack`),
-    ].filter((p) => !(archery && /^(?:level \d+:\s*|fighting style:\s*)?archery$/i.test(p.from)));
+    const parts = [...r.stats.parts(`${ranged ? "ranged" : "melee"}:attack`), ...r.stats.parts("attack"), ...ofKind("attack")].filter(
+      (p) => !(archery && /^(?:level \d+:\s*|fighting style:\s*)?archery$/i.test(p.from)),
+    );
     const want = m + (proficient ? sh.proficiency : 0) + magic + archery + parts.reduce((t, p) => t + p.value, 0);
     if (a.bonus !== want && !(a.id && ch.attackEdits?.[a.id]?.bonusAdjust))
       add(
@@ -1767,13 +1783,16 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       const thrown = ranged && prop("thrown") && styled("thrown weapon fighting") ? 2 : 0;
       // Dueling's 2 is counted above, under its condition: a part of that name is the same 2 again (the 2024 feat's
       // side data stated it with no condition, and it was counted twice).
-      const dparts = [
-        ...r.stats.parts(`${ranged ? "ranged" : "melee"}:damage`),
-        ...r.stats.parts("damage"),
-        ...r.stats.parts(`${wname}:damage`),
-      ].filter((p) => !(dueling && /^(?:level \d+:\s*|fighting style:\s*)?dueling$/i.test(p.from)));
+      const dparts = [...r.stats.parts(`${ranged ? "ranged" : "melee"}:damage`), ...r.stats.parts("damage"), ...ofKind("damage")].filter(
+        (p) => !(dueling && /^(?:level \d+:\s*|fighting style:\s*)?dueling$/i.test(p.from)),
+      );
       const flat =
-        m + (it?.magic ?? 0) + (Number(el.setters.damageBonus?.value) || 0) + duel + thrown + dparts.reduce((t, p) => t + p.value, 0);
+        m +
+        (it?.magic ?? 0) +
+        (magical ? Number(el.setters.damageBonus?.value) || 0 : 0) +
+        duel +
+        thrown +
+        dparts.reduce((t, p) => t + p.value, 0);
       const wantDamage = die ? `${die}${flat ? (flat > 0 ? `+${flat}` : String(flat)) : ""}` : "";
       if (die && a.damage.replace(/\s+/g, "") !== wantDamage.replace(/\s+/g, ""))
         add(

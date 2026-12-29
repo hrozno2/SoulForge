@@ -276,6 +276,9 @@ function changeRules(key: string, mode: string, value: unknown, out: AElement[])
   if (key === "system.attributes.ac.formula" && val) return [stat("ac:calculation", val, "calculation")];
   if ((m = /^system\.attributes\.movement\.(walk|fly|swim|climb|burrow)$/.exec(key)) && val) {
     const mode1 = m[1];
+    // 1 foot is Foundry's mark that a creature moves so at no extra cost (Gloves of Swimming and Climbing, the 2024
+    // Mariner's Armor), not a speed: a Tabaxi in the gloves climbed 21 feet.
+    if (add && val === "1") return "display";
     if (add) return [stat(mode1 === "walk" ? "innate speed:misc" : `innate speed:${mode1}:misc`, val)];
     // A speed set to a number is what the speed is: the best of those stated counts ("base"), so the same speed
     // in a species' data and in a feature's is not added up.

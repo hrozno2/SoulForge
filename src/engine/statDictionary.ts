@@ -66,7 +66,7 @@ export const STAT_DICTIONARY: StatKind[] = [
     pattern: /^(?:innate speed(?::(?:walk|fly|swim|climb|burrow))?(?::misc)?|speed(?::(?:walk|fly|swim|climb|burrow))?(?::misc)?)$/,
     readBy: "stats.ts, sheet.ts",
   },
-  { kind: "sense", pattern: /^(?:darkvision|blindsight|truesight|tremorsense)(?::range)?$/, readBy: "sheet.ts senses" },
+  { kind: "sense", pattern: /^(?:darkvision|blindsight|truesight|tremorsense)(?::range(?::more)?)?$/, readBy: "sheet.ts senses" },
   {
     kind: "spellcasting",
     pattern: /^(?:[a-z][a-z' ()-]*:)?spellcasting:(?:slots:\d|slots:count|slot|level|prepare|dc|attack|ability|known|cantrips)$/,

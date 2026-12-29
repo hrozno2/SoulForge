@@ -4,6 +4,7 @@ import { meets, type ReqCtx } from "./requirements";
 import { StatBook, type StatInputs } from "./stats";
 import { ABILITY_IDS, totalLevel, type AbilityId, type Character } from "./character";
 import { isModern } from "./edition";
+import { wornArmor } from "./hands";
 import { conceptOf, conceptOfMarker } from "../engine/concepts";
 import { hash } from "../engine/load";
 import { resolveTimeline } from "../engine/timeline";
@@ -133,12 +134,15 @@ function equippedFacts(ch: Character, reg: ARegistry) {
   let weapons = 0;
   let bothHands = false;
   const names: string[] = [];
+  const { spare } = wornArmor(ch, reg);
   for (const it of ch.inventory) {
-    if (!it.equipped || !it.id) continue;
+    if (!it.equipped || !it.id || spare.has(it.uid)) continue;
     const el = reg.get(it.id);
     if (el?.type === "Weapon") {
       weapons++;
       names.push(lc(el.name));
+      // The weapon it is: a Vicious Double-Bladed Scimitar is a double-bladed scimitar, whatever it is called.
+      if (el.setters["weapon kind"]) names.push(lc(el.setters["weapon kind"].value));
       if (!el.supports.some((t) => lc(t).includes("ranged"))) melee++;
       if (it.twoHanded || el.supports.some((t) => /two-handed/i.test(t))) bothHands = true;
       continue;
@@ -215,7 +219,7 @@ export function makeCtx(prev: Pass | null, level: number, ch: Character, reg: AR
   const has = (id: string) => hasAs(id, self);
   const types = typesOf(prev);
   // Some callers equip items in place, so the cached facts are checked against what is worn now.
-  const worn = ch.inventory.map((i) => (i.equipped && i.id ? i.id : "")).join(",");
+  const worn = ch.inventory.map((i) => (i.equipped && i.id ? `${i.id}+${i.magic ?? 0}` : "")).join(",");
   let cached = FACTS.get(ch);
   if (!cached || cached.worn !== worn) FACTS.set(ch, (cached = { worn, facts: equippedFacts(ch, reg) }));
   const facts = cached.facts;
@@ -591,12 +595,22 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
     if (el.type === "Spell") spellPicks.push({ id, casting: "", granted: false, prepared: false, hint: el.supports.join(",") });
     visit(el, lvlTotal, "", "extra");
   }
+  const { spare } = wornArmor(ch, reg);
   for (const it of ch.inventory) {
-    if (!it.equipped || !it.id) continue;
+    if (!it.equipped || !it.id || spare.has(it.uid)) continue;
     const el = reg.get(it.id);
     if (!el) continue;
-    // Items that need attunement only count once attuned.
-    if (needsAttunement(el) && !it.attuned) continue;
+    // Items that need attunement only count once attuned. Until then a suit or a shield is still the armor it is: "a
+    // magic shield that requires attunement provides the benefits of a normal shield" (DMG 2014 p.136; 2024 alike).
+    if (needsAttunement(el) && !it.attuned) {
+      if (el.type === "Armor") {
+        const ctx = makeCtx(prev, lvlTotal, ch, reg, empty, el.id);
+        for (const r of el.rules)
+          if (r.kind === "stat" && (/^ac:(?:armored:armor|shield)$/i.test(r.name) || (r.name === "speed" && r.bonus === "armor")))
+            if (meets(r.requirements, ctx)) stats.add(r.name, { value: r.value, bonus: r.bonus, from: el.name, fromId: el.id });
+      }
+      continue;
+    }
     visit(el, lvlTotal, "", "item");
   }
 

@@ -12,6 +12,13 @@ import { buildSheet, grantSource } from "../aurora/sheet";
 import { nameKey } from "./concepts";
 import { migrateToFiveTools, type Migration, type MoveOptions } from "./migrate";
 
+/**
+ * The spell a "Prepared spell ..." finding names, without the book beside it ("Wizard: Shield (Player's Handbook)"), as
+ * nameKey writes it. By its first words alone, a wrong Shield would excuse a Shield of Faith.
+ */
+export const spellInFinding = (detail: string) =>
+  nameKey(detail.slice(detail.indexOf(": ") + 2).replace(/ \([^()]*(?:\([^()]*\)[^()]*)*\)$/, ""));
+
 /** The numbers and names a player reads off the sheet. Names as either provider writes them (nameKey). */
 export function sheetFacts(r: ReturnType<typeof resolve>, reg: ARegistry) {
   const sh = buildSheet(r);
@@ -304,11 +311,11 @@ export function moveAndCompare(ch: Character, from: ARegistry, to: ARegistry, re
   // rules check names it as one ("Prepared spell from the other edition's rules"): the same fault, not a new one.
   const wrongPickBefore = foundBefore
     .filter((f) => /does not offer|does not meet its requirements/.test(f.rule))
-    .map((f) => nameKey(f.detail.slice(f.detail.lastIndexOf(": ") + 2)));
+    .map((f) => nameKey(f.detail.slice(f.detail.lastIndexOf(": ") + 2)))
+    .filter(Boolean);
   const samePickBefore = (f: { rule: string; detail: string }) => {
     if (!/^Prepared spell /.test(f.rule)) return false;
-    const spell = nameKey(f.detail.slice(f.detail.indexOf(": ") + 2));
-    return wrongPickBefore.some((n) => n && (spell === n || spell.startsWith(`${n} `)));
+    return wrongPickBefore.includes(spellInFinding(f.detail));
   };
   const found = checkCharacter(r1, buildSheet(r1), ref).filter(about);
   let newRules = 0;

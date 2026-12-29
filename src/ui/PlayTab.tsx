@@ -298,11 +298,16 @@ function Vitals({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; se
   const twentyFrom =
     Number(sheet.features.map((f) => /roll (\d+)\D{1,3}20 on a death saving throw/i.exec(f.text)?.[1]).find(Boolean) ?? 20) || 20;
   const rollDeathSave = () =>
-    requestRoll("Death save", "1d20", (res) =>
-      set((c) => {
-        const { hp: back, ...deathSaves } = afterDeathSave(c.play.deathSaves, res.rolls[0] ?? 0, res.total, twentyFrom);
-        return { ...c, play: { ...c.play, deathSaves, ...(back ? { hp: back } : {}) } };
-      }),
+    // A saving throw like any other (PHB 2014 p.197, PHB 2024): exhaustion's disadvantage or penalty counts on it.
+    requestRoll(
+      "Death save",
+      "1d20",
+      (res) =>
+        set((c) => {
+          const { hp: back, ...deathSaves } = afterDeathSave(c.play.deathSaves, res.rolls[0] ?? 0, res.total, twentyFrom);
+          return { ...c, play: { ...c.play, deathSaves, ...(back ? { hp: back } : {}) } };
+        }),
+      { kind: "save" },
     );
   const pct = hpMax ? Math.max(0, Math.min(100, (hp / hpMax) * 100)) : 0;
   // Temporary hit points sit after the real ones in blue. If together they pass the maximum, the bar rescales.

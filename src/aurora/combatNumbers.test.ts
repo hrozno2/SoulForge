@@ -294,9 +294,10 @@ describe("combat numbers on the bundled free rules", () => {
     expect(sh.skills.find((s) => s.name === "athletics")!.bonus).toBe(-1 + 2);
     const form = formStats(r, beast, "wild shape");
     expect(form.skills.find((s) => s.name === "athletics")!.bonus).toBe(4 + 2);
-    // Untrained: the beast's bare modifier; the beast's own Perception stands when it is the higher.
+    // Untrained: the beast's bare modifier. Its Perception is a proficiency the druid gains with the form: Wisdom +3 and
+    // the druid's Proficiency Bonus, more than the stat block's +3.
     expect(form.skills.find((s) => s.name === "acrobatics")!.bonus).toBe(0);
-    expect(form.skills.find((s) => s.name === "perception")!.bonus).toBe(3);
+    expect(form.skills.find((s) => s.name === "perception")!.bonus).toBe(3 + 2);
     // Saves: Intelligence and Wisdom are the druid's (proficient); Strength is the beast's, with no proficiency.
     expect(form.saves.strength).toBe(4);
     expect(form.saves.wisdom).toBe(3 + 2);

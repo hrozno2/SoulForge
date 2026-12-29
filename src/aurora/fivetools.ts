@@ -3326,6 +3326,14 @@ export function creatureSpeed(sp: J): string {
   return plainWords(out.join(", "));
 }
 
+/** A creature's skills or saving throws in one line: {perception: "+3", stealth: "+4"} is "Perception +3, Stealth +4". */
+const creatureBonuses = (given: J | undefined, name: (x: string) => string): string =>
+  Object.entries((given ?? {}) as Record<string, unknown>)
+    .filter((x): x is [string, string] => typeof x[1] === "string")
+    .map(([k, v]) => `${name(k)} ${plainWords(v)}`)
+    .join(", ");
+const written = (key: string, value: string): Record<string, SetterValue> => (value ? { [key]: set(value) } : {});
+
 function convertMonster(m: J, ctx: Ctx): AElement {
   // A summoned creature's numbers are formulas over its summoner ("13 + PB (natural armor)", "5 + five times your
   // ranger level"), in "special"; the companion card works them out (forms.ts companionFormula). Read only as numbers,
@@ -3356,6 +3364,10 @@ function convertMonster(m: J, ctx: Ctx): AElement {
     charisma: set(mod(m.cha)),
     // Plain text: the data links words in these too ("unimpeded by magical {@variantrule Darkness|XPHB}", the 2024 Imp).
     senses: set(plainWords([...(m.senses ?? []), m.passive ? `passive Perception ${m.passive}` : ""].filter(Boolean).join(", "))),
+    // Its own skills and saving throws, as a stat block prints them ("Perception +3, Stealth +4"; "Dex +1 plus PB" on a
+    // creature that grows with its owner), which forms.ts works out. Unwritten, a wolf's Stealth was its Dexterity.
+    ...written("skills", creatureBonuses(m.skill, titleCase)),
+    ...written("saves", creatureBonuses(m.save, cap)),
     languages: set(plainWords((m.languages ?? []).join(", "))),
     challenge: set(String(m.cr?.cr ?? m.cr ?? "")),
     traits: set(traits),

@@ -3,6 +3,7 @@ import { companionHtml } from "../aurora/companion";
 import { needsAttunement, type Resolved } from "../aurora/engine";
 import { grantSource, headerInfo, preparePool, readySpells, type SheetData, featureTypesOf } from "../aurora/sheet";
 import { hitDiceLeft, hitDicePools } from "../aurora/rest";
+import { senseRange } from "../aurora/senses";
 import { ABILITY_IDS, ABILITY_LABEL, SKILL_ABILITY, itemLabel, type AbilityId, type InvItem } from "../aurora/character";
 
 export interface SpellRow {
@@ -469,7 +470,7 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     darkvision: (() => {
       const v = r.active.find((a) => a.el.type === "Vision" && /darkvision/i.test(a.el.name));
       if (!v) return "";
-      const ft = r.stats.get("darkvision:range");
+      const ft = senseRange("darkvision", r.active, (n) => r.stats.get(n));
       if (ft > 0) return `${ft} ft`;
       const m = `${v.el.name} ${v.el.description}`.match(/(\d+)\s*(?:ft|feet)/i);
       return m ? `${m[1]} ft` : "60 ft";

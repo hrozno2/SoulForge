@@ -9,6 +9,7 @@
 import { ADDITIONS_SOURCE } from "./additions";
 import { applyFoundry } from "./foundry";
 import { tableEffects } from "../engine/effects";
+import { applyItemText, type ItemDefenses, type ItemTextIds } from "./itemText";
 import { applyLore } from "./lore";
 import {
   applyArmorBonus,
@@ -1651,6 +1652,8 @@ interface Ctx {
   partGates?: { id: string; part: string; by: string }[];
   /** A subclass copied onto a class of another book: the copy's id and the class it is for (resolveSpellRefs). */
   copiedFor?: { subclass: string; classId: string; classSource: string }[];
+  /** The defenses each item's data lists, by its id: its text says which of them last (itemText.ts). */
+  itemDefenses?: Map<string, ItemDefenses>;
 }
 
 /**
@@ -1956,7 +1959,7 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
       } as ARule);
     if (m.stealth) setters.stealth = set("Disadvantage");
     if (t === "S") rules.push({ kind: "stat", name: "ac:shield", value: String(m.ac ?? 2), bonus: "shield" });
-    else if (m.ac) rules.push({ kind: "stat", name: "ac:armored:armor", value: String(m.ac) });
+    else if (m.ac) rules.push({ kind: "stat", name: "ac:armored:armor", value: String(m.ac), bonus: "armor" });
   }
   // Magic bonuses that apply while the item is worn or wielded.
   const bonus = (v: unknown) => (typeof v === "string" ? parseInt(v, 10) || 0 : Number(v) || 0);
@@ -1964,19 +1967,15 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
   // only two of the same item do not (DMG 2014 p.252 "Combining Game Effects"; PHB 2024, the same-name rule). All of
   // them shared one group before, so only the highest counted. The condition the item's text puts on its bonus
   // ("if you are wearing no armor and using no shield") is added by applyItemConditions.
-  if (m.bonusAc)
-    rules.push({
-      kind: "stat",
-      name: "ac:misc",
-      value: String(bonus(m.bonusAc)),
-      bonus: `item ${String(i.name)
-        .replace(/^[+-]\d+\s*/, "")
-        .toLowerCase()}`,
-    });
+  const own = `item ${String(i.name)
+    .replace(/^[+-]\d+\s*/, "")
+    .toLowerCase()}`;
+  if (m.bonusAc) rules.push({ kind: "stat", name: "ac:misc", value: String(bonus(m.bonusAc)), bonus: own });
   if (m.bonusSavingThrow)
-    for (const a of Object.values(ABIL)) rules.push({ kind: "stat", name: `${a}:save:misc`, value: String(bonus(m.bonusSavingThrow)) });
-  if (m.bonusSpellAttack) rules.push({ kind: "stat", name: "spellcasting:attack", value: String(bonus(m.bonusSpellAttack)) }); // the name Aurora content and the engine use
-  if (m.bonusSpellSaveDc) rules.push({ kind: "stat", name: "spellcasting:dc", value: String(bonus(m.bonusSpellSaveDc)) });
+    for (const a of Object.values(ABIL))
+      rules.push({ kind: "stat", name: `${a}:save:misc`, value: String(bonus(m.bonusSavingThrow)), bonus: own });
+  if (m.bonusSpellAttack) rules.push({ kind: "stat", name: "spellcasting:attack", value: String(bonus(m.bonusSpellAttack)), bonus: own }); // the name Aurora content and the engine use
+  if (m.bonusSpellSaveDc) rules.push({ kind: "stat", name: "spellcasting:dc", value: String(bonus(m.bonusSpellSaveDc)), bonus: own });
   // Charges, as Aurora's items keep them, and how they come back.
   if (m.charges !== undefined) setters.charges = set(plainWords(String(m.charges)));
   if (m.recharge) setters.recharge = set(`${m.recharge}${m.rechargeAmount ? ` (${stripTags(String(m.rechargeAmount))})` : ""}`);
@@ -1990,11 +1989,16 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
 
   if (m.bonusWeaponAttack)
     setters.attackBonus = set(String((parseInt(setters.attackBonus?.value ?? "0", 10) || 0) + bonus(m.bonusWeaponAttack)));
-  if (m.bonusProficiencyBonus) rules.push({ kind: "stat", name: "proficiency", value: String(bonus(m.bonusProficiencyBonus)) });
+  if (m.bonusProficiencyBonus) rules.push({ kind: "stat", name: "proficiency", value: String(bonus(m.bonusProficiencyBonus)), bonus: own });
   // A bonus to every ability check: every skill, and initiative (a Dexterity check).
   if (m.bonusAbilityCheck)
     for (const sk of [...SKILLS, "initiative"])
-      rules.push({ kind: "stat", name: sk === "initiative" ? "initiative" : `${sk}:misc`, value: String(bonus(m.bonusAbilityCheck)) });
+      rules.push({
+        kind: "stat",
+        name: sk === "initiative" ? "initiative" : `${sk}:misc`,
+        value: String(bonus(m.bonusAbilityCheck)),
+        bonus: own,
+      });
   // Speeds an item sets or adds: {static: {fly: 30}}, {bonus: {"*": 5}}, {equal: {fly: "walk"}}.
   const sp = m.modifySpeed as J | undefined;
   if (sp) {
@@ -2003,9 +2007,11 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
     // its own it was added on top: a Human in Boots of Striding and Springing walked 60 feet.
     for (const [mode, v] of Object.entries((sp.static as J) ?? {}))
       rules.push({ kind: "stat", name: mode === "walk" ? "innate speed" : `innate speed:${mode}`, value: String(v), bonus: "base" });
+    // A bonus to "speed" is one to every speed the wearer has: it gives none they lack, and a speed equal to walking
+    // has it already (stats.ts reads "innate speed:X:misc" so).
     for (const [mode, v] of Object.entries((sp.bonus as J) ?? {}))
       for (const md of mode === "*" ? ["walk", "climb", "fly", "swim", "burrow"] : [mode])
-        rules.push({ kind: "stat", name: md === "walk" ? "speed:misc" : `speed:${md}:misc`, value: String(v) });
+        rules.push({ kind: "stat", name: md === "walk" ? "speed:misc" : `innate speed:${md}:misc`, value: String(v), bonus: own });
     for (const [mode, v] of Object.entries((sp.equal as J) ?? {}))
       if (v === "walk") rules.push({ kind: "stat", name: `innate speed:${mode}`, value: "speed", bonus: "base" });
   }
@@ -2027,6 +2033,15 @@ function convertItem(raw: J, ctx: Ctx): AElement | null {
     (spellNames.length
       ? `<p><b>Spells:</b> ${esc(spellNames.map((x) => titleCase(plainName(String(x).split("|")[0].split("#")[0]))).join(", "))}</p>`
       : "");
+  if (m.resist || m.immune || m.conditionImmune || m.vulnerable)
+    (ctx.itemDefenses ??= new Map()).set(ftId("ITEM", i.name, i.source ?? m.source), {
+      resist: m.resist,
+      immune: m.immune,
+      conditionImmune: m.conditionImmune,
+      vulnerable: m.vulnerable,
+    });
+  // What is put in it weighs nothing on its bearer (a Bag of Holding, a Quiver of Ehlonna), by the data's own flag.
+  if (m.containerCapacity?.weightless) setters.weightless = set("true");
   return base(ftId("ITEM", i.name, i.source ?? m.source), i.name, type, srcName(ctx, i.source ?? m.source), {
     supports,
     setters,
@@ -5468,7 +5483,6 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     out.push(e);
   }
   for (const c of classes) convertClass(c, { cf, sc, sf }, ctx, out);
-  itemPlans(all, classes, ctx, out);
   // Foundry mechanics first, so the reference passes below also mend what they grant (Auran becomes Primordial).
   if (foundryFiles.length)
     applyFoundry(foundryFiles, out, ftId, (data, el) => [
@@ -5502,7 +5516,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("an item's bonus under the condition its text sets", applyItemConditions(out));
   noteCount("a companion's armor class bonus", applyCompanionBonus(out));
   applyTextDc(out);
-  applyTextStats(out, {
+  const textIds: ItemTextIds = {
     tool: (n) => toolId(n, out),
     weapon: (k) => weaponId(k, out),
     armor: (k) => ARMOR_IDS[k],
@@ -5514,7 +5528,8 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
         out.push(base(vid, `${cap(kind)} (${range} ft.)`, "Vision", "5etools", { compendiumHidden: true }));
       return vid;
     },
-  });
+  };
+  applyTextStats(out, textIds);
   gateTraitTwins(out);
   otherLanguageChoices(out);
   landResistances(out);
@@ -5541,6 +5556,16 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a later feature changes an earlier one's rest", applyRecoveryChanges(out));
   applyTextAttacks(out);
   noteCount("a later feature changes an attack's dice", applyTextDiceSteps(out));
+  noteCount("what an item's own text gives, and what it gives only for a time", applyItemText(out, textIds, ctx.itemDefenses ?? new Map()));
+  // After every reader of a feature's text: a plan holds its item's text, and only the item itself does what that says.
+  itemPlans(all, classes, ctx, out);
+  // An infusion's text is its wearer's too (Helm of Awareness: "While wearing this helmet, ..."): known, it gives nothing.
+  // Its own choice and the charges on its line stay.
+  for (const e of out)
+    if (e.supports.includes("opt-AI")) {
+      e.rules = e.rules.filter((r) => r.kind === "select" || (r.kind === "stat" && /:uses$/.test(r.name)));
+      delete e.attacks;
+    }
   resolveSpellRefs(out, spellIds, modernBook, ctx.copiedFor);
   // Expanded lists: each named spell carries the subclass's list tag ("sleep", "hex|xphb": by name, the book when
   // given; every edition's copy otherwise, and the choice's edition rule offers the right one).

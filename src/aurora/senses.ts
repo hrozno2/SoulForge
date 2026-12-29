@@ -5,6 +5,27 @@
  */
 const SENSE = /^(darkvision|blindsight|tremorsense|truesight)\b/i;
 
+/**
+ * How far a sense reaches: the longest of the character's own (its statistic and the ranges the entries are named with),
+ * and what an item adds to it ("if you already have darkvision, wearing the goggles increases its range by 60 feet"), or
+ * the item's own range where the character has none or a shorter one.
+ */
+export function senseRange(
+  sense: string,
+  active: readonly { el: { name: string; type: string }; root: string }[],
+  stat: (name: string) => number,
+): number {
+  const of = (item: boolean) =>
+    Math.max(
+      0,
+      ...active
+        .filter((a) => a.el.type === "Vision" && (a.root === "item") === item && SENSE.exec(a.el.name)?.[1]?.toLowerCase() === sense)
+        .map((a) => Number(/\((\d+) ?(?:ft|feet)\.?\)/i.exec(a.el.name)?.[1] ?? 0)),
+    );
+  const own = Math.max(stat(`${sense}:range`), of(false));
+  return own ? Math.max(own + stat(`${sense}:range:more`), of(true)) : of(true);
+}
+
 export interface SenseSource {
   /** The Vision element's name: "Darkvision", "Blindsight (10 ft.)", or something that is no ranged sense. */
   name: string;

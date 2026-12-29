@@ -209,12 +209,13 @@ describe("on the free rules", () => {
         "Your walking speed increases by 10 feet. If you have a climbing or swimming speed, this increase applies to that speed as well.",
       ).sort(),
     ).toEqual(["innate speed:climb:misc", "innate speed:misc", "innate speed:swim:misc"]);
-    const wings = srd.ofType("Magic Item").find((x) => x.name === "Wings of Flying" && /2014/.test(x.source))!;
+    // The cloak's 60 feet stand while it is worn (the Wings of Flying used here before last an hour at a time).
+    const cloak = srd.ofType("Magic Item").find((x) => x.name === "Cloak of the Manta Ray" && /2014/.test(x.source))!;
     const ch: Character = {
       ...of(srd, "Barbarian", /2014/, 5),
-      inventory: [{ uid: "w", id: wings.id, qty: 1, equipped: true, attuned: true } as never],
+      inventory: [{ uid: "w", id: cloak.id, qty: 1, equipped: true, attuned: true } as never],
     };
-    expect(resolve(ch, srd).stats.get("speed:fly")).toBe(70);
+    expect(resolve(ch, srd).stats.get("speed:swim")).toBe(70);
   });
   it("a card keeps what was saved when a book it needs is gone", () => {
     const ch = autoFill(of(srd, "Rogue", /2024/, 4), srd);

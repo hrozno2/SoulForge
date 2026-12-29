@@ -24,6 +24,7 @@ import {
   noteCount,
   textTally,
   applyTextUses,
+  castRestsFromText,
   separateClassUses,
   applyTextDiceSteps,
   setUnlimited,
@@ -5601,6 +5602,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a count on a use limited per creature", dropPerCreatureCounts(out));
   applySpellbookChoices(out);
   applyTextUses(out);
+  noteCount("the rest that brings a cast back", castRestsFromText(out));
   noteCount("a bonus to armor class under a condition", applyArmorBonus(out));
   noteCount("an item's bonus under the condition its text sets", applyItemConditions(out));
   noteCount("a companion's armor class bonus", applyCompanionBonus(out));
@@ -5671,10 +5673,12 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
             el.supports = [...el.supports, x.tag];
         continue;
       }
-      // "friends#c", "encode thoughts|ggr#c": a cantrip.
+      // "friends#c", "encode thoughts|ggr#c": a cantrip. A named book is one printing; the other edition's joins it, as
+      // with no book named: a 2014 Cleric with a 2025 dragonmark has its own Aid, a 2024 one with a Strixhaven
+      // background the newer Wither and Bloom.
       const [nm, book] = ref.toLowerCase().split("#")[0].split("|");
       for (const sp of spellIds[nm.trim()] ?? []) {
-        if (book && sp.source.toLowerCase() !== book) continue;
+        if (book && sp.source.toLowerCase() !== book && modernBook(sp.source) === modernBook(book)) continue;
         const el = out.find((e) => e.id === sp.id);
         if (el && !el.supports.includes(x.tag)) el.supports = [...el.supports, x.tag];
       }

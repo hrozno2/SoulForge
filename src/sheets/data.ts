@@ -608,7 +608,9 @@ function mergeSameName(list: { group: string; name: string; usage: string; text:
     }
     const into = out[i];
     if (f.text && !into.text.includes(f.text)) into.text = into.text ? `${into.text} ${f.text}` : f.text;
-    if (f.usage && !into.usage) into.usage = f.usage;
+    // Two classes' features of one name are counted apart (Harness Divine Power of a Cleric and of a Paladin): where the
+    // counts differ, both are printed.
+    if (f.usage && !into.usage.split(" and ").includes(f.usage)) into.usage = into.usage ? `${into.usage} and ${f.usage}` : f.usage;
   }
   return out;
 }

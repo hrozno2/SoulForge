@@ -487,6 +487,9 @@ export function recoveryFromText(text: string): string | undefined {
   if (/\bregain (?:any|all|the) expended uses?(?: of it)? with a long rest\b/i.test(text)) return "Long Rest";
   // "Once you perform the ritual, you can't do so again until you start a long rest" (Spirit Session).
   if (/\b(?:can't|cannot)\b[^.]*\bagain until you start a long rest\b/i.test(text)) return "Long Rest";
+  // The whole thing once a day, not one property of several: "Once used, the ring can't be used again until the next
+  // dawn" (the Spell-Refueling Ring infusion, beside infusions whose charges were counted).
+  if (/\bonce used, the [\w'’-]+ can't be used again until the next dawn\b/i.test(text)) return "Dawn";
   // An object filled at a long rest and used up: "The spell stays in the object until it's been used a number of times
   // equal to twice your Intelligence modifier" (Spell-Storing Item), "the spell vanishes from the scroll when you cast
   // it" (Master Scrivener).
@@ -665,6 +668,68 @@ function spellsCarryUses(el: AElement, out: AElement[]): boolean {
   if (own(el)) return true;
   const sets = el.rules.flatMap((r) => (r.kind === "select" && r.type === "Spell Set" ? [r.supports] : []));
   return sets.length > 0 && out.some((o) => o.type === "Spell Set" && o.supports.some((t) => sets.includes(t)) && own(o));
+}
+
+/**
+ * The rest that brings a counted cast back, where the text names a short one and the data says "daily": "you regain the
+ * ability to cast it in that way when you finish a Short or Long Rest" (Boon of Siberys, Fey Teleportation), and for one
+ * spell of two in the Legacy of Minauros (Tenser's floating disk; arcane lock is once a long rest). A spell's sentences
+ * run from the one that names it to the next that names another; the words of all the text speak for a spell it does
+ * not name, or a chosen one, when they name no other rest. A text that limits nothing gives no count: the 2014 Ritual
+ * Caster's book is cast as rituals, Quicksmithing's effects as often as wanted. Returns how many it changed.
+ */
+export function castRestsFromText(out: AElement[]): number {
+  let n = 0;
+  const LONG = /^(.*)\/Long Rest$/;
+  const nameOf = (r: ARule) =>
+    String((r as { id?: string }).id).startsWith("SPELLREF:")
+      ? String((r as { id: string }).id)
+          .slice(9)
+          .split("|")[0]
+      : undefined;
+  const usesOf = (r: ARule) => ((r.kind === "grant" || r.kind === "select") && r.type === "Spell" ? r.uses : undefined);
+  for (const el of out) {
+    if (el.origin !== "5etools" || !["Feat", "Race", "Sub Race", "Spell Set"].includes(el.type)) continue;
+    if (!el.rules.some((r) => LONG.test(usesOf(r) ?? ""))) continue;
+    const speaker =
+      el.type === "Spell Set"
+        ? out.find(
+            (o) =>
+              o.type === "Feat" && o.rules.some((r) => r.kind === "select" && r.type === "Spell Set" && el.supports.includes(r.supports)),
+          )
+        : el;
+    if (!speaker) continue;
+    const text = plain(textOf(speaker)).replace(/[’]/g, "'");
+    const unlimited = /\brests?\b|\bdawn\b|\bper day\b/i.test(text)
+      ? undefined
+      : /\bspells that you can cast as rituals\b/i.test(text)
+        ? { uses: undefined }
+        : /\ba 1st-level spell that has the ritual tag\b/i.test(text)
+          ? { uses: "At will" }
+          : undefined;
+    if (!unlimited && !/\bshort or long rest\b/i.test(text)) continue;
+    const sentences = text.toLowerCase().split(/(?<=[.!])\s+/);
+    const names = el.rules.flatMap((r) => (r.kind === "grant" && r.type === "Spell" ? (nameOf(r) ?? []) : []));
+    // The sentences that speak of a cast coming back.
+    const casts = (of: string[]) => of.filter((x) => /\brest\b/.test(x) && /\bcast\b|\bdo so\b/.test(x));
+    const short = (of: string[]) => of.length > 0 && of.every((x) => /\bfinish a short or long rest\b/.test(x));
+    el.rules = el.rules.map((r) => {
+      const m = LONG.exec(usesOf(r) ?? "");
+      if (!m) return r;
+      if (unlimited) {
+        n++;
+        return { ...r, ...unlimited } as ARule;
+      }
+      const name = r.kind === "grant" ? nameOf(r) : undefined;
+      const from = name ? sentences.findIndex((x) => x.includes(name)) : -1;
+      const next = from < 0 ? -1 : sentences.findIndex((x, i) => i > from && names.some((o) => o !== name && x.includes(o)));
+      const own = from < 0 ? [] : casts(sentences.slice(from, next < 0 ? undefined : next));
+      if (!short(own.length ? own : casts(sentences))) return r;
+      n++;
+      return { ...r, uses: `${m[1]}/Short Rest` } as ARule;
+    });
+  }
+  return n;
 }
 
 /** The text lets a spell be cast without a slot, or once, until a rest. */

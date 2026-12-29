@@ -61,8 +61,13 @@ describe("reading a character from a file or the library (the audit's S6)", () =
   });
 
   it("fills in what an older save lacks without calling it damage", () => {
-    const { character, repaired } = sanitizeCharacter({ version: 2, name: "Old", classes: [{ classId: "X", level: 3 }] });
+    // As v0.3.0 wrote it, before custom bonuses and counters existed. (A file with no play state or coins at all, which
+    // stood here until 2026-12-29, is one no version ever wrote: missingParts.test.ts.)
+    const { customStats: _c, resources: _r, ...older } = newCharacter();
+    const { character, repaired } = sanitizeCharacter({ ...older, name: "Old", classes: [{ classId: "X", level: 3 }] });
     expect(repaired).toEqual([]);
+    expect(character.customStats).toEqual([]);
+    expect(character.resources).toEqual([]);
     expect(character.play.deathSaves).toEqual({ success: 0, fail: 0 });
     expect(character.coins.gp).toBe(0);
     expect(character.inventory).toEqual([]);

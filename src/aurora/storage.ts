@@ -1,4 +1,5 @@
-import { isKeptContent, type KeptContent } from "./keptContent";
+import { logEvent } from "../logbook";
+import { readKept, type KeptContent } from "./keptContent";
 import type { CardFacts } from "./cardFacts";
 import type { Character } from "./character";
 import type { FileCache, SourceConfig } from "./sources";
@@ -315,7 +316,43 @@ export interface TrashedRecord {
 }
 export const TRASH_DAYS = 30;
 const TRASH_KEY = "trash";
+/** What was kept for a deleted character, by its id, apart from what is kept for one of that id in the library. */
+const TRASH_KEPT = "trashed-kept:";
 const fresh = (t: TrashedRecord[], now = Date.now()) => t.filter((x) => now - x.deleted < TRASH_DAYS * 86400000);
+
+/**
+ * "Recently deleted" as stored, each entry that holds a character: one entry that was null made the list unreadable
+ * and stopped every delete (F62). An entry that lost its own number or its date is still one: it gets a number, and
+ * counts as deleted today. What is no character at all is left out, and the log says so.
+ */
+async function readTrash(meta: IDBObjectStore): Promise<TrashedRecord[]> {
+  const v = (await wrap(meta.get(TRASH_KEY))) as unknown;
+  if (v === undefined) return [];
+  const out: TrashedRecord[] = [];
+  let lost = Array.isArray(v) ? 0 : 1;
+  (Array.isArray(v) ? (v as (Partial<TrashedRecord> | null)[]) : []).forEach((x, i) => {
+    const rec = x && typeof x === "object" ? (x.rec as Partial<CharacterRecord> | null | undefined) : undefined;
+    if (!rec || typeof rec !== "object" || !rec.data || typeof rec.data !== "object") {
+      lost++;
+      return;
+    }
+    const text = (t: unknown, d: string) => (typeof t === "string" ? t : d);
+    out.push({
+      ...x,
+      deleted: Number.isFinite(x!.deleted) ? x!.deleted! : Date.now(),
+      rec: {
+        ...rec,
+        id: text(rec.id, "") || `recovered-${i}`,
+        name: text(rec.name, text((rec.data as Partial<Character>).name, "")),
+        summary: text(rec.summary, ""),
+        updated: Number.isFinite(rec.updated) ? rec.updated! : 0,
+        data: rec.data,
+      },
+    });
+  });
+  if (lost) logEvent("save", `Recently deleted: ${lost} ${lost === 1 ? "entry" : "entries"} could not be read and left out`);
+  return out;
+}
 
 /**
  * Deletes a character into "Recently deleted": the record leaves the library and joins the trash in one transaction,
@@ -328,9 +365,17 @@ export async function trashCharacter(id: string, at = Date.now()): Promise<void>
   const meta = tx.objectStore("meta");
   // Whole, with its picture: the trash is where it lives until it is restored or forgotten.
   const rec = await takeCharacter(tx, id);
-  const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
+  const trash = await readTrash(meta);
   if (rec) {
-    meta.put(fresh([{ rec, deleted: at }, ...trash.filter((x) => x.rec.id !== id)]), TRASH_KEY);
+    const all = [{ rec, deleted: at }, ...trash.filter((x) => x.rec.id !== id)];
+    const stay = fresh(all);
+    meta.put(stay, TRASH_KEY);
+    // What it stands on goes along (F60: kept by the id alone, a restored older copy wrote its own over it). The copy
+    // kept for the library stays too, for a version of the app that looks there.
+    const kept = await wrap(meta.get(KEPT + id));
+    if (kept !== undefined) meta.put(kept, TRASH_KEPT + id);
+    else meta.delete(TRASH_KEPT + id);
+    for (const x of all) if (!stay.includes(x)) meta.delete(TRASH_KEPT + x.rec.id);
     dropCharacter(tx, id);
   }
   await finished;
@@ -339,7 +384,7 @@ export async function trashCharacter(id: string, at = Date.now()): Promise<void>
 /** "Recently deleted", newest first. */
 export async function listTrash(): Promise<TrashedRecord[]> {
   const db = await openDb();
-  const trash = ((await wrap(db.transaction("meta").objectStore("meta").get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
+  const trash = await readTrash(db.transaction("meta").objectStore("meta"));
   return fresh(trash).sort((a, b) => b.deleted - a.deleted);
 }
 
@@ -349,7 +394,7 @@ export async function restoreTrashed(id: string): Promise<void> {
   const tx = db.transaction([...characterStores(db), "meta"], "readwrite");
   const finished = done(tx);
   const meta = tx.objectStore("meta");
-  const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
+  const trash = await readTrash(meta);
   const hit = trash.find((x) => x.rec.id === id);
   if (hit) {
     // A character of this id may be in the library again (a restore put an older copy back while this one was still
@@ -357,6 +402,11 @@ export async function restoreTrashed(id: string): Promise<void> {
     const here = await takeCharacter(tx, id);
     await putCharacter(tx, hit.rec);
     meta.put([...(here ? [{ rec: here, deleted: Date.now() }] : []), ...trash.filter((x) => x.rec.id !== id)], TRASH_KEY);
+    // And so does what is kept for each. An entry from before 2026-12-29 has none of its own: what is there is its.
+    const [own, theirs] = [await wrap(meta.get(TRASH_KEPT + id)), await wrap(meta.get(KEPT + id))];
+    if (own !== undefined) meta.put(own, KEPT + id);
+    if (here && theirs !== undefined) meta.put(theirs, TRASH_KEPT + id);
+    else meta.delete(TRASH_KEPT + id);
   }
   await finished;
 }
@@ -364,16 +414,25 @@ export async function restoreTrashed(id: string): Promise<void> {
 /**
  * A character a restore put back in the library is no longer deleted: its entry leaves "Recently deleted". Not when
  * the deleted copy is newer than the one put back (last saved after `updated`): it holds changes that one does not,
- * so it stays where it can be restored from. What is kept for the character stays either way.
+ * so it stays where it can be restored from, with what is kept for it. Call it before the content kept for the restored
+ * copy is written (keptStore.put): what is kept for a deleted copy is set apart here if it was not yet.
  */
 export async function untrash(id: string, updated: number): Promise<void> {
   const db = await openDb();
   const tx = db.transaction("meta", "readwrite");
   const finished = done(tx);
   const meta = tx.objectStore("meta");
-  const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
+  const trash = await readTrash(meta);
   const rest = trash.filter((x) => !(x.rec.id === id && x.rec.updated <= updated));
-  if (rest.length < trash.length) meta.put(rest, TRASH_KEY);
+  if (rest.length < trash.length) {
+    meta.put(rest, TRASH_KEY);
+    meta.delete(TRASH_KEPT + id);
+  } else if (rest.some((x) => x.rec.id === id) && (await wrap(meta.get(TRASH_KEPT + id))) === undefined) {
+    // It stays, from before what is kept went along with it: what is kept under the id is its, and about to be
+    // written over by the one put back.
+    const kept = await wrap(meta.get(KEPT + id));
+    if (kept !== undefined) meta.put(kept, TRASH_KEPT + id);
+  }
   await finished;
 }
 
@@ -383,7 +442,8 @@ export async function purgeTrashed(id: string): Promise<void> {
   const tx = db.transaction(["characters", "meta"], "readwrite");
   const finished = done(tx);
   const meta = tx.objectStore("meta");
-  const trash = ((await wrap(meta.get(TRASH_KEY))) as TrashedRecord[] | undefined) ?? [];
+  const trash = await readTrash(meta);
+  meta.delete(TRASH_KEPT + id);
   meta.put(
     trash.filter((x) => x.rec.id !== id),
     TRASH_KEY,
@@ -509,8 +569,13 @@ export const backupStore = {
 const KEPT = "kept:";
 export const keptStore = {
   async get(id: string): Promise<KeptContent | undefined> {
-    const v = await metaStore.get<unknown>(KEPT + id);
-    return isKeptContent(v) ? v : undefined;
+    return (await keptStore.read(id)).kept;
+  },
+  /** The same, and in words what of it could not be read: what can be read is never lost with it (F59). */
+  async read(id: string): Promise<{ kept?: KeptContent; damage?: string }> {
+    const out = readKept(await metaStore.get<unknown>(KEPT + id));
+    if (out.damage) logEvent("save", `the rules content kept for a character (${id}): ${out.damage}`);
+    return out;
   },
   put: (id: string, kept: KeptContent): Promise<void> => metaStore.put(KEPT + id, kept),
   /** The ids of the characters that have theirs. */

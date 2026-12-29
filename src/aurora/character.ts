@@ -408,6 +408,55 @@ export function normalizeCharacter(raw: Partial<Character>): Character {
 
 type Obj = Record<string, unknown>;
 
+/**
+ * The parts every release has written since this format began (v0.3.0): the part's name for the report, and what stands
+ * there when it is missing. One that is missing was lost, not left out by an older version, so it is named like any
+ * other damage. A part added later (`customStats`, `resources`, every optional one) is not here: an older file that
+ * lacks it is sound. `play.deathSaves` and the like are parts within parts.
+ */
+const ALWAYS_WRITTEN: Record<string, [part: string, now: string]> = {
+  name: ["name", "now empty"],
+  playerName: ["player name", "now empty"],
+  xp: ["experience", "set to 0"],
+  classes: ["classes", "the character has no class"],
+  abilityBase: ["ability scores", "all six are back at 8"],
+  abilityMethod: ["ability score method", "set to pointbuy"],
+  selections: ["choices", "every choice is open again"],
+  options: ["options", "none are on"],
+  extras: ["added content", "none is added"],
+  hpMode: ["hit point method", "set to the fixed average"],
+  hpRolls: ["hit point rolls", "none are recorded"],
+  prepared: ["prepared spells", "none are prepared"],
+  inventory: ["inventory", "now empty"],
+  coins: ["coins", "now none"],
+  attacks: ["attacks", "none are added by hand"],
+  companions: ["companions", "now none"],
+  info: ["details", "now empty"],
+  notes: ["notes", "now empty"],
+  play: ["play state", "hit points, slots and uses spent are back at full"],
+  sources: ["books", "every book is in use"],
+  "play.hp": ["hit points", "back at full"],
+  "play.tempHp": ["temporary hit points", "set to 0"],
+  "play.inspiration": ["inspiration", "read as no"],
+  "play.slotsUsed": ["spell slots used", "none are spent"],
+  "play.hitDiceUsed": ["hit dice used", "none are spent"],
+  "play.conditions": ["conditions", "now none"],
+  "play.deathSaves": ["death saves", "none are marked"],
+  "play.deathSaves.success": ["death saves", "none are marked"],
+  "play.deathSaves.fail": ["death saves", "none are marked"],
+  "play.featureUses": ["feature uses", "none are spent"],
+};
+
+/**
+ * Whether a file is a character as saved: it says so (`version` 2 or later), or that number is damaged or gone and the
+ * parts only a character has are there. A file of an older format says so with a lower number, and is none.
+ */
+export function looksLikeCharacter(v: unknown): boolean {
+  if (!isObj(v)) return false;
+  if (typeof v.version === "number") return v.version >= 2;
+  return [v.abilityBase, v.selections, v.play, v.info].filter(isObj).length + (Array.isArray(v.classes) ? 1 : 0) >= 2;
+}
+
 /** One thing a damaged file had wrong: the part of the character, and what exactly was wrong and what was done. */
 export interface Damage {
   part: string;
@@ -441,6 +490,12 @@ const WORD: Record<string, string> = {
   damageType: "damage type",
   bonusAdjust: "bonus adjustment",
   hidden: "hidden mark",
+  qty: "quantity",
+  equipped: "equipped mark",
+  attuned: "attuned mark",
+  proficient: "proficiency mark",
+  maxHp: "most hit points",
+  current: "current count",
   ammoUid: "ammunition",
   creatureId: "creature",
   ownHp: "own hit points mark",
@@ -454,6 +509,18 @@ const WORD: Record<string, string> = {
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/**
+ * A value of the wrong kind that says plainly what it is, as the kind it should be (a level of "5", a choice that is
+ * one id and not a list of one, a list written as an object with its places as keys: other programs and hand edits
+ * write these). Undefined when it does not say. What is read this way is still named in the report.
+ */
+const numberIn = (v: unknown): number | undefined => (typeof v === "string" && /^\s*[+-]?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : undefined);
+const listIn = (v: unknown): unknown[] | undefined => {
+  if (typeof v === "string") return /^ID_\S+$/.test(v) ? [v] : undefined;
+  if (!isObj(v)) return undefined;
+  const keys = Object.keys(v);
+  return keys.length && keys.every((k) => /^\d+$/.test(k)) ? keys.sort((a, b) => Number(a) - Number(b)).map((k) => v[k]) : undefined;
+};
 
 /**
  * A character from anything read off a disk or a file (docs/AUDIT-2026-11-10.md, S6): every field the app reads has
@@ -489,6 +556,30 @@ export function sanitizeCharacter(
       "the file's format",
       `saved by a newer Soul Forge (format ${o.version}); opened as far as this version understands it, and what it does not know is kept as it is`,
     );
+  if (isObj(raw) && !isNum(o.version))
+    fix("the file's format", `its number was ${show(o.version)}; read as format 2, the one this version writes`);
+  // A part that is not there at all, of those every release has written (F61: a file without its classes opened as a
+  // character with none, and nothing was said). Of a part that is missing or no part at all, only that is said.
+  if (isObj(raw)) {
+    const missing = (holder: unknown, key: string, part: string, detail: string) => {
+      if (isObj(holder) && holder[key] === undefined) fix(part, detail);
+    };
+    for (const [path, [part, now]] of Object.entries(ALWAYS_WRITTEN)) {
+      const keys = path.split(".");
+      const last = keys.pop()!;
+      const holder = keys.reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), o);
+      missing(
+        holder,
+        last,
+        part,
+        `${keys.length > 1 ? `the number ${last === "fail" ? "failed" : "passed"} was ` : ""}missing from the file; ${now}`,
+      );
+    }
+    for (const a of ABILITY_IDS)
+      missing(o.abilityBase, a, "ability scores", `${cap(a)} was missing from the file; set to ${base.abilityBase[a]}`);
+    for (const k of Object.keys(base.coins)) missing(o.coins, k, "coins", `${k} was missing from the file; set to 0`);
+    for (const k of Object.keys(base.info)) missing(o.info, k, "details", `${k} was missing from the file; now empty`);
+  }
 
   const str = (v: unknown, d: string, what: string, label = what) =>
     typeof v === "string" ? v : (v !== undefined && fix(what, `${label} was ${show(v)}, not text; now ${d ? `"${d}"` : "empty"}`), d);
@@ -501,6 +592,11 @@ export function sanitizeCharacter(
   };
   const num = (v: unknown, d: number, what: string, min = -Infinity, max = Infinity, label = what) => {
     if (!isNum(v)) {
+      const said = numberIn(v);
+      if (said !== undefined && said >= min && said <= max) {
+        fix(what, `${label} was the text ${show(v)}; read as ${said}`);
+        return said;
+      }
       if (v !== undefined) fix(what, `${label} was ${show(v)}, not a number; set to ${d}`);
       return d;
     }
@@ -511,8 +607,15 @@ export function sanitizeCharacter(
     }
     return v;
   };
+  /** A list, also when it is written as one id or with its places as keys; anything else as it came. */
+  const asList = (v: unknown, what: string): unknown => {
+    const said = Array.isArray(v) ? undefined : listIn(v);
+    if (said) fix(what, `was ${show(v)}, not a list; read as a list of ${said.length}`);
+    return said ?? v;
+  };
   const strings = (v: unknown, what: string): string[] => {
     if (v === undefined) return [];
+    v = asList(v, what);
     if (!Array.isArray(v)) {
       fix(what, `was ${show(v)}, not a list; now empty`);
       return [];
@@ -535,8 +638,17 @@ export function sanitizeCharacter(
       return {};
     }
     const out: Record<string, T> = {};
-    for (const [k, x] of Object.entries(v)) {
-      const y = value(x);
+    for (const [k, was] of Object.entries(v)) {
+      let x = was;
+      let y = value(x);
+      if (y === undefined) {
+        const said = numberIn(x) ?? listIn(x);
+        y = said === undefined ? undefined : value(said);
+        if (y !== undefined) {
+          fix(what, `${label(k)}: was ${show(x)}; read as ${show(y)}`);
+          x = said;
+        }
+      }
       if (y === undefined) fix(what, `${label(k)}: was ${show(x)}; removed`);
       else {
         if (Array.isArray(x) && Array.isArray(y) && y.length < x.length)
@@ -550,6 +662,7 @@ export function sanitizeCharacter(
   const finite = (x: unknown) => (isNum(x) ? x : undefined);
   const objects = (v: unknown, what: string): Obj[] => {
     if (v === undefined) return [];
+    v = asList(v, what);
     if (!Array.isArray(v)) {
       fix(what, `was ${show(v)}, not a list; now empty`);
       return [];
@@ -581,6 +694,12 @@ export function sanitizeCharacter(
     const out = { ...x };
     for (const [k, kind] of Object.entries(kinds)) {
       const v = out[k];
+      const said = kind === "number" ? numberIn(v) : undefined;
+      if (said !== undefined) {
+        fix(what, `${label}: its ${WORD[k] ?? k} was the text ${show(v)}; read as ${said}`);
+        out[k] = said;
+        continue;
+      }
       if (v === undefined || (kind === "text" ? typeof v === "string" : kind === "number" ? isNum(v) : typeof v === "boolean")) continue;
       fix(what, `${label}: its ${WORD[k] ?? k} was ${show(v)}, not ${kind === "number" ? "a number" : kind}; removed`);
       delete out[k];
@@ -592,6 +711,16 @@ export function sanitizeCharacter(
     if (typeof v === "string" && (empty || v)) return v;
     if (v !== undefined) fix(what, `${label}: its entry number was ${show(v)}; given a new one`);
     return uid();
+  };
+
+  /** The numbers an entry cannot be without, read where they are written as text; the entry as it is otherwise. */
+  const numbersRead = (x: Obj, keys: string[], what: string): Obj => {
+    const text = keys.filter((k) => numberIn(x[k]) !== undefined);
+    if (!text.length) return x;
+    const name = typeof x.name === "string" && x.name ? x.name : typeof x.stat === "string" ? `the bonus to ${x.stat}` : "an entry";
+    for (const k of text)
+      fix(what, `${name}: its ${k === "max" ? "maximum" : (WORD[k] ?? k)} was the text ${show(x[k])}; read as ${numberIn(x[k])}`);
+    return { ...x, ...Object.fromEntries(text.map((k) => [k, numberIn(x[k])])) };
   };
 
   const kept = (list: Obj[], ok: (x: Obj) => boolean, what: string) => {
@@ -624,7 +753,8 @@ export function sanitizeCharacter(
       );
       continue;
     }
-    let level = isNum(c.level) ? Math.round(c.level) : 1;
+    const said = isNum(c.level) ? c.level : numberIn(c.level);
+    let level = said === undefined ? 1 : Math.round(said);
     const room = 20 - levels;
     if (room < 1) {
       fix("class levels", `${nm(c.classId)} was removed: the classes before it already have 20 levels`);
@@ -663,8 +793,8 @@ export function sanitizeCharacter(
     hp:
       playIn.hp === null || playIn.hp === undefined
         ? null
-        : isNum(playIn.hp)
-          ? playIn.hp
+        : isNum(playIn.hp) || numberIn(playIn.hp) !== undefined
+          ? num(playIn.hp, 0, "hit points", -Infinity, Infinity, "current hit points")
           : (fix("hit points", `current hit points were ${show(playIn.hp)}; back at full`), null),
     tempHp: num(playIn.tempHp, 0, "temporary hit points", 0),
     inspiration: yes(playIn.inspiration, "inspiration"),
@@ -677,7 +807,7 @@ export function sanitizeCharacter(
   if (playIn.exhaustion !== undefined) play.exhaustion = num(playIn.exhaustion, 0, "exhaustion", 0, 10);
   if (playIn.wildShape !== undefined) {
     // A form is its name and its hit points: without them there is no form to be in. Its other parts are optional.
-    const form = playIn.wildShape;
+    const form = isObj(playIn.wildShape) ? numbersRead(playIn.wildShape, ["hp", "maxHp"], "wild shape") : playIn.wildShape;
     if (!isObj(form)) {
       fix("wild shape");
       delete play.wildShape;
@@ -725,10 +855,16 @@ export function sanitizeCharacter(
       fix("inventory", `${of}: the name given to it was ${show(x.name)}; now "Item"`);
     return { ...x, name: (typeof x.name === "string" && x.name) || "Item" } as InvItem["custom"];
   };
+  /** The parts each entry has always been written with, named where an entry lacks one (ALWAYS_WRITTEN, one level down). */
+  const lacks = (x: Obj, what: string, name: string, parts: Record<string, string>) => {
+    for (const [k, now] of Object.entries(parts))
+      if (x[k] === undefined) fix(what, `${name}: its ${WORD[k] ?? k} was missing from the file; ${now}`);
+  };
   /** The inventory's readable entries, with nothing said: what is wrong with the list is named once, where it is read. */
   const itemsIn: Obj[] = Array.isArray(o.inventory) ? o.inventory.filter(isObj) : [];
   const inventory = objects(o.inventory, "inventory").map((it) => {
     const name = itemName(it);
+    lacks(it, "inventory", name, { qty: "set to 1", equipped: "read as no", attuned: "read as no" });
     // The rest of an entry, each in its own kind or not at all: a label that is not text broke the exports, found by
     // the engine fuzz (2026-11-23). Each part left out is named (its container, bonus and notes were not).
     const rest = partsOf(it, "inventory", name, { container: "text", magic: "number", pending: "text", notes: "text" });
@@ -778,12 +914,14 @@ export function sanitizeCharacter(
     options: strings(o.options, "options"),
     extras: strings(o.extras, "added content"),
     sources: strings(o.sources, "books"),
-    customStats: kept(objects(o.customStats, "custom bonuses"), (c) => typeof c.stat === "string" && isNum(c.value), "custom bonuses").map(
-      (c) => ({
-        ...partsOf(c, "custom bonuses", `the bonus to ${String(c.stat)}`, { note: "text" }),
-        id: entryId(c.id, "custom bonuses", `the bonus to ${String(c.stat)}`),
-      }),
-    ) as Character["customStats"],
+    customStats: kept(
+      objects(o.customStats, "custom bonuses").map((c) => numbersRead(c, ["value"], "custom bonuses")),
+      (c) => typeof c.stat === "string" && isNum(c.value),
+      "custom bonuses",
+    ).map((c) => ({
+      ...partsOf(c, "custom bonuses", `the bonus to ${String(c.stat)}`, { note: "text" }),
+      id: entryId(c.id, "custom bonuses", `the bonus to ${String(c.stat)}`),
+    })) as Character["customStats"],
     hpMode:
       o.hpMode === "roll"
         ? "roll"
@@ -802,6 +940,14 @@ export function sanitizeCharacter(
     // read is put at its default and named (only the list was looked at; a name that was a number went to the sheet).
     attacks: objects(o.attacks, "attacks").map((a) => {
       const name = str(a.name, "Attack", "attacks", "an attack's name");
+      lacks(a, "attacks", name, {
+        name: `now "Attack"`,
+        ability: "set to Strength",
+        proficient: "read as no",
+        damage: "now empty",
+        damageType: "now empty",
+        bonus: "set to 0",
+      });
       return {
         ...partsOf(a, "attacks", name, { notes: "text" }),
         uid: entryId(a.uid, "attacks", name),
@@ -824,7 +970,7 @@ export function sanitizeCharacter(
           : (c.id !== undefined && fix("companions", `${String(c.name)}: what it is was ${show(c.id)}; kept as one of your own`), ""),
     })) as CompanionEntry[],
     resources: kept(
-      objects(o.resources, "counters"),
+      objects(o.resources, "counters").map((x) => numbersRead(x, ["current", "max"], "counters")),
       (x) => typeof x.name === "string" && isNum(x.current) && isNum(x.max),
       "counters",
     ).map((x) => ({
@@ -1024,7 +1170,7 @@ export function repairReportText(damage: Damage[], file = "", when = new Date())
   const parts = [...new Set(damage.map((d) => d.part))];
   const lines = [
     `Repair report${file ? `: ${file}` : ""}, ${when.toLocaleDateString()}`,
-    `${parts.length === 1 ? "One part" : `${parts.length} parts`} of this character could not be read. Everything else is as it was saved.`,
+    `${parts.length === 1 ? "One part" : `${parts.length} parts`} of this character could not be read or ${parts.length === 1 ? "was" : "were"} missing. Everything else is as it was saved.`,
     "",
   ];
   const said = new Set<string>();

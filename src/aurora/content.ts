@@ -1,4 +1,4 @@
-import { isKeptContent } from "./keptContent";
+import { readKept } from "./keptContent";
 import { browserXml, parseElementsXml, type XmlApi } from "./parse";
 import { logEvent } from "../logbook";
 import { ARegistry } from "./registry";
@@ -96,9 +96,9 @@ export async function buildRegistry(
       const texts = await readFiles(urls);
       for (const u of urls) {
         try {
-          const kept: unknown = JSON.parse(texts.get(u) ?? "");
-          if (isKeptContent(kept)) reg.addElements(kept.elements);
-          else errors.push(`${u}: not kept content`);
+          const { kept, damage } = readKept(JSON.parse(texts.get(u) ?? ""));
+          if (kept) reg.addElements(kept.elements);
+          if (damage || !kept) errors.push(`${source.name}: ${damage ?? "not kept content"}`);
         } catch (e) {
           errors.push(`${u}: ${(e as Error).message}`);
         }

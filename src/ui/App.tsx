@@ -48,7 +48,7 @@ import { MoveDialog } from "./MoveDialog";
 import { SheetGlance } from "./SheetGlance";
 import { cardFacts } from "../aurora/cardFacts";
 import { idbFileCache, keptStore, trashCharacter } from "../aurora/storage";
-import { keptAsSource, keptContentOf, keptMatters, lacking, withGone, type KeptContent } from "../aurora/keptContent";
+import { keptAsSource, keptContentOf, keptDamageNote, keptMatters, lacking, withGone, type KeptContent } from "../aurora/keptContent";
 import { updatedRecord } from "./moveAll";
 import { moveOffered, standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { holdsAurora } from "../aurora/sourceFamily";
@@ -277,7 +277,18 @@ export function App() {
   useEffect(() => {
     let live = true;
     const reg = content.reg;
-    if (goneIds) void keptStore.get(id).then((kept) => live && setKeptRead({ id, gone: goneIds, reg, kept }));
+    if (goneIds)
+      void keptStore.read(id).then(({ kept, damage }) => {
+        if (!live) return;
+        setKeptRead({ id, gone: goneIds, reg, kept });
+        // What cannot be read of it is named to the player once, in the repair report: some of what the character
+        // stands on may have no text or numbers until its book is loaded again.
+        if (damage)
+          setCharacter((c) => {
+            const note = keptDamageNote(damage);
+            return c.repairReport?.includes(note) ? c : { ...c, repairReport: [note, c.repairReport].filter(Boolean).join("\n\n") };
+          });
+      });
     return () => {
       live = false;
     };

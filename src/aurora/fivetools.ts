@@ -5731,6 +5731,8 @@ function resolveSpellRefs(
   // Burning Hands). The features under each copy for a 2024 class, with those classes.
   const byId = new Map(out.map((e) => [e.id, e]));
   const under2024 = new Map<string, Set<string>>();
+  const offered = new Map<string, string[]>();
+  for (const e of out) if (e.type !== "Spell") for (const t of e.supports) (offered.get(t) ?? offered.set(t, []).get(t)!).push(e.id);
   for (const x of copiedFor) {
     if (!modernBook(x.classSource)) continue;
     const queue = [x.subclass];
@@ -5740,7 +5742,13 @@ function resolveSpellRefs(
       if (seen.has(id)) continue;
       seen.add(id);
       if (id !== x.subclass) (under2024.get(id) ?? under2024.set(id, new Set()).get(id)!).add(x.classId);
-      for (const r of byId.get(id)?.rules ?? []) if (r.kind === "grant" && /Feature/.test(r.type)) queue.push(r.id);
+      for (const r of byId.get(id)?.rules ?? []) {
+        if (r.kind === "grant" && /Feature/.test(r.type)) queue.push(r.id);
+        // What its choices offer too: the Divine Soul's affinities, the disciplines of the Four Elements, the Path of
+        // the Giant's cantrips.
+        if (r.kind === "select" && /Feature|^Training Option$|^Spell Set$/.test(r.type))
+          queue.push(...r.supports.split("|").flatMap((x) => (byId.has(x) ? [x] : (offered.get(x) ?? []))));
+      }
     }
   }
   for (const el of out) {
@@ -5756,7 +5764,11 @@ function resolveSpellRefs(
       const list = spellIds[name] ?? [];
       const modern = modernBook(rules || owner);
       const core = modern ? "xphb" : "phb";
+      // Under a 2024 class, a 2014 subclass's spell named with its older book is the 2024 printing where it has one
+      // (Tasha's Summon Aberration, Mind Sliver and Summon Construct, reprinted in the 2024 Player's Handbook).
+      const reprinted = modern && !modernBook(owner) && src && !modernBook(src);
       return (
+        (reprinted ? (list.find((x) => x.source === core) ?? list.find((x) => modernBook(x.source))) : undefined) ??
         list.find((x) => src && x.source === src) ??
         (modernBook(owner) === modern ? list.find((x) => x.source === owner) : undefined) ??
         list.find((x) => x.source === core) ??
@@ -5782,7 +5794,7 @@ function resolveSpellRefs(
       const classes = [...(under2024.get(el.id) ?? [])];
       const [name, src, , rules] = String(r.id).slice(9).split("|");
       const newer =
-        classes.length && !src && !rules && !modernBook(hit.source)
+        classes.length && !(src && modernBook(src)) && !rules && !modernBook(hit.source)
           ? ((spellIds[name] ?? []).find((x) => x.source === "xphb") ?? (spellIds[name] ?? []).find((x) => modernBook(x.source)))
           : undefined;
       if (!newer) return [{ ...r, id: hit.id }];

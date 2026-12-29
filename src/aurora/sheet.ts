@@ -419,7 +419,8 @@ function buildCasting(r: Resolved): CastingLine[] {
   }
   /**
    * The ability of a class that does not cast, for a spell its feature gives without naming one: the one its own save
-   * DC uses ("Ki save DC = 8 + your proficiency bonus + your Wisdom modifier": the Sun Soul's Burning Hands is a ki
+   * DC uses ("Ki save DC = 8 + your proficiency bonus + your Wisdom modifier", 2024 "The save DC equals 8 plus your
+   * Wisdom modifier and Proficiency Bonus": the Sun Soul's Burning Hands is a ki
    * feature; the Psi Warrior's powers use Intelligence). A reading, where the book is silent; the highest of
    * Intelligence, Wisdom and Charisma was used, so a Monk with more Charisma cast with it (finding 32).
    */
@@ -432,7 +433,7 @@ function buildCasting(r: Resolved): CastingLine[] {
       if (a.el.id !== classId && !(r.via.get(a.el.id) ?? []).some((chain) => chain.includes(classId))) continue;
       const text = stripHtml(`${a.el.description ?? ""} ${a.el.sheet?.descriptions.map((d) => d.text).join(" ") ?? ""}`);
       for (const m of text.matchAll(
-        /8 \+ your (?:proficiency bonus \+ your (intelligence|wisdom|charisma) modifier|(intelligence|wisdom|charisma) modifier \+ your proficiency bonus)/gi,
+        /8 (?:\+|plus) your (?:proficiency bonus (?:\+|plus|and) your (intelligence|wisdom|charisma) modifier|(intelligence|wisdom|charisma) modifier (?:\+|plus|and) (?:your )?proficiency bonus)/gi,
       ))
         found.add((m[1] ?? m[2]).toLowerCase());
     }

@@ -284,6 +284,8 @@ export interface AutoResult {
   unmatched: string[];
   /** Attacks the sheet has no row for, nor a text box for attacks: the caller adds them on a page at the end. */
   attacksLeft: FillData["weapons"];
+  /** Spells no field of the sheet has, for the caller to continue at the end. */
+  spellsLeft: FillData["spells"];
 }
 
 /** Writes the character into a sheet using what the field names and tooltips say. */
@@ -452,6 +454,7 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
   d.magicItems.slice(0, attuneRows).forEach((m, i) => put(`attune.${i + 1}`, m.name));
   put("hd.spent", d.hdSpentText);
   put("hd.max", d.hdMax);
+  const placed = new Set<FillData["spells"][number]>();
   // Spells go into the spell name fields. Where the sheet has a heading per level (slot fields), each spell goes under its own level.
   const names = (plan.get("spell.name") ?? []).slice().sort((x, y) => x.p - y.p || Math.round(y.y / 4) - Math.round(x.y / 4) || x.x - y.x);
   const headers = [...plan.entries()].flatMap(([k, list]) =>
@@ -473,6 +476,7 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
       if (!f) continue;
       used.set(lv, (used.get(lv) ?? 0) + 1);
       sink.text(f, sp.name);
+      placed.add(sp);
       matched++;
       const box = boxBeside(fields, f);
       if (box) sink.check(box, lv > 0 && (sp.prepared ?? /prepared|always/.test(sp.notes)));
@@ -480,6 +484,7 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
   } else {
     d.spells.slice(0, names.length).forEach((sp, i) => {
       sink.text(names[i], sp.name);
+      placed.add(sp);
       matched++;
     });
   }
@@ -521,5 +526,8 @@ export function autoFill(fields: AutoField[], d: FillData, sink: Sink): AutoResu
     total: new Set(fields.filter((f) => f.t === "Tx").map((f) => f.name)).size,
     unmatched: unmatched.map((u) => u.name.trim()),
     attacksLeft: weaponRows && !plan.has("attacksText") ? more : [],
+    // Also where the sheet has no place for spells at all: the one-page 2014 sheets, whose spells are on a sheet of
+    // their own. A page that is not the character's main one (the details page, no armor class) is not about them.
+    spellsLeft: names.length || plan.has("ac") ? d.spells.filter((sp) => !placed.has(sp)) : [],
   };
 }

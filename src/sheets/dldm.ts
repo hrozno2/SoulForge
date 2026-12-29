@@ -3,9 +3,9 @@
  * The PDFs are not part of Soul Forge: the player loads their own copy. Pages are recognised by the names of their
  * form fields, so the five-page file and the separate pages both work.
  */
-import { appendAttackPages, appendSpellPages, attackNote } from "./continuation";
+import { appendAttackPages, appendSpellPages, attackNote, lineCut, noPlaceNote, spellNote } from "./continuation";
 import fontkit from "@pdf-lib/fontkit";
-import { wrappedTextProvider } from "./forms";
+import { continuedTextProvider, linesIn, wrappedTextProvider } from "./forms";
 import { appendTextPages, textNote, type CutText } from "./continuation";
 import { PDFArray, PDFDocument, PDFDict, PDFHexString, PDFName, PDFRef, PDFString, PDFTextField, type PDFFont } from "pdf-lib";
 import { magicBeyond, type FillData, type SpellRow } from "./data";
@@ -598,7 +598,9 @@ function fillSpellRows(c: Ctx, page: number, which: "p2a" | "spells", spells: Sp
   const rows = rowsOf(
     texts.filter((w) => w.h >= 14 && w.h <= 18 && w.w < 300),
     4,
-  ).filter((r) => r.length >= 4);
+    // A row of spells has a name cell. Page 2 style A's coin boxes stand in a row too: the 21st spell went to them, and so
+    // nowhere (F64).
+  ).filter((r) => r.length >= 4 && r.some((w) => Math.abs(w.x - (which === "p2a" ? 43 : 42)) <= 6));
   const boxes = ws.filter((w) => w.type === "Btn");
   rows.forEach((row, i) => {
     const s = spells[i];
@@ -768,6 +770,17 @@ function spellsPage(c: Ctx, d: FillData, page: number, next: { at: number }): vo
 
 // ---------------------------------------------------------------- entry
 
+/** What the sheet's bigger boxes hold, where their names do not say. */
+const CUT_BOX: Record<string, string> = {
+  WEAPONS1: "equipment",
+  "Text Field106": "equipment",
+  "Text Field108": "equipment",
+  "Text Field114": "backstory",
+  "Text Field116": "appearance",
+  "Text Field118": "features",
+  "Text Field119": "features",
+};
+
 export interface FillOptions {
   pages: DldmPage[];
   font: { regular: ArrayBuffer | Uint8Array; bold?: ArrayBuffer | Uint8Array };
@@ -846,11 +859,9 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
   if (want.has("p2a") || want.has("spells")) {
     const rest = data.spells.slice(next.at);
     const added = appendSpellPages(doc, font, rest, "Spells, continued", data.name || "Character");
-    if (added)
-      notes.push(
-        `${rest.length} spell${rest.length === 1 ? "" : "s"} did not fit the sheet's spell rows and continue on ${added === 1 ? "a page" : `${added} pages`} at the end.`,
-      );
-  }
+    if (added) notes.push(spellNote(rest.length, data.spells.length, added));
+  } else if (data.spells.length)
+    notes.push("The chosen pages have no place for spells: add page 2 style A or the spell list page for them.");
   if (data.casting && !data.spells.length && (want.has("p2a") || want.has("spells"))) notes.push("No spells are known or prepared yet.");
 
   // Make the embedded font known to the form, so viewers can find it by the name the fields use.
@@ -868,8 +879,41 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
     }
     (fonts as PDFDict).set(PDFName.of(font.name), font.ref);
   }
+  // What a box shows only the beginning of, by the widths of the font itself, goes on at the end.
+  const cuts: CutText[] = [];
+  const cutFields = new Set<string>();
+  const written: string[] = data.weapons.slice(6).map((w) => w.notes);
+  const onSheet = new Set([...detected].filter(([, id]) => want.has(id)).map(([p]) => p));
+  for (const w of widgets) {
+    if (w.type !== "Tx" || !onSheet.has(w.page) || cutFields.has(w.name)) continue;
+    let f: PDFTextField;
+    let text: string;
+    try {
+      f = c.form.getTextField(w.name);
+      text = f.getText() ?? "";
+    } catch {
+      continue; // No text field, or one the sheet left as rich text: nothing was written there.
+    }
+    const size = Number([...(f.acroField.getDefaultAppearance() ?? "").matchAll(/([\d.]+)\s+Tf/g)].pop()?.[1] ?? 0);
+    if (text) written.push(text);
+    if (!text || !size) continue;
+    if (f.isMultiline()) {
+      if (linesIn(font, text, size, w.w - 2) * Math.max(size * 1.15, font.heightAtSize(size) * 1.2) <= w.h) continue;
+      cuts.push({ box: CUT_BOX[w.name.replace(/__p\d+$/, "")] ?? w.name, text });
+    } else {
+      if (font.widthOfTextAtSize(text, size) <= w.w - 1) continue;
+      cuts.push(lineCut(w.name, text));
+    }
+    cutFields.add(w.name);
+  }
+  if ((want.has("p1a") || want.has("p1b")) && (want.has("p2a") || want.has("p2b"))) {
+    // The player's notes are drawn with the features on page 2 style B, not written in a field.
+    if (want.has("p2b")) written.push(data.notes);
+    notes.push(...noPlaceNote(data, written));
+  }
   for (const f of c.form.getFields())
-    if (f instanceof PDFTextField && f.needsAppearancesUpdate()) f.updateAppearances(font, wrappedTextProvider);
+    if (f instanceof PDFTextField && f.needsAppearancesUpdate())
+      f.updateAppearances(font, cutFields.has(f.getName()) ? continuedTextProvider : wrappedTextProvider);
   c.form.updateFieldAppearances(font);
 
   // Drop pages the player did not ask for.
@@ -883,7 +927,7 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
     const f = featureOfLine(data.featureList, line);
     return f ? `${f.name}${f.usage ? ` (${f.usage})` : ""}: ${f.text}` : line;
   };
-  const cuts: CutText[] = c.left.size ? [{ box: "features", text: [...c.left].map(whole).join("\n") }] : [];
+  if (c.left.size) cuts.unshift({ box: "features", text: [...c.left].map(whole).join("\n") });
   const added = appendTextPages(doc, font, cuts, data.name || "Character");
   if (added) notes.push(textNote(cuts, added));
   return { bytes: await doc.save(), pages: [...detected.values()].filter((id) => want.has(id)), missing: [...new Set(c.missing)], notes };

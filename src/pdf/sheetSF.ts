@@ -37,6 +37,8 @@ class Sheet {
   page!: PDFPage;
   readonly pw: number;
   readonly ph: number;
+  /** What a line showed only the beginning of, with what it belongs to: the whole of it is printed at the end. */
+  readonly cuts: { lead: string; body: string }[] = [];
   constructor(
     private pdf: PDFDocument,
     readonly f: Fonts,
@@ -80,16 +82,24 @@ class Sheet {
     return { t, size: sz };
   }
 
-  /** One line of text at a baseline given from the page top. Shrinks to fit maxW. */
+  /** One line of text at a baseline given from the page top. Shrinks to fit maxW. `of`: what a text too long for it is about. */
   text(
     s: string,
     x: number,
     base: number,
-    o: { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; align?: "left" | "center" | "right"; maxW?: number } = {},
+    o: {
+      size?: number;
+      bold?: boolean;
+      color?: ReturnType<typeof rgb>;
+      align?: "left" | "center" | "right";
+      maxW?: number;
+      of?: string;
+    } = {},
   ): void {
     if (!s) return;
     const font = o.bold ? this.f.b : this.f.r;
     const { t, size } = o.maxW ? this.fit(s, font, o.size ?? 8.5, o.maxW) : { t: this.tx(s), size: o.size ?? 8.5 };
+    if (o.maxW && t.endsWith("...") && t !== this.tx(s)) this.cuts.push({ lead: o.of ? `${o.of}.` : "", body: s });
     const w = font.widthOfTextAtSize(t, size);
     const px = o.align === "center" ? x - w / 2 : o.align === "right" ? x - w : x;
     this.page.drawText(t, { x: px, y: this.Y(base), size, font, color: o.color ?? INK });
@@ -286,7 +296,7 @@ function featureBox(
 ): Flow[] {
   let inside = sh.panel(x, top, w, h, name);
   if (sub) {
-    sh.text(sub, x + 9, inside + 4, { size: 7, color: MUTED, maxW: w - 18 });
+    sh.text(sub, x + 9, inside + 4, { size: 7, color: MUTED, maxW: w - 18, of: name });
     sh.line(x + 6, inside + 7, x + w - 6, inside + 7, RULE, 0.35);
     inside += 10;
   }
@@ -312,7 +322,7 @@ function page1(sh: Sheet, d: FillData): Flow[] {
   sh.rect(M, top, idW, hh, { fill: PANEL, border: GILT });
   const nameX = d.portrait ? M + 64 : M + 8;
   const field = (label: string, value: string, x: number, base: number, w: number, size = 9) => {
-    sh.text(value, x, base - 2, { size, bold: true, maxW: w });
+    sh.text(value, x, base - 2, { size, bold: true, maxW: w, of: label.charAt(0) + label.slice(1).toLowerCase() });
     sh.line(x, base, x + w, base, RULE, 0.5);
     sh.text(label, x, base + 6.5, { size: 4.8, bold: true, color: MUTED });
   };
@@ -439,7 +449,13 @@ function page1(sh: Sheet, d: FillData): Flow[] {
   sh.text(`Passive Perception ${d.passive}`, rx + spW / 2, ry + 41, { size: 4.8, color: MUTED, align: "center", maxW: spW - 4 });
   const coW = rw - spW - exW - g * 2;
   const coIn = sh.panel(rx + spW + g, ry, coW, 46, "Conditions and effects");
-  sh.text(d.conditions || "", rx + spW + g + 8, coIn + 8, { size: 7.6, bold: true, color: ACCENT, maxW: coW - 16 });
+  sh.text(d.conditions || "", rx + spW + g + 8, coIn + 8, {
+    size: 7.6,
+    bold: true,
+    color: ACCENT,
+    maxW: coW - 16,
+    of: "Conditions and effects",
+  });
   const exX = rx + spW + g + coW + g;
   sh.rect(exX, ry, exW, 46, { fill: PANEL, border: GILT });
   sh.text("EXHAUSTION", exX + exW / 2, ry + 10, { size: 5.8, bold: true, color: ACCENT, align: "center" });
@@ -461,10 +477,10 @@ function page1(sh: Sheet, d: FillData): Flow[] {
     const w = d.weapons[i];
     sh.line(rx + 6, iy + 13, rx + rw - 6, iy + 13, RULE, 0.4);
     if (w) {
-      sh.text(w.name, cols[0], iy + 10, { size: 7.8, bold: true, maxW: cols[1] - cols[0] - 6 });
-      sh.text(w.bonus, cols[1], iy + 10, { size: 8, bold: true, maxW: cols[2] - cols[1] - 4 });
-      sh.text(w.damage, cols[2], iy + 10, { size: 7.4, maxW: cols[3] - cols[2] - 4 });
-      sh.text(w.notes, cols[3], iy + 10, { size: 6.4, color: MUTED, maxW: rx + rw - cols[3] - 6 });
+      sh.text(w.name, cols[0], iy + 10, { size: 7.8, bold: true, maxW: cols[1] - cols[0] - 6, of: "Attack" });
+      sh.text(w.bonus, cols[1], iy + 10, { size: 8, bold: true, maxW: cols[2] - cols[1] - 4, of: w.name });
+      sh.text(w.damage, cols[2], iy + 10, { size: 7.4, maxW: cols[3] - cols[2] - 4, of: w.name });
+      sh.text(w.notes, cols[3], iy + 10, { size: 6.4, color: MUTED, maxW: rx + rw - cols[3] - 6, of: w.name });
     }
     iy += 13;
   }
@@ -573,10 +589,10 @@ function spellRow(
   flags.forEach(([on], i) => sh.diamond(flagX(cs[4])[i], top + rh / 2, 2.4, on));
   if (!sp) return;
   sh.text(sp.level === "0" ? "C" : sp.level, cs[0] + 6, top + rh - 3.5, { size: 7.4, bold: true, align: "center" });
-  sh.text(sp.name, cs[1], top + rh - 3.5, { size: 7.6, bold: true, maxW: cs[2] - cs[1] - 4 });
-  sh.text(sp.time, cs[2], top + rh - 3.5, { size: 6.8, maxW: cs[3] - cs[2] - 3 });
-  sh.text(sp.range, cs[3], top + rh - 3.5, { size: 6.8, maxW: cs[4] - cs[3] - 3 });
-  sh.text(sp.notes, cs[5], top + rh - 3.5, { size: 6.2, color: MUTED, maxW: x + w - cs[5] - 6 });
+  sh.text(sp.name, cs[1], top + rh - 3.5, { size: 7.6, bold: true, maxW: cs[2] - cs[1] - 4, of: "Spell" });
+  sh.text(sp.time, cs[2], top + rh - 3.5, { size: 6.8, maxW: cs[3] - cs[2] - 3, of: sp.name });
+  sh.text(sp.range, cs[3], top + rh - 3.5, { size: 6.8, maxW: cs[4] - cs[3] - 3, of: sp.name });
+  sh.text(sp.notes, cs[5], top + rh - 3.5, { size: 6.2, color: MUTED, maxW: x + w - cs[5] - 6, of: sp.name });
 }
 
 function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
@@ -592,7 +608,7 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
   const scW = 150,
     scH = 76;
   sh.rect(M, top, scW, scH, { fill: PANEL, border: GILT });
-  sh.text(c?.ability ?? "", M + 8, top + 13, { size: 9, bold: true, maxW: scW - 16 });
+  sh.text(c?.ability ?? "", M + 8, top + 13, { size: 9, bold: true, maxW: scW - 16, of: "Spellcasting ability" });
   sh.line(M + 6, top + 16, M + scW - 6, top + 16, RULE, 0.5);
   sh.text("SPELLCASTING ABILITY", M + 8, top + 22, { size: 4.8, bold: true, color: MUTED });
   [
@@ -622,7 +638,9 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
     for (let k = 0; k < Math.min(total, 4); k++) sh.diamond(cx + 42 + k * 7, cy + 2, 2.6, k < (c?.used[i] ?? 0));
   }
   const otherH = d.otherCasting.length * 9;
-  d.otherCasting.forEach((line, i) => sh.text(line, M + 4, top + scH + 8 + i * 9, { size: 6.4, color: MUTED, maxW: lw - 8 }));
+  d.otherCasting.forEach((line, i) =>
+    sh.text(line, M + 4, top + scH + 8 + i * 9, { size: 6.4, color: MUTED, maxW: lw - 8, of: "Spellcasting" }),
+  );
   let ly = top + scH + g + otherH;
 
   // Cantrips and prepared spells; what does not fit continues on its own pages
@@ -654,7 +672,7 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
   const aIn = sh.panel(rcX, ry, rcW, apH, "Appearance");
   if (portrait) portrait.draw(rcX + 8, aIn, rcW - 16, apH - 21 - 40);
   const apLines = flowLines(sh, [{ body: d.appearance || "" }], rcW - 16, 7);
-  drawFlow(sh, apLines, rcX + 8, portrait ? ry + apH - 40 : aIn, rcW - 16, ry + apH - 4, 7);
+  const looksRest = drawFlow(sh, apLines, rcX + 8, portrait ? ry + apH - 40 : aIn, rcW - 16, ry + apH - 4, 7);
   ry += apH + g;
   const coinsH = 64;
   const eqH = sh.bottom - ry - coinsH - g;
@@ -678,7 +696,7 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
   for (let i = 0; i < mCount; i++) {
     const m = d.magicItems[i];
     sh.diamond(rcX + 14, my + 5, 3.2, !!m?.attuned);
-    if (m) sh.text(m.name, rcX + 24, my + 8, { size: 7, maxW: rcW - 32 });
+    if (m) sh.text(m.name, rcX + 24, my + 8, { size: 7, maxW: rcW - 32, of: "Magic item" });
     sh.line(rcX + 22, my + 10, rcX + rcW - 8, my + 10, RULE, 0.4);
     my += 12;
   }
@@ -711,6 +729,7 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
   const add = (head: string, r: Flow[]) => {
     if (r.length) cont.push({ text: head.toUpperCase(), head: true, gap: cont.length ? 5 : 0 }, ...r);
   };
+  add("Appearance, continued", looksRest);
   add("Equipment, continued", gearRest);
   add("Backstory and personality, continued", storyRest);
   return cont;
@@ -766,6 +785,12 @@ export async function drawSoulForgeSheet(
     : undefined;
   const rest2 = page2(sh, d, portrait);
   const more = [...rest1, ...rest2];
+  // And the lines that show only their beginning, whole.
+  if (sh.cuts.length)
+    more.push(
+      { text: sh.tx("Too long for their lines").toUpperCase(), head: true, gap: more.length ? 5 : 0 },
+      ...flowLines(sh, sh.cuts, (sh.W - 12) / 2 - 12, 8),
+    );
   if (more.length) continueFlow(sh, more, "Additional features and notes");
   return 0;
 }

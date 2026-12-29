@@ -3,7 +3,16 @@
  * so the same filler works on a fillable copy (the form's own fields) and on a plain printing copy (text drawn at those positions).
  */
 import { logEvent } from "../logbook";
-import { appendAttackPages, appendSpellPages, attackNote, appendTextPages, textNote, type CutText } from "./continuation";
+import {
+  appendAttackPages,
+  appendSpellPages,
+  attackNote,
+  appendTextPages,
+  noPlaceNote,
+  spellNote,
+  textNote,
+  type CutText,
+} from "./continuation";
 import type { SpellRow } from "./data";
 import { PDFDocument, drawEllipse, rgb, type AppearanceProviderFor, type PDFCheckBox, type PDFFont, type PDFTextField } from "pdf-lib";
 import type { FillData } from "./data";
@@ -105,20 +114,27 @@ function run(
   overflow: SpellRow[] = [],
   attacksLeft: FillData["weapons"] = [],
 ): string[] {
-  if (layout === "2024") return fill2024Form(ws, data, sink, overflow, attacksLeft);
+  const written: string[] = [];
+  const out = sink;
+  sink = { ...out, text: (w, v) => (written.push(v), out.text(w, v)) };
+  const notes: string[] = [];
+  if (layout === "2024") notes.push(...fill2024Form(ws, data, sink, overflow, attacksLeft));
   else if (layout === "3p") fill2014(ws, data, sink, overflow);
   else if (layout === "alt2") fillAlt2(ws, data, sink, attacksLeft);
-  else attacksLeft.push(...autoFill(withAliases(layout, ws), data, sink).attacksLeft);
-  return [];
+  else {
+    const left = autoFill(withAliases(layout, ws), data, sink);
+    attacksLeft.push(...left.attacksLeft);
+    overflow.push(...left.spellsLeft);
+  }
+  // The details and the spellcasting page go with a sheet of another file, which has the rest.
+  if (layout !== "details" && layout !== "spells") notes.push(...noPlaceNote(data, [...written, ...attacksLeft.map((w) => w.notes)]));
+  return notes;
 }
 
 /** Spells the sheet has no room for continue on pages at the end, in a table of their own. */
 function continueSpells(doc: PDFDocument, font: PDFFont, rows: SpellRow[], data: FillData, notes: string[]): void {
   const pages = appendSpellPages(doc, font, rows, "Spells, continued", data.name || "Character");
-  if (pages)
-    notes.push(
-      `${rows.length} spell${rows.length === 1 ? "" : "s"} did not fit the sheet's spell table and continue on ${pages === 1 ? "a page" : `${pages} pages`} at the end.`,
-    );
+  if (pages) notes.push(spellNote(rows.length, data.spells.length, pages));
 }
 
 /** The same for attacks beyond the sheet's own rows. */

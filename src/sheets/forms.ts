@@ -20,7 +20,16 @@ import {
 } from "pdf-lib";
 import { classAndLevel, magicBeyond, splitPersonality, type FillData } from "./data";
 import { readWidgets, type Widget } from "./widgets";
-import { appendAttackPages, appendTextPages, attackNote, textNote, type CutText } from "./continuation";
+import {
+  appendAttackPages,
+  appendSpellPages,
+  appendTextPages,
+  attackNote,
+  lineCut,
+  spellNote,
+  textNote,
+  type CutText,
+} from "./continuation";
 import { attachLabels, autoFill, type AutoField } from "./automap";
 
 /** A field on the sheet: where it is and what kind. Positions are PDF points from the bottom left. */
@@ -286,7 +295,12 @@ export function fill2024Form(ws: W[], d: FillData, sink: Sink, overflow: SpellRo
   // Newer copies of the sheet split the text into three boxes.
   s.set("APPEARANCE", d.appearance, 1);
   s.set("Alignment", d.alignment, 1);
-  s.set("BACKSTORY / PERSONALITY", [d.personality, d.backstory].filter(Boolean).join("\n\n"), 1);
+  // The sheet has no box for the player's notes or the deity, so they follow the backstory.
+  s.set(
+    "BACKSTORY / PERSONALITY",
+    [d.personality, d.backstory, d.body.deity && `Deity: ${d.body.deity}`, d.notes && `Notes: ${d.notes}`].filter(Boolean).join("\n\n"),
+    1,
+  );
   for (const k of ["cp", "sp", "ep", "gp", "pp"] as const) s.set(k.toUpperCase(), d.coins[k] === "0" ? "" : d.coins[k], 1);
   return notes;
 }
@@ -516,7 +530,7 @@ function layout(font: PDFFont, text: string, w: number, h: number, multi: boolea
     while (cut.length > 1 && !fits(`${cut}...`)) cut = cut.slice(0, -1);
     return `${cut.trimEnd()}...`;
   };
-  if (!multi) return { lines: [clip(text)], size };
+  if (!multi) return { lines: [clip(text)], size, rest: fits(text) ? undefined : text };
   const lh = Math.max(size * 1.15, font.heightAtSize(size) * 1.2);
   const max = Math.max(1, Math.floor((h - size * 0.5 - 4) / lh));
   const all: string[] = [];
@@ -568,12 +582,19 @@ function brokenAt(font: PDFFont, text: string, size: number, width: number): str
     .join("\n");
 }
 
+/** How many lines the text takes at that size and width. */
+export const linesIn = (font: PDFFont, text: string, size: number, width: number): number =>
+  brokenAt(font, text, size, width).split("\n").length;
+
 /**
  * Draws a text field as the PDF library does, with the lines broken here first. The library finds each line's end by
  * measuring all that is left of the paragraph and dropping one word at a time: 8,000 characters in one paragraph took
  * 21 minutes. The field's value keeps the text as it was, without these breaks.
  */
 export const wrappedTextProvider = (field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont) => draw(field, widget, font, false);
+
+/** The same for a box whose text goes on at the end. */
+export const continuedTextProvider = (field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont) => draw(field, widget, font, true);
 
 /** `continued`: the text goes on at the end of the PDF, so the box says so in its last line. */
 const draw = (field: PDFTextField, widget: PDFWidgetAnnotation, font: PDFFont, continued: boolean) => {
@@ -626,7 +647,7 @@ export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void
         const page = doc.getPage(w.p);
         const multi = wantsMulti(font, value, w);
         const { lines, size, rest } = layout(font, value, w.w, w.h, multi);
-        if (rest) cuts.push({ box: w.name, text: rest });
+        if (rest) cuts.push(multi ? { box: w.name, text: rest } : lineCut(w.name, rest));
         // Line up with the neighbouring fields: centre only where the form itself centres this field.
         let centred = false;
         try {
@@ -656,7 +677,7 @@ export function formSink(doc: PDFDocument, font: PDFFont): Sink & { done(): void
         // The fields a printed sheet was given are of one line: a long text ran off the box's edge in a single line.
         if (multi && !f.isMultiline()) f.enableMultiline();
         const { size, rest } = layout(font, value, w.w, w.h, multi);
-        if (rest) cuts.push({ box: w.name, text: rest });
+        if (rest) cuts.push(multi ? { box: w.name, text: rest } : lineCut(w.name, rest));
         try {
           f.setFontSize(size);
         } catch {
@@ -706,7 +727,7 @@ export function overlaySink(doc: PDFDocument, font: PDFFont): Sink & { cuts: Cut
       onPage(w, (page) => {
         const multi = wantsMulti(font, value, w);
         const { lines, size, rest } = layout(font, value, w.w, w.h, multi);
-        if (rest) cuts.push({ box: w.name, text: rest });
+        if (rest) cuts.push(multi ? { box: w.name, text: rest } : lineCut(w.name, rest));
         // Small boxes (scores, modifiers, bonuses) are centred like the printed numbers around them.
         const centre = !multi && (w.w <= 50 || isShort(value));
         lines.forEach((l, i) => {
@@ -807,6 +828,8 @@ export async function fillAuto(
   const notes = [`Matched ${res.matched} entries to ${res.total} fields.`];
   const added = appendAttackPages(doc, f, res.attacksLeft, data.name || "Character");
   if (added) notes.push(attackNote(res.attacksLeft.length, added));
+  const spells = appendSpellPages(doc, f, res.spellsLeft, "Spells, continued", data.name || "Character");
+  if (spells) notes.push(spellNote(res.spellsLeft.length, data.spells.length, spells));
   const more = appendTextPages(doc, f, sink.cuts, data.name || "Character");
   if (more) notes.push(textNote(sink.cuts, more));
   if (res.unmatched.length)

@@ -123,6 +123,16 @@ describe("magic items on the bundled free rules", () => {
     });
   });
 
+  it("armor that needs attunement is plain armor until attuned", () => {
+    const worn = (id: string) => look(reg, { items: [{ id, attuned: false }] });
+    const plate = worn("DMG_ARMOR_OF_INVULNERABILITY");
+    expect(plate.sheet.ac.value).toBe(18);
+    expect(numbers(plate.findings)).toEqual([]);
+    expect(plate.sheet.defenses.resistances).toEqual([]);
+    // Its own +2 waits for attunement.
+    expect(worn("XDMG_SHIELD_OF_THE_CAVALIER").sheet.ac.value).toBe(12);
+    expect(ac(reg, ["XDMG_SHIELD_OF_THE_CAVALIER"])).toBe(14);
+  });
   it("the same ring from both books counts once", () => {
     const both = ["DMG_RING_OF_PROTECTION", "XDMG_RING_OF_PROTECTION"];
     expect(ac(reg, both)).toBe(11);

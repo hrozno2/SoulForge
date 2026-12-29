@@ -600,8 +600,17 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
     if (!it.equipped || !it.id || spare.has(it.uid)) continue;
     const el = reg.get(it.id);
     if (!el) continue;
-    // Items that need attunement only count once attuned.
-    if (needsAttunement(el) && !it.attuned) continue;
+    // Items that need attunement only count once attuned. Until then a suit or a shield is still the armor it is: "a
+    // magic shield that requires attunement provides the benefits of a normal shield" (DMG 2014 p.136; 2024 alike).
+    if (needsAttunement(el) && !it.attuned) {
+      if (el.type === "Armor") {
+        const ctx = makeCtx(prev, lvlTotal, ch, reg, empty, el.id);
+        for (const r of el.rules)
+          if (r.kind === "stat" && (/^ac:(?:armored:armor|shield)$/i.test(r.name) || (r.name === "speed" && r.bonus === "armor")))
+            if (meets(r.requirements, ctx)) stats.add(r.name, { value: r.value, bonus: r.bonus, from: el.name, fromId: el.id });
+      }
+      continue;
+    }
     visit(el, lvlTotal, "", "item");
   }
 

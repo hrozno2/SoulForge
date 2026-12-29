@@ -89,6 +89,10 @@ describe("forms on the free rules", () => {
     expect(ring.notes.join(" ")).toMatch(/Ring of Protection counted as worn/);
     expect(paladin("wild shape").notes.join(" ")).not.toMatch(/counted as worn/);
     expect(paladin("polymorph", ["ID_5ET_ITEM_DMG_RING_OF_PROTECTION"]).ac).toBe(paladin("polymorph").ac);
+    // What adds to a skill alone is named as well.
+    const gloves = paladin("wild shape", ["ID_5ET_ITEM_XDMG_GLOVES_OF_THIEVERY"]);
+    expect(gloves.skill("sleight of hand")).toBe(paladin("wild shape").skill("sleight of hand") + 5);
+    expect(gloves.notes.join(" ")).toMatch(/Gloves of Thievery counted as worn/);
     // Armor is not worn by a wolf: the stat block's armor class.
     expect(paladin("wild shape", ["ID_5ET_ITEM_PHB_LEATHER_ARMOR", "ID_5ET_ITEM_PHB_SHIELD"]).ac).toBe(paladin("wild shape").ac);
   });

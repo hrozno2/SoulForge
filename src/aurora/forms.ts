@@ -204,12 +204,13 @@ export function formStats(r: Resolved, beast: AElement, kind: FormKind): FormBlo
   });
   // Worn things: "you choose whether your equipment falls to the ground, merges into your new form, or is worn by it"
   // (both books). They count as worn, on every number alike, and the note says what changes if they merge.
+  const skillBonuses = new Set(sh.skills.map((k) => `${k.name.toLowerCase()}:misc`));
   const worn = keepsMind
     ? r.character.inventory
         .filter((i) => i.equipped && i.id)
         .map((i) => r.reg.get(i.id)!)
         .filter((e) => e && e.type !== "Armor" && e.type !== "Weapon" && r.active.some((a) => a.el.id === e.id))
-        .filter((e) => e.rules.some((x) => x.kind === "stat" && WORN_BONUS.test(x.name)))
+        .filter((e) => e.rules.some((x) => x.kind === "stat" && (WORN_BONUS.test(x.name) || skillBonuses.has(x.name))))
     : [];
   const wornAc = r.stats
     .parts("ac:misc")

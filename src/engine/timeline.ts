@@ -17,7 +17,7 @@ import { totalLevel, type Character } from "../aurora/character";
 import type { ARegistry } from "../aurora/registry";
 import type { AElement } from "../aurora/types";
 import { HAD_ONCE, ONCE_EACH, replaceable } from "./replace";
-import { byEdition, choiceEdition, sameOption, sameTraining } from "./editionPolicy";
+import { byEdition, choiceEdition, defaultIn, sameOption, sameTraining } from "./editionPolicy";
 import { sameFeat } from "./featVersions";
 import { bookKey } from "../aurora/books";
 
@@ -286,6 +286,11 @@ export function resolveTimeline(ch: Character, reg: ARegistry): TimelineResolved
       };
     });
     let options = base.kept;
+    // What the content presets is always among the choice's options, in the choice's edition: Aurora names Tasha's Summon
+    // Construct for both Sorcerers, and its 2024 version carries none of the tags the choice filters by.
+    const preset = s.rule.default ? reg.get(defaultIn(reg, s.rule.default, ed)) : undefined;
+    if (preset && preset.id !== s.rule.default && !base.keptIds.has(preset.id) && all.some((e) => e.id === s.rule.default))
+      options = [...options, preset];
     const edition = { outOfEdition: new Set<string>() };
     if (s.chosen.some((id) => !base.keptIds.has(id))) {
       const extra = all.filter((e) => s.chosen.includes(e.id) && !base.keptIds.has(e.id));

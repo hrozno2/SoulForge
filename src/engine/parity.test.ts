@@ -39,6 +39,8 @@ const EXPLAINED: Record<string, string> = {
   "choices Race Aarakocra": FIVE_RIGHT,
   "choices Race Aasimar": FIVE_RIGHT,
   "choices Race Deep Gnome": FIVE_RIGHT,
+  // The dragon and its resistance: one pick of Aurora's, two choices of 5e.tools' that must agree.
+  "choices Race Dragonborn": FILED_DIFFERENTLY,
   "choices Race Duergar": FIVE_RIGHT,
   "choices Race Githyanki": FIVE_RIGHT,
   "choices Race Hexblood": FIVE_RIGHT,

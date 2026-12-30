@@ -83,6 +83,9 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
   // (the same language or score from two places is one option, rightly taken twice).
   let allowTaken = false;
   let waited = false;
+  // The picks of each choice already struck off the list of what is wanted. Two places can be worded alike (the same
+  // increase in two improvements): struck off again each round, one place's pick took the other's too.
+  const counted = new Map<string, Set<string>>();
   const named = (s: Resolved["slots"][number], name: string, picks: string[]) => {
     const open = s.options.filter(
       (o) => key(o.name) === key(name) && !s.blocked.has(o.id) && !s.chosen.includes(o.id) && !picks.includes(o.id),
@@ -101,10 +104,14 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
       // Best first: the same place and the same question; then the same kind of thing anywhere.
       const here = (w: (typeof wanted)[number]) => w.from === key(s.owner.name) && w.choice === key(s.rule.name);
       // What the choice holds already (a default the content sets, a pick of an earlier round) is in place.
+      const before = counted.get(s.key) ?? new Set<string>();
       const has = new Set(
-        s.chosen.map((id) => key(s.rule.type === "List" ? (s.listItems?.find((x) => x.id === id)?.text ?? id) : (reg.get(id)?.name ?? id))),
+        s.chosen
+          .filter((id) => !before.has(id))
+          .map((id) => key(s.rule.type === "List" ? (s.listItems?.find((x) => x.id === id)?.text ?? id) : (reg.get(id)?.name ?? id))),
       );
       for (const w of wanted.filter(here)) w.left = w.left.filter((n) => !has.has(key(n)) || (has.delete(key(n)), false));
+      counted.set(s.key, new Set([...before, ...s.chosen]));
       const room = s.rule.number - s.chosen.length;
       if (room <= 0) continue;
       const lists = [...wanted.filter(here), ...(loose ? wanted.filter((w) => w.kind === s.rule.type && !here(w)) : [])];
@@ -118,6 +125,7 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
           w.left.splice(w.left.indexOf(name), 1);
         }
       if (picks.length) {
+        counted.set(s.key, new Set([...before, ...s.chosen, ...picks]));
         ch = { ...ch, selections: { ...ch.selections, [s.key]: [...s.chosen, ...picks] } };
         landed = true;
       }

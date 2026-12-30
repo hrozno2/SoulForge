@@ -11,7 +11,8 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { newCharacter, normalizeCharacter, openCharacter, sanitizeCharacter } from "./character";
+import { autoFill } from "./autofill";
+import { newCharacter, normalizeCharacter, openCharacter, sanitizeCharacter, type Character } from "./character";
 import { resolve } from "./engine";
 import { isKeptContent, registryWithKept, type KeptContent } from "./keptContent";
 import { randomCharacter } from "./randomCharacter";
@@ -99,6 +100,19 @@ describe("a character can be built again from its plain words alone", () => {
       expect([b.hp, b.abilities, b.skills]).toEqual([a.hp, a.abilities, a.skills]);
       expect(character.inventory.map((i) => [i.id, i.qty, i.equipped])).toEqual(ch.inventory.map((i) => [i.id, i.qty, i.equipped]));
     }
+  });
+  it("one ability raised by several feats comes back raised by each of them", () => {
+    // Both improvements are named alike and hold the same words: the first place's pick, seen again each round, was
+    // struck off the second place's list as well, and the increase was lost without a word (2026-12-30).
+    const fighter = reg.ofType("Class").find((c) => c.name === "Fighter" && /5\.1/.test(c.source))!;
+    const start = { ...newCharacter(), classes: [{ classId: fighter.id, level: 14 }] };
+    const ch = autoFill(start, reg, (_slot, name) => (name === "Ability Score Improvement" ? 200 : /Strength/.test(name) ? 150 : 0));
+    const strength = (c: Character) => buildSheet(resolve(c, reg)).abilities.find((a) => a.id === "strength")!.score;
+    const r = resolve(ch, reg);
+    expect(r.slots.filter((s) => s.chosen.some((id) => /^ID_5ET_ASI_2_str$/.test(id))).length).toBeGreaterThan(2);
+    const { character, notPlaced } = rebuildFromReadable(JSON.parse(JSON.stringify(readableCharacter(r))) as ReadableCharacter, reg);
+    expect(notPlaced).toEqual([]);
+    expect(strength(character)).toBe(strength(ch));
   });
   it("plain words written by hand are taken as far as they go, and what has no place is named", () => {
     const { character, notPlaced } = rebuildFromReadable(

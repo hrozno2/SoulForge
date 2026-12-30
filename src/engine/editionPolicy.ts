@@ -126,6 +126,21 @@ function has2024Version(reg: ARegistry, o: AElement): boolean {
 }
 
 /**
+ * A choice's default in the choice's own edition: Aurora gives both Sorcerers one choice with Tasha's Summon Construct as
+ * its default, and a 2024 choice holds no 2014 spell that has a 2024 version. The default itself where it has none.
+ */
+export function defaultIn(reg: ARegistry, id: string, ed: Ed): string {
+  const el = reg.get(id);
+  if (!el || ed === "none") return id;
+  const own = editionOfElement(el);
+  if (own === "none" || own === ed) return id;
+  return (
+    reg.ofType(el.type).find((e) => editionOfElement(e) === ed && !e.compendiumHidden && versionName(e.name) === versionName(el.name))
+      ?.id ?? id
+  );
+}
+
+/**
  * The options a choice of edition `ed` offers, and the picks already made that the rule leaves out. With `reg`, a 2014
  * spell whose 2024 version the content has is no option of a 2024 choice, though the 2024 one is not among the options
  * itself: the 2024 Dancing Lights is an Illusion, and an Evoker was offered the 2014 one, an Evocation (2026-12-25).

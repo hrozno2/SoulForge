@@ -66,6 +66,42 @@ describe.skipIf(!C)("a 2014 Dragonborn moved from Aurora's content", () => {
   }, 600000);
 });
 
+it("the auto-fill spends no increase on a score at its maximum", () => {
+  const reg = loadContentSet("", "srd");
+  const fighter = reg.ofType("Class").find((c) => c.name === "Fighter" && !isModern(c))!;
+  const base = newCharacter();
+  const start: Character = {
+    ...base,
+    abilityBase: { ...base.abilityBase, strength: 16 },
+    classes: [{ ...base.classes[0], classId: fighter.id, level: 20 }],
+  };
+  const ch = autoFill(start, reg, (_slot, name) => (name === "Ability Score Improvement" ? 200 : /Strength/.test(name) ? 50 : 0));
+  const picks = Object.values(ch.selections).flat();
+  expect(picks.filter((id) => /^ID_5ET_ASI_\d_str/.test(id))).toHaveLength(2);
+});
+
+describe.skipIf(!C)("a choice's default", () => {
+  it.each(["Clockwork Soul", "Aberrant Mind"])("is the version of the choice's own edition (Tasha's %s)", (origin) => {
+    // Aurora has one 8th additional spell for both Sorcerers, with Tasha's Summon Construct as its default: a 2024
+    // Sorcerer held a 2014 spell nobody had picked, and the rules check flagged it (gates, 2026-12-30).
+    const reg = loadContentSet(C!, "aurora");
+    for (const modern of [false, true]) {
+      const sorcerer = reg.ofType("Class").find((c) => c.name === "Sorcerer" && isModern(c) === modern)!;
+      const base = newCharacter();
+      const start: Character = { ...base, classes: [{ ...base.classes[0], classId: sorcerer.id, level: 9 }] };
+      const at = resolve(start, reg).slots.find((s) => s.options.some((o) => o.name === origin && /Tasha/.test(o.source)))!;
+      const id = at.options.find((o) => o.name === origin && /Tasha/.test(o.source))!.id;
+      const r = resolve({ ...start, selections: { [at.key]: [id] } }, reg);
+      const eighth = r.slots.filter((s) => /^8th Additional Spell/.test(s.rule.name));
+      expect(eighth.map((s) => s.defaulted)).toEqual([true]);
+      const spell = reg.get(eighth[0].chosen[0])!;
+      expect([spell.name, isModern(spell)]).toEqual([expect.stringMatching(/^Summon /), modern]);
+      expect(eighth[0].blocked.has(spell.id)).toBe(false);
+      expect(eighth[0].options.map((o) => o.id)).toContain(spell.id);
+    }
+  });
+});
+
 describe.skipIf(!C)("a filled-in character", () => {
   // An increase is no thing had once: two feats may each raise Intelligence. The auto-fill counted it as one, so a Wizard
   // whose earlier feats had raised the other abilities was left with Intelligence and Wisdom for Resilient, both of them

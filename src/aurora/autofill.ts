@@ -186,10 +186,14 @@ export function autoFill(
       const edition = choiceEdition(open.owner, open.root, cur, reg);
       // What has no edition is of both (the plain Ability Score Improvement, which lost its place to the first dated feat).
       const ownEdition = (o: (typeof free)[number]) => (["none", edition].includes(editionOfElement(o)) ? 1 : 0);
+      // An increase of a score at its maximum gives nothing: the last thing to take, a half wasted one before it.
+      const spare = (o: (typeof free)[number]) =>
+        isIncrease(o) ? o.rules.filter((x) => x.kind === "stat" && r.stats.get(x.name) >= 20).length / o.rules.length : 0;
       const candidates = (shown.length ? shown : free).sort(
         (a, b) =>
           wanted(b) - wanted(a) ||
           Number(score.get(b.id)! >= 100) - Number(score.get(a.id)! >= 100) ||
+          spare(a) - spare(b) ||
           standard(b) - standard(a) ||
           score.get(b.id)! - score.get(a.id)! ||
           ownEdition(b) - ownEdition(a),

@@ -19,11 +19,13 @@ const spells = (n: number): SpellRow[] =>
   Array.from({ length: n }, (_, i) => ({ ...maximal().spells[0], level: String(Math.floor(i / 20)), name: `Magic${i}x` }));
 const LONG = "ammunition (120/360), loading, two-handed; +2 damage where the target is within thirty feet and a good deal more endnote";
 
-function watch() {
+function watch(low: number[] = []) {
   const drawn: string[] = [];
+  // oxlint-disable-next-line typescript/unbound-method -- called with its page below
   const draw = PDFPage.prototype.drawText;
   vi.spyOn(PDFPage.prototype, "drawText").mockImplementation(function (this: PDFPage, text, o) {
     drawn.push(text);
+    if (o?.y !== undefined) low.push(o.y);
     return draw.call(this, text, o);
   });
   return drawn;
@@ -145,11 +147,9 @@ describe("pages at the end and Soul Forge's own sheet", () => {
     doc.addPage([612, 792]);
     const f = await doc.embedFont(StandardFonts.Helvetica);
     const low: number[] = [];
-    const drawn = watch();
-    const spy = vi.mocked(PDFPage.prototype.drawText);
+    const drawn = watch(low);
     appendAttackPages(doc, f, weapons, "A");
     appendSpellPages(doc, f, spells(60).map((s, i) => ({ ...s, notes: `${LONG}${i}z` })), "Spells", "A"); // prettier-ignore
-    for (const c of spy.mock.calls) low.push(c[1]!.y!);
     const all = flat(drawn);
     for (let i = 0; i < 60; i++) for (const c of ["q", "z"]) expect(all).toContain(flat([`${LONG}${i}${c}`]).slice(-12));
     expect(drawn.filter((t) => t.endsWith("..."))).toEqual([]);

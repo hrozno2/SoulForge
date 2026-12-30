@@ -226,6 +226,10 @@ describe("legal choices on the free rules", () => {
     expect(s.options).toHaveLength(10);
     expect(s.options.filter((o) => !s.blocked.has(o.id)).map((o) => o.name)).toEqual(["Brass (Fire)", "Gold (Fire)", "Red (Fire)"]);
     expect(s.options.find((o) => o.name === "Red (Fire)")!.description).toContain("15 ft. cone (Dex. save), fire damage");
+    const gold = resolve(pick(fire, /^Draconic Ancestry: dragon/, [s.options.find((o) => o.name === "Gold (Fire)")!.id]), reg);
+    const text = (r: typeof gold) => buildSheet(r).features.find((f) => f.name === "Breath Weapon")!.text;
+    expect(text(gold)).toMatch(/^Gold \(Fire\): 15 ft\. cone \(Dex\. save\), fire damage\./);
+    expect(text(resolve(fire, reg))).toMatch(/^You can use your action/);
   });
 });
 
@@ -377,6 +381,9 @@ describe.skipIf(!C)("legal choices on all the books", () => {
       const red = s.options.find((o) => o.name === "Red (Fire)")!.id;
       const r = resolve(t.pick(ch, /^Draconic Ancestry: dragon/, [red]), reg);
       expect([...r.ids].filter((i) => /DAMAGE_RESISTANCE/.test(i))).toEqual([]);
+      const breath = buildSheet(r).features.filter((f) => f.name === "Breath Weapon");
+      expect(breath).toHaveLength(1);
+      expect(breath[0].text).toMatch(/^Red \(Fire\): 15 ft\. cone \(Dex\. save\), fire damage\./);
     }
   });
 

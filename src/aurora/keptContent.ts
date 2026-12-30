@@ -182,6 +182,34 @@ export function isKeptContent(v: unknown): v is KeptContent {
 }
 
 /**
+ * Kept content as far as it can be read: every element that is one, and in words what could not be read (`damage`,
+ * absent when it is whole). One damaged element took the whole of it along, with no word (F59), and with it the
+ * character's way back when its book is gone. `size`: how many elements there should be, where the source says.
+ */
+export function readKept(v: unknown, size?: number): { kept?: KeptContent; damage?: string } {
+  if (v === undefined || v === null) return {};
+  const k = v as { version?: unknown; elements?: unknown };
+  if (typeof v !== "object" || !Array.isArray(k.elements)) return { damage: "none of it could be read" };
+  const elements = (k.elements as (AElement | null)[]).filter(
+    (e): e is AElement => !!e && typeof e === "object" && typeof e.id === "string" && !!e.id,
+  );
+  const all = size ?? k.elements.length;
+  const lost = all - elements.length;
+  return {
+    ...(elements.length || !lost
+      ? { kept: { ...(v as KeptContent), version: typeof k.version === "string" ? k.version : "", elements } }
+      : {}),
+    ...(lost > 0
+      ? { damage: elements.length ? `${lost} of its ${all} parts could not be read; the others are kept` : "none of it could be read" }
+      : {}),
+  };
+}
+
+/** The same for the repair report of the character it was kept with. */
+export const keptDamageNote = (damage: string): string =>
+  `The rules content kept with this character is damaged: ${damage}. A thing whose book is not loaded and that shows no name or numbers is one of them; load its book again, or take the character from a backup.`;
+
+/**
  * The loaded content with kept content under it: what is loaded now has the last word on an id both hold, and the
  * kept elements fill in what is gone. But for a book's entry of which only the free rules' cut is loaded: there the
  * kept copy has the last word (`stands`). `loaded` may be empty (no content at all).

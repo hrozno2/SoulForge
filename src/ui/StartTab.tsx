@@ -10,7 +10,7 @@ import {
   type CharacterRecord,
   type TrashedRecord,
 } from "../aurora/storage";
-import { sanitizeCharacter, uid, type Character } from "../aurora/character";
+import { looksLikeCharacter, sanitizeCharacter, uid, type Character } from "../aurora/character";
 import { downloadText, pickFiles } from "../store";
 import { Hint } from "./Help";
 import { t } from "../i18n";
@@ -21,7 +21,7 @@ import { cardFacts, missingContent, shownCardFacts } from "../aurora/cardFacts";
 import { hpAtTable } from "../aurora/rest";
 import { standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { auroraOnDisk, fiveToolsRegistry, namesFor, readingFor } from "./readingContent";
-import { isKeptContent, keptContentOf, lacking } from "../aurora/keptContent";
+import { keptContentOf, lacking, readKept } from "../aurora/keptContent";
 import { resolve } from "../aurora/engine";
 import { moveAll, moveAllMessage, notYetMoved, updatedRecord } from "./moveAll";
 import { ClassIcon, hasClassIcon } from "./classIcons";
@@ -284,10 +284,10 @@ export function StartTab({
         return;
       }
       const raw = parsed as Character;
-      // Every character file Soul Forge ever wrote says `version` (2, or a later number). One that does not is no
-      // character as saved; if it holds a character in plain words (the `readable` part of a file, or that part on
+      // Every character file Soul Forge ever wrote says `version` (2, or a later number); one that lost only that number
+      // is still a character. Anything else is no character as saved; if it holds a character in plain words (the `readable` part of a file, or that part on
       // its own), the character is built again from those.
-      if (typeof raw.version !== "number" || raw.version < 2) {
+      if (!looksLikeCharacter(raw)) {
         const { isReadable } = await import("../aurora/readable");
         const plain = isReadable((parsed as { readable?: unknown }).readable) ? (parsed as { readable: unknown }).readable : parsed;
         if (!isReadable(plain) || !reg)
@@ -308,17 +308,22 @@ export function StartTab({
       // The content the file carries for its character is kept beside it here too.
       const nid = uid();
       const { takeCarried } = await import("./characterFile");
-      const carried = takeCarried(raw).kept;
-      if (isKeptContent(carried) && carried.elements.length) {
+      const { kept: carried, damage } = readKept(takeCarried(raw).kept);
+      if (carried?.elements.length) {
         const { keptStore } = await import("../aurora/storage");
         await keptStore.put(nid, carried);
       }
       const { repaired } = sanitizeCharacter(raw);
       onOpen(nid, raw, false, f.name);
       setMsg(
-        repaired.length
-          ? `Opened. Parts of the file could not be read: ${repaired.join(", ")}. The repair report on Build says what, and where to put it right.`
-          : "",
+        [
+          repaired.length
+            ? `Opened. Parts of the file could not be read: ${repaired.join(", ")}. The repair report on Build says what, and where to put it right.`
+            : "",
+          damage ? `The rules content the file carries for the character is damaged: ${damage}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
     } catch (e) {
       setMsg((e as Error).message);

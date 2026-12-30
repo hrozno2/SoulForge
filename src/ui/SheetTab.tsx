@@ -7,7 +7,7 @@ import { characterRules } from "../aurora/edition";
 import { hitDicePools, hpAtTable, longRest, withHitDiceCount } from "../aurora/rest";
 import { ABILITY_LABEL, ABILITY_SHORT, itemLabel, type Character } from "../aurora/character";
 import { downloadText, saveFile } from "../store";
-import { exportFoundry, exportRoll20 } from "../aurora/exportForeign";
+import { exportFoundry, exportNotes, exportRoll20 } from "../aurora/exportForeign";
 import { DEFAULT_PDF_OPTIONS, buildPdf, cardCounts, type PdfOptions } from "../pdf/exportPdf";
 import type { SetCharacter } from "./Slots";
 import { CompanionCard, CONDITIONS } from "./ManageTab";
@@ -244,6 +244,8 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
   const hd = sheet.hitDice.map((h) => `${h.count}d${h.die}`).join(" + ") || "-";
   const groups: [string, string[]][] = FEATURE_GROUPS.map((g) => [g.name, g.types]);
   const attuned = attunedItems(ch, r.reg).length;
+  // What the last export's program will not show (exportNotes), said when the file is made.
+  const [notShown, setNotShown] = useState<{ format: string; list: string[] } | null>(null);
 
   return (
     <div className="sheet-wrap">
@@ -262,17 +264,35 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
         </button>
         <button
           title="A Foundry VTT dnd5e actor. Import it with Import Data on the actor sheet."
-          onClick={() => downloadText(`${ch.name || "character"}-foundry.json`, JSON.stringify(exportFoundry(r), null, 2))}
+          onClick={() => {
+            downloadText(`${ch.name || "character"}-foundry.json`, JSON.stringify(exportFoundry(r), null, 2));
+            setNotShown({ format: "Foundry", list: exportNotes(r, "Foundry") });
+          }}
         >
           Export for Foundry
         </button>
         <button
           title="A Roll20 D&D 5e sheet character file."
-          onClick={() => downloadText(`${ch.name || "character"}-roll20.json`, JSON.stringify(exportRoll20(r), null, 2))}
+          onClick={() => {
+            downloadText(`${ch.name || "character"}-roll20.json`, JSON.stringify(exportRoll20(r), null, 2));
+            setNotShown({ format: "Roll20", list: exportNotes(r, "Roll20") });
+          }}
         >
           Export for Roll20
         </button>
       </div>
+      {notShown && notShown.list.length > 0 && (
+        <div className="noprint" role="status">
+          <p className="muted small-text">
+            {notShown.format} has no place for these. They are in the file all the same, and Soul Forge reads them back:
+          </p>
+          <ul className="muted small-text">
+            {notShown.list.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <PlayBar rules={rules} ch={ch} sheet={sheet} set={set} />
       <div className="sheet">
         <header className="sheet-head">

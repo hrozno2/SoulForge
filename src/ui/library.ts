@@ -9,10 +9,13 @@ import { allLayouts, restoreLayouts, type FloatWindow } from "./Floating";
 /** Saves every character in one file; says what happened. */
 export async function exportLibrary(): Promise<string> {
   // The characters, and each one's card layout (C4), which is kept outside the character itself.
-  const backup = { ...(await makeBackup()), layouts: allLayouts() };
+  const damaged: string[] = [];
+  const backup = { ...(await makeBackup((name) => damaged.push(name))), layouts: allLayouts() };
   const ok = await saveFile(backupFileName(), new TextEncoder().encode(JSON.stringify(backup, null, 2)), "application/json");
   return ok
-    ? `Saved ${backup.characters.length} ${backup.characters.length === 1 ? "character" : "characters"} in one file.`
+    ? `Saved ${backup.characters.length} ${backup.characters.length === 1 ? "character" : "characters"} in one file.${
+        damaged.length ? ` Part of the rules content kept with ${damaged.join(", ")} could not be read and is not in it.` : ""
+      }`
     : "Cancelled.";
 }
 

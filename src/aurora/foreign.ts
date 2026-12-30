@@ -7,7 +7,7 @@
 import { logEvent } from "../logbook";
 import { isRoll20Store, storeToAttribs, type Attrib } from "./roll20Store";
 import { repeatedPicks } from "./rulesCheck";
-import { ABILITY_IDS, newCharacter, uid, type AbilityId, type Character, type PlayState } from "./character";
+import { ABILITY_IDS, itemLabel, newCharacter, uid, type AbilityId, type Character, type InvItem, type PlayState } from "./character";
 import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
 import { attunedItems, hitDieOf, needsAttunement, resolve, stillToChoose } from "./engine";
@@ -17,7 +17,7 @@ import { isModern, isPlaytest } from "./edition";
 import { conceptOf, nameKey } from "../engine/concepts";
 import { FLANG, FTOOL } from "./foundryKeys";
 import { readRecord, type ExportRecord } from "./exportRecord";
-import { hitDicePools, withHitDiceCount, withHitDiceSpent } from "./rest";
+import { freeCastKey, hitDicePools, withHitDiceCount, withHitDiceSpent } from "./rest";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -127,6 +127,37 @@ export interface FileNumbers {
   attacks?: { name: string; bonus: number }[];
 }
 
+/** The characters HTML editors write by name: quotation marks, dashes, signs. A letter with an accent is made from its parts. */
+const ENTITIES: Record<string, string> = {
+  ...{ nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", amp: "&", ensp: " ", emsp: " ", thinsp: " ", shy: "", zwnj: "", zwj: "" },
+  ...{ lsquo: "‘", rsquo: "’", sbquo: "‚", ldquo: "“", rdquo: "”", bdquo: "„", lsaquo: "‹", rsaquo: "›", laquo: "«", raquo: "»" },
+  ...{ ndash: "–", mdash: "—", hellip: "…", bull: "•", middot: "·", prime: "′", Prime: "″", minus: "−", times: "×", divide: "÷" },
+  ...{ frac12: "½", frac14: "¼", frac34: "¾", deg: "°", plusmn: "±", ne: "≠", le: "≤", ge: "≥", infin: "∞", larr: "←", rarr: "→" },
+  ...{ copy: "©", reg: "®", trade: "™", sect: "§", para: "¶", dagger: "†", Dagger: "‡", iexcl: "¡", iquest: "¿", ordf: "ª", ordm: "º" },
+  ...{ cent: "¢", pound: "£", yen: "¥", euro: "€", sup1: "¹", sup2: "²", sup3: "³", micro: "µ", not: "¬", acute: "´", macr: "¯" },
+  ...{ szlig: "ß", aelig: "æ", AElig: "Æ", oelig: "œ", OElig: "Œ", oslash: "ø", Oslash: "Ø", eth: "ð", ETH: "Ð", thorn: "þ", THORN: "Þ" },
+};
+const ACCENTS: Record<string, string> = {
+  grave: "\u0300",
+  acute: "\u0301",
+  circ: "\u0302",
+  tilde: "\u0303",
+  uml: "\u0308",
+  ring: "\u030a",
+};
+/** One HTML entity as the character it stands for; one that is not known stays as it is written. */
+function entity(whole: string, name: string): string {
+  if (name.startsWith("#")) {
+    const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code).replace("\u00a0", " ") : whole;
+  }
+  const known = ENTITIES[name] ?? ENTITIES[name.toLowerCase()];
+  if (Object.hasOwn(ENTITIES, name) || (known !== undefined && /^(nbsp|lt|gt|quot|apos|amp)$/i.test(name))) return known;
+  const letter = /^([a-z])(grave|acute|circ|tilde|uml|ring|caron|cedil)$/i.exec(name);
+  const mark = letter && { ...ACCENTS, caron: "\u030c", cedil: "\u0327" }[letter[2]];
+  return letter && mark ? `${letter[1]}${mark}`.normalize("NFC") : whole;
+}
+
 /**
  * A text the other program keeps as HTML (a biography), as plain text: a paragraph, a line break and a list item each
  * end the line, and the whole of it is kept. It was cut at 3000 characters with every break turned into a space.
@@ -140,12 +171,7 @@ function plainText(v: unknown): string {
     .replace(/<\s*br\s*\/?\s*>/gi, "\n")
     .replace(/<\/\s*(p|div|li|h[1-6]|tr|blockquote)\s*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0*39;|&apos;/gi, "'")
-    .replace(/&amp;/gi, "&")
+    .replace(/&(#x[\da-f]+|#\d+|[a-z][a-z\d]*);/gi, entity)
     .split("\n")
     .map((line) => line.replace(/[ \t]+/g, " ").trim())
     .join("\n")
@@ -515,6 +541,16 @@ export function textItem(raw: string): { name: string; qty: number } {
   return { name: t, qty };
 }
 
+/** Whether a saving throw proficiency is among the character's elements, under either source's id. */
+const hasSave = (ids: ReadonlySet<string>, ability: string): boolean =>
+  ids.has(`ID_5ET_SAVE_${ability.toUpperCase()}`) || ids.has(`ID_PROFICIENCY_SAVINGTHROW_${ability.toUpperCase()}`);
+
+/**
+ * What an entry the file calls a feat can be: a feat, or a part of a class, a species or a feat the file lists the same
+ * way, an Eldritch Invocation, a Metamagic option and a maneuver among them.
+ */
+const FEATURE_TYPES = ["Feat", "Feat Feature", "Racial Trait", "Class Feature", "Archetype Feature", "Optional Feature"];
+
 class Importer {
   ch: Character = newCharacter();
   notes: string[] = [];
@@ -569,7 +605,98 @@ class Importer {
     conditions?: string[];
     concentration?: string;
     appearance?: string;
+    /** Uses spent (`spent`, or what is `left`) of a feature, a spell cast without a slot, or an item, by name. */
+    uses?: { name: string; id?: string; kind: "feature" | "spell" | "item"; spent?: number; left?: number }[];
   } = {};
+  /** The character a Soul Forge export was made from (exportRecord.ts), for what the other format has no place for. */
+  private own?: Character;
+
+  /**
+   * Starts from the character a Soul Forge export carries: everything the file's format has no field for (bonuses and
+   * attacks added by hand, companions, counters, the journal, how hit points were settled, a wild shape). What the
+   * format does state is left at nothing here and read from the file, so a change made in the other program counts.
+   */
+  takeOwn(rec: ExportRecord | undefined): void {
+    const own = rec?.own;
+    if (!own) return;
+    this.own = own;
+    const fresh = newCharacter();
+    const { xp, classes, abilityBase, abilityMethod, selections, extras, prepared, inventory, coins } = fresh;
+    this.ch = {
+      ...structuredClone(own),
+      ...{ name: this.ch.name, xp, classes, abilityBase, abilityMethod, selections, extras, prepared, inventory, coins },
+      info: { ...own.info, backstory: "" },
+      play: { ...own.play, ...fresh.play, conditions: [...own.play.conditions], featureUses: { ...own.play.featureUses } },
+    };
+    for (const k of ["race", "background", "declined", "taken"] as const) delete this.ch[k];
+    for (const k of ["pactUsed", "hitDiceByDie", "exhaustion"] as const) delete this.ch.play[k];
+    if (rec.damaged?.length)
+      this.notes.push(
+        `Soul Forge's own record in the file is damaged; these parts of it were set to their defaults: ${rec.damaged.join(", ")}.`,
+      );
+  }
+
+  /** The export's record of its choices does not fit the file: they are read as from any other file, and it is said. */
+  otherChoices(): void {
+    // Which of a moved character's picks to swap was asked of the choices as they were.
+    delete this.ch.moveDecisions;
+    this.notes.push(
+      "This Soul Forge export's class, species or background is not what it was exported with (changed there, or not in your loaded content), so its choices were found by name.",
+    );
+  }
+
+  /**
+   * An item of a Soul Forge export, put back as it was: its notes, grip, bonus, name of its own, what it is kept in.
+   * How many there are, whether it is worn and what it is called are the file's. False when the record does not know it.
+   */
+  ownItem(
+    uidIn: unknown,
+    file: {
+      name: string;
+      qty: number;
+      equipped: boolean;
+      attuned: boolean;
+      description?: string;
+      magic?: number;
+      weight?: number;
+      cost?: string;
+    },
+  ): boolean {
+    const was = typeof uidIn === "string" ? this.own?.inventory.find((x) => x.uid === uidIn) : undefined;
+    const el = was?.id ? this.reg.get(was.id) : undefined;
+    // Content that is not loaded here: found by name as in any file, and the rest of the entry is put back on it.
+    if (!was || (was.id && !el)) return false;
+    const it: InvItem = { ...was, uid: this.freeUid(was.uid), qty: file.qty, equipped: file.equipped, attuned: file.attuned };
+    const same = (a: string, b: string) => a.replace(/[’‘]/g, "'").trim() === b.replace(/[’‘]/g, "'").trim();
+    if (file.name && !same(file.name, itemLabel(was, el?.name))) {
+      const bonus = Number(/[+](\d)\b/.exec(file.name)?.[1]) || 0;
+      if (el && bonus) it.magic = bonus;
+      if (el) it.label = file.name.replace(/\s*[+]\d\b/, "").trim();
+      else it.custom = { ...it.custom, name: file.name };
+    }
+    const squash = (x: string) => x.replace(/\s+/g, "");
+    if (!el && file.description !== undefined && squash(file.description) !== squash(was.custom?.description ?? ""))
+      it.custom = { ...(it.custom ?? { name: file.name }), description: file.description };
+    // The export writes no bonus, weight or price of its own into these fields: one that is there was given there.
+    if (el && file.magic && !(Number(el.setters.attackBonus?.value) > 0) && !/[+]\d/.test(el.name)) it.magic = file.magic;
+    if (!el && file.weight) it.custom = { ...(it.custom ?? { name: file.name }), weight: file.weight };
+    if (!el && file.cost) it.custom = { ...(it.custom ?? { name: file.name }), cost: file.cost };
+    this.ch.inventory.push(it);
+    this.matched.push(el ? `${el.name} (${el.type})` : `${file.name} (your own item)`);
+    if (el?.type === "Weapon") this.carried.add(normalize(el.name).replace(/ /g, ""));
+    return true;
+  }
+  /** The rest of an exported item's entry, for one whose content is found by name here (`ownItem`). */
+  ownRest(uidIn: unknown): Partial<InvItem> {
+    const was = typeof uidIn === "string" ? this.own?.inventory.find((x) => x.uid === uidIn) : undefined;
+    if (!was) return {};
+    const { twoHanded, container, pending, notes } = was;
+    return JSON.parse(JSON.stringify({ uid: this.freeUid(was.uid), twoHanded, container, pending, notes })) as Partial<InvItem>;
+  }
+  /** An entry number no item has yet: an item copied in the other program carries the same one twice. */
+  private freeUid(want: string): string {
+    return this.ch.inventory.some((x) => x.uid === want) ? uid() : want;
+  }
   /** Spells the file has ready outside the prepared list (Foundry's "at will" and "innate": a Mystic Arcanum). */
   atWill = new Set<string>();
   /** Spells left to a class's whole list rather than placed (name key to name): named in a note if not prepared in the end. */
@@ -592,19 +719,33 @@ class Importer {
    * What each source in the file chose, by source name (Foundry records it: the Druid took Nature and Survival, the
    * Skilled feat took Insight and Perception). A choice of that source takes from its own picks.
    */
-  sourced = new Map<string, { skills: Set<string>; expertise: Set<string>; tools: Set<string>; languages: Set<string> }>();
+  sourced = new Map<string, Record<"skills" | "expertise" | "tools" | "languages" | "saves", Set<string>>>();
   /** The sources of the choice being filled: its owner, and the class, species or background it belongs to. */
   private slotSources: string[] = [];
   /** The name the file gives a background the content lacks (the Custom Background stands in for it). */
   missingBackground = "";
   /** Records a pick a source made. */
-  sourcedPick(source: string, kind: "skills" | "expertise" | "tools" | "languages", value: string): void {
+  sourcedPick(source: string, kind: "skills" | "expertise" | "tools" | "languages" | "saves", value: string): void {
     const key = normalize(source);
     if (!key) return;
     const rec =
       this.sourced.get(key) ??
-      this.sourced.set(key, { skills: new Set(), expertise: new Set(), tools: new Set(), languages: new Set() }).get(key)!;
+      this.sourced
+        .set(key, { skills: new Set(), expertise: new Set(), tools: new Set(), languages: new Set(), saves: new Set() })
+        .get(key)!;
     rec[kind].add(value.toLowerCase());
+  }
+  /** Everything the character has while the choice is being filled. */
+  private slotHas: ReadonlySet<string> = new Set();
+  /**
+   * Whether a feat's saving throw is this one: a save the file is proficient in and the character does not have yet
+   * from its class. A Wizard's Resilient took Wisdom, which every Wizard has, for the file's Constitution. What the
+   * file records under the feat itself settles it before the plain list of proficient saves.
+   */
+  private saveFromHere(ab: AbilityId): boolean {
+    const had = (a: string) => hasSave(this.slotHas, a);
+    const given = this.slotSources.flatMap((x) => [...(this.sourced.get(x)?.saves ?? [])]).filter((a) => !had(a));
+    return !had(ab) && (given.length ? given.includes(ab) : this.hints.saves.has(ab));
   }
   /** Option names that, without their brackets, name several options of the choice being filled. */
   private ambiguous = new Set<string>();
@@ -765,8 +906,18 @@ class Importer {
     qty: number,
     equipped: boolean,
     attuned: boolean,
-    extra: { base?: string; magic?: number; bonuses?: { stat: string; value: number }[]; edition?: Edition } = {},
-  ): void {
+    extra: {
+      base?: string;
+      magic?: number;
+      bonuses?: { stat: string; value: number }[];
+      edition?: Edition;
+      /** The element itself, when the file names it (a Soul Forge export's flags.soulforge.id). */
+      el?: AElement;
+      /** What the file says of the item, kept with one the content lacks. */
+      custom?: Partial<NonNullable<InvItem["custom"]>>;
+      rest?: Partial<InvItem>;
+    } = {},
+  ): InvItem {
     const edition = extra.edition ?? this.edition;
     // How sheets write a count, a plural or a focus: "2 potions of healing", "five (5) javelins", "ammunition:
     // arrows (20)", "arcane focus: crystal", "holy symbol: amulet". The item itself, and how many.
@@ -778,14 +929,15 @@ class Importer {
       itemNameVariants(spoken.name).some((v) => findByName(this.reg, ITEM_TYPES, v, edition))
     ) {
       name = spoken.name;
-      if (qty <= 1) qty = spoken.qty;
+      if (qty > 0 && qty <= 1) qty = spoken.qty;
     }
     // "Crossbow Bolts (20)" and "Blowgun Needles (50)" are a count of the item.
     const count = /^(.*\S)\s*\((\d{1,4})\)$/.exec(name);
-    const given = Math.max(1, qty);
+    // None left of it is none, not one: an item used up keeps its line (audit 2026-12-28).
+    const given = Math.max(0, qty);
     if (count && qty <= 1) {
       name = count[1];
-      qty = Number(count[2]);
+      if (qty > 0) qty = Number(count[2]);
     }
     // "Spell Scroll: Detect Poison and Disease" is a scroll of that spell's level.
     const scrollOf = /^spell scroll\s*[:\-–]\s*(.+)$/i.exec(name.trim());
@@ -794,10 +946,10 @@ class Importer {
       const lv = Number(sp?.setters.level?.value ?? NaN);
       if (sp && Number.isFinite(lv)) extra = { ...extra, base: lv === 0 ? "Spell Scroll (Cantrip)" : `Spell Scroll (Level ${lv})` };
     }
-    let el: AElement | undefined;
+    let el: AElement | undefined = extra.el;
     for (const c of itemNameVariants(name, extra.base)) {
-      el = findByName(this.reg, ITEM_TYPES, c, edition);
       if (el) break;
+      el = findByName(this.reg, ITEM_TYPES, c, edition);
     }
     // A magic weapon named for its base: "+1 Shortsword of Vengeance" is a shortsword (the Sword of Vengeance), so
     // it is the base weapon with the magic item's name and bonus, and it has an attack.
@@ -847,18 +999,21 @@ class Importer {
     if (!el)
       for (const bo of extra.bonuses ?? [])
         this.ch.customStats.push({ id: uid(), stat: bo.stat, value: bo.value, note: `${name} (from the file)` });
-    this.ch.inventory.push({
+    const it: InvItem = {
       uid: uid(),
       id: el?.id ?? "",
-      qty: Math.max(1, qty),
+      qty: Math.max(0, qty),
       equipped,
       attuned,
-      custom: el ? undefined : { name },
+      custom: el ? undefined : { ...extra.custom, name },
       ...(label ? { label } : {}),
       ...(el && magic ? { magic } : {}),
-    });
+      ...extra.rest,
+    };
+    this.ch.inventory.push(it);
     (el ? this.matched : this.missing).push(el ? `${el.name} (${el.type})` : `${name} (item, kept as a custom item)`);
     if (el?.type === "Weapon") this.carried.add(normalize(el.name).replace(/ /g, ""));
+    return it;
   }
 
   private score(slotName: string, optionName: string, scores: Partial<Record<AbilityId, number>>, el?: AElement): number {
@@ -929,13 +1084,13 @@ class Importer {
     if (ab) {
       const total = scores[ab] ?? 0;
       // A feat that grants a saving throw proficiency is best spent on one the class does not already give.
-      if (/resilient/i.test(slotName) || /^resilient/.test(n)) return h.saves.has(ab) ? 60 - total : -total;
+      if (/resilient/i.test(slotName) || /^resilient/.test(n)) return this.saveFromHere(ab) ? 60 - total : -total;
       return guess ? total : 0;
     }
     // A saving throw choice (5e.tools' Resilient: "Saving Throw Proficiency (Constitution)"): a save the file is
     // proficient in. The ones the character already has are not offered.
     const save = /^saving throw proficiency \((\w+)\)$/.exec(n)?.[1] as AbilityId | undefined;
-    if (save && (ABILITY_IDS as readonly string[]).includes(save)) return h.saves.has(save) ? 100 : 0;
+    if (save && (ABILITY_IDS as readonly string[]).includes(save)) return this.saveFromHere(save) ? 100 : 0;
     if (h.skills.has(n)) return h.expertise.has(n) ? 95 : 90;
     // "Strength +1, Dexterity +1" style options: favour the abilities the character is best at.
     const mentioned = ABILITY_IDS.filter((a) => n.includes(a));
@@ -944,7 +1099,7 @@ class Importer {
     // file has the Constitution save, and the saving throw, which follows the increase, was left to choose.
     if (mentioned.length === 1 && /[+]\d/.test(n) && /resilient/i.test(slotName)) {
       const total = scores[mentioned[0]] ?? 0;
-      return h.saves.has(mentioned[0]) ? 60 - total : -total;
+      return this.saveFromHere(mentioned[0]) ? 60 - total : -total;
     }
     if (guess && mentioned.length && /[+]\d/.test(n)) return 2 + mentioned.reduce((t, a) => t + (scores[a] ?? 0), 0) / 10;
     // Without data, a level choice takes the plain score improvement rather than an arbitrary feat, and Medium size.
@@ -1162,6 +1317,7 @@ class Importer {
     const skip = new Set<string>();
     for (let i = 0; i < 600; i++) {
       const r = resolve(cur, this.reg);
+      this.slotHas = r.ids;
       // The narrowest choice first: a class's skill list before a background that takes any skill, so the file's
       // skills land where only they fit.
       const open = r.slots
@@ -1223,7 +1379,9 @@ class Importer {
       // Something the character already has, under any provider's id (Common from the species and Common offered
       // by the background), is not taken again.
       const hadConcepts = new Set([...r.active].map((a) => conceptOf(a.el)).filter(Boolean));
-      const had = (o: AElement) => r.ids.has(o.id) || (!!conceptOf(o) && hadConcepts.has(conceptOf(o)));
+      // An ability increase is: two feats may each raise Intelligence (Resilient lost its +1 to an Observant's).
+      const had = (o: AElement) =>
+        !/^ability score (improvement|increase)$/i.test(o.type) && (r.ids.has(o.id) || (!!conceptOf(o) && hadConcepts.has(conceptOf(o))));
       // A feat the file never names is not taken to account for a spell (decision D1: no guesses): a bard's Shield
       // is no reason for Abjuration Adept or Magic Initiate, nor Mage Hand for Telekinetic. A feature's option (a
       // Divine Soul's affinity, a Circle of the Land's terrain) still is.
@@ -1311,7 +1469,7 @@ class Importer {
    * attuned items.
    */
   private wearForArmorClass(ch: Character, f: FileNumbers | undefined): Character {
-    if (f?.ac === undefined) return ch;
+    if (f?.ac === undefined || this.own) return ch;
     let cur = ch;
     let ac = buildSheet(resolve(cur, this.reg)).ac.value;
     for (let i = 0; i < cur.inventory.length && ac < f.ac; i++) {
@@ -1546,6 +1704,12 @@ class Importer {
       if (!more) break;
       ch = { ...ch, selections };
     }
+    // Picks of choices the character does not have now (a level taken back): kept as Soul Forge keeps them.
+    if (rec.own) {
+      const now = new Set(resolve(ch, this.reg).slots.map((s) => s.key));
+      const rest = Object.entries(rec.own.selections).filter(([k]) => !now.has(k) && !ch.selections[k]);
+      if (rest.length) ch = { ...ch, selections: { ...ch.selections, ...Object.fromEntries(rest) } };
+    }
     const extras = rec.extras.filter((id) => known(id) && !ch.extras.includes(id));
     if (extras.length) ch = { ...ch, extras: [...ch.extras, ...extras] };
     if (rec.declined.length) ch = { ...ch, declined: [...new Set([...(ch.declined ?? []), ...rec.declined])] };
@@ -1592,7 +1756,7 @@ class Importer {
       play.conditions = [...play.conditions, ...conditions];
       took.push(conditions.join(", "));
     }
-    if (f.concentration && !play.concentration) {
+    if (f.concentration && f.concentration !== play.concentration) {
       play.concentration = f.concentration;
       took.push(`concentrating on ${f.concentration}`);
     }
@@ -1649,6 +1813,38 @@ class Importer {
         pools.reduce((t, p) => t + whole(said[String(p.die)]), 0) === one && pools.every((p) => whole(said[String(p.die)]) <= p.total);
       play = fits ? withHitDiceSpent(play, pools, said) : withHitDiceCount(play, pools, one);
     }
+    // Uses spent, by the feature or the spell cast without a slot that Soul Forge counts them for. What it has no count
+    // for (an item's charges) is named, so nobody finds them full again at the table.
+    const uses = { ...play.featureUses };
+    const usesTook: string[] = [];
+    const noCount: string[] = [];
+    const most = (usage: string | undefined) => Number(/^(\d+)\s*\//.exec(usage ?? "")?.[1]) || 0;
+    for (const u of f.uses ?? []) {
+      const own = normalize(u.name.replace(/^level \d+:\s*/i, ""));
+      const spell = sheet.casting
+        .flatMap((l) => [...l.granted, ...l.spells, ...l.cantripsKnown])
+        .find((p) => most(p.uses) && (p.id === u.id || normalize(this.reg.get(p.id)?.name ?? "") === own));
+      const feature =
+        sheet.features.find((x) => x.id === u.id) ??
+        sheet.features.find((x) => most(x.usage) && normalize(x.name.replace(/^level \d+:\s*/i, "")) === own);
+      const max = u.kind === "spell" ? most(spell?.uses) : u.kind === "feature" ? most(feature?.usage) : 0;
+      const key = u.kind === "spell" ? (spell ? freeCastKey(spell.id) : "") : (feature?.id ?? "");
+      if (!max || !key) {
+        if (u.spent) noCount.push(`${u.name} (${u.spent})`);
+        continue;
+      }
+      const used = Math.min(max, u.spent ?? Math.max(0, max - (u.left ?? max)));
+      if (used) {
+        uses[key] = used;
+        usesTook.push(`${u.name} ${used} of ${max}`);
+      } else delete uses[key];
+    }
+    play.featureUses = uses;
+    if (usesTook.length) took.push(`uses spent (${usesTook.join(", ")})`);
+    if (noCount.length)
+      this.notes.push(
+        `The file counts uses spent of things Soul Forge keeps no count for: ${noCount.join(", ")}. A counter on Play can hold them.`,
+      );
     if (play.hitDiceUsed) took.push(`${play.hitDiceUsed} hit ${play.hitDiceUsed === 1 ? "die" : "dice"} spent`);
     let out: Character = { ...ch, play };
     // Soul Forge has no free text for the looks (its sheet builds that box from age, height, eyes and so on): the
@@ -1778,8 +1974,7 @@ class Importer {
     const rank = (e: AElement) => {
       const inner = (/\((.*)\)\s*$/.exec(e.name)?.[1] ?? "").toLowerCase();
       const ab = ABILITY_IDS.find((a) => a === inner);
-      if (ab && /resilient/i.test(e.name))
-        return this.hints.saves.has(ab) && !r.ids.has(`ID_PROFICIENCY_SAVINGTHROW_${ab.toUpperCase()}`) ? 100 : 0;
+      if (ab && /resilient/i.test(e.name)) return this.hints.saves.has(ab) && !hasSave(r.ids, ab) ? 100 : 0;
       return this.score(w.label, e.name, this.scores) + this.listFit(e, base);
     };
     const el = list.length > 1 ? [...list].sort((x, y) => rank(y) - rank(x))[0] : list[0];
@@ -2052,8 +2247,10 @@ class Importer {
         rec.race === (this.ch.race ?? "") &&
         rec.background === (this.ch.background ?? "")
       )
-    )
+    ) {
       this.record = undefined;
+      this.otherChoices();
+    }
     // A Soul Forge export's own record first: every pick back in its choice. What follows then finds them had.
     let ch = this.applyRecord(this.ch);
     // Subclasses and lineages first, so the spell lists and granted spells they bring exist; then feats; then the
@@ -2098,8 +2295,20 @@ class Importer {
       base[a] = Math.max(1, total - bonus);
     }
     ch = { ...ch, abilityBase: base, abilityMethod: "manual" };
+    // A Soul Forge export's own base scores, with how they were made, when they give the scores in the file: a total
+    // capped at 20, or set by a worn item, does not say what is under it.
+    if (this.own) {
+      const made = { ...ch, abilityBase: { ...this.own.abilityBase } };
+      const gives = [made, { ...made, inventory: unworn.inventory }].some((c) => {
+        const stats = resolve(c, this.reg).stats;
+        return ABILITY_IDS.every((a) => importedScores[a] === undefined || stats.get(a) === importedScores[a]);
+      });
+      if (gives) ch = { ...made, abilityMethod: this.own.abilityMethod };
+    }
     // "Gaming Set" and "Musical Instrument" in the inventory are the ones the character is proficient in.
-    const generic = ch.inventory.map((it) => (!it.id && it.custom ? { name: it.custom.name } : undefined));
+    // An item the player made in Soul Forge stays the player's own.
+    const mine = new Set(this.own?.inventory.map((it) => it.uid));
+    const generic = ch.inventory.map((it) => (!it.id && it.custom && !mine.has(it.uid) ? { name: it.custom.name } : undefined));
     if (generic.some(Boolean)) {
       const ids = resolve(ch, this.reg).ids;
       const done = resolveChosenTools(
@@ -2207,11 +2416,17 @@ class Importer {
       const out = [...this.onList].filter(([n]) => !have.has(n)).map(([, name]) => name);
       if (out.length)
         this.notes.push(
-          `${out.length} ${out.length === 1 ? "spell the file lists is" : "spells the file lists are"} on a class's spell list but not prepared, so not on the sheet: ${out.slice(0, 12).join(", ")}${out.length > 12 ? " and more" : ""}. Prepare them on the Magic tab.`,
+          `${out.length} ${out.length === 1 ? "spell the file lists is" : "spells the file lists are"} on a class's spell list but not prepared, so not on the sheet: ${out.join(", ")}. Prepare them on the Magic tab.`,
         );
     }
     ch = this.wearForArmorClass(ch, opts.numbers);
     ch = this.applyPlay(ch);
+    // Full hit points with none written down stay so: the file writes the maximum for them.
+    if (this.own && this.own.play.hp === null && ch.play.hp === opts.hpMax) ch = { ...ch, play: { ...ch.play, hp: null } };
+    // An item whose container is not in the file any more is carried by itself.
+    const held = new Set(ch.inventory.map((it) => it.uid));
+    if (ch.inventory.some((it) => it.container && !held.has(it.container)))
+      ch = { ...ch, inventory: ch.inventory.map((it) => (it.container && !held.has(it.container) ? { ...it, container: undefined } : it)) };
     if (this.missing.length)
       this.notes.push(`${this.missing.length} things were not found in your loaded content and were skipped or kept as custom items.`);
     this.notes.push(`${this.matched.length} matched.`);
@@ -2264,6 +2479,12 @@ const SKILL_NAMES = [
   "survival",
 ];
 
+/** How many of an item the file says there are: none is none, and only a blank is one. */
+const countOf = (v: unknown): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.max(0, n) : 1;
+};
+
 export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
   const b = new Importer(reg);
   const sys: Json = data.system ?? {};
@@ -2310,6 +2531,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
   let speciesSet = false;
   // What a Soul Forge export records about itself: every choice with its picks (exportRecord.ts).
   b.record = readRecord(data.flags?.soulforge);
+  b.takeOwn(b.record);
   // The advancements of each item, by the item's id: Foundry records on a feat or spell which one gave it
   // (flags.dnd5e.advancementOrigin, "<item id>.<advancement id>"), and so where it was chosen and at which level.
   const advancementsOf = (it: Json): Json[] => {
@@ -2317,6 +2539,20 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
     return (Array.isArray(adv) ? adv : Object.values<Json>(adv && typeof adv === "object" ? adv : {})).filter(
       (a) => !!a && typeof a === "object",
     );
+  };
+  // What is spent of a thing with limited uses: a feature, a spell cast without a slot, an item with charges. dnd5e 4
+  // and later keep what is spent, earlier versions what is left. A feat Plutonium gives one use that never comes back
+  // is no such thing.
+  const usesOf = (it: Json, kind: "feature" | "spell" | "item"): void => {
+    const u: Json = it.system?.uses ?? {};
+    const whole = (v: unknown) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN);
+    const spent = whole(u.spent);
+    const left = whole(u.value);
+    const comesBack = each(u.recovery).length > 0 || (typeof u.per === "string" && u.per !== "");
+    if (u.max === undefined || u.max === null || u.max === "" || (kind === "feature" && !comesBack && !sfEl(it))) return;
+    const max = whole(u.max);
+    const known = Number.isFinite(spent) ? { spent } : Number.isFinite(left) ? (max >= left ? { spent: max - left } : { left }) : undefined;
+    if (known) (b.filePlay.uses ??= []).push({ name: String(it.name ?? ""), id: sfEl(it)?.id, kind, ...known });
   };
   const byId = new Map<string, Json>(items.filter((it) => typeof it._id === "string").map((it) => [it._id as string, it]));
   const whereOf = (it: Json): Where | undefined => {
@@ -2344,6 +2580,9 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       if (c) b.want([c.type], c.name, LABEL(c.type), [], undefined, c.edition, false, c.id, { root });
     }
   };
+  // The items by their id in the file, and what the file says each is kept in.
+  const bags = new Map<string, InvItem>();
+  const inBag: [InvItem, string][] = [];
   for (const it of items) {
     const name = String(it.name ?? "");
     const isys: Json = it.system ?? {};
@@ -2430,6 +2669,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
           /^(age|alignment|size|speed|languages?|creature type|darkvision|feature:|variant feature|optional rule|infusions?:|ability score (increase|improvement)s?$)/i.test(
             name,
           );
+        usesOf(it, "feature");
         const ownFeat = sfEl(it);
         if (ownFeat?.type === "Feat") {
           b.want(["Feat"], ownFeat.name, "feat", [], undefined, ownFeat.edition, false, ownFeat.id);
@@ -2443,17 +2683,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         // placed exactly into the choice that offers it; one the content grants by itself is just recognised.
         else if (ownFeat) b.want([ownFeat.type], ownFeat.name, "feat", [], undefined, ownFeat.edition, false, ownFeat.id);
         else if (kind === "feat" || (!kind && !trait))
-          b.want(
-            ["Feat", "Feat Feature", "Racial Trait", "Class Feature", "Archetype Feature"],
-            name,
-            "feat",
-            [],
-            undefined,
-            ruleOf(it),
-            false,
-            undefined,
-            whereOf(it),
-          );
+          b.want(FEATURE_TYPES, name, "feat", [], undefined, ruleOf(it), false, undefined, whereOf(it));
         else b.addName(name);
         break;
       }
@@ -2463,6 +2693,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
           .replace(/^\w+:/, "")
           .replace(/-/g, " ");
         const ownSpell = sfEl(it);
+        usesOf(it, "spell");
         b.want(
           ["Spell"],
           name,
@@ -2502,16 +2733,43 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         const magic = Number(isys.magicalBonus ?? isys.armor?.magicalBonus) || 0;
         // Foundry names the base item by its key: "dice" is the Dice Set, "thief" the thieves' tools.
         const baseKey = String(isys.type?.baseItem ?? "");
-        b.addItem(name, Number(isys.quantity) || 1, equipped, attuned, {
-          base: FTOOL[baseKey] ?? (baseKey || undefined),
-          magic,
-          edition: ruleOf(it),
-        });
+        const qty = countOf(isys.quantity);
+        const description = plainText(isys.description?.value)
+          .replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1")
+          .replace(/&Reference\[([^\]\s]+)[^\]]*\]/gi, "$1");
+        const before = b.ch.inventory.length;
+        const weight = Number(isys.weight?.value ?? isys.weight) || 0;
+        const price = Number(isys.price?.value ?? isys.price) || 0;
+        const cost = price > 0 ? `${price} ${text(isys.price?.denomination) || "gp"}` : undefined;
+        if (!b.ownItem(it.flags?.soulforge?.uid, { name, qty, equipped, attuned, description, magic, weight, cost })) {
+          b.addItem(name, qty, equipped, attuned, {
+            base: FTOOL[baseKey] ?? (baseKey || undefined),
+            magic,
+            edition: ruleOf(it),
+            el: sfEl(it),
+            custom: {
+              ...(description ? { description } : {}),
+              ...(weight > 0 ? { weight } : {}),
+              ...(cost ? { cost } : {}),
+            },
+            rest: b.ownRest(it.flags?.soulforge?.uid),
+          });
+        }
+        usesOf(it, "item");
+        // What it is kept in is the file's: an item taken out of its bag there is out of it here.
+        const added = b.ch.inventory[before];
+        delete added.container;
+        if (typeof it._id === "string") bags.set(it._id, added);
+        if (typeof isys.container === "string" && isys.container) inBag.push([added, isys.container]);
         break;
       }
       default:
         b.notes.push(`Skipped "${name}" (${it.type})`);
     }
+  }
+  for (const [it, bag] of inBag) {
+    const holds = bags.get(bag);
+    if (holds && holds !== it) it.container = holds.uid;
   }
   // A subclass's choices are its class's: what its advancements gave belongs under that class.
   for (const it of items) {
@@ -2595,9 +2853,9 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
       else if (Number(a.level) > 0 && Number(a.level) <= levels) b.asiUnsaid++;
     }
   }
-  // What the background or the species raised, for its own choice of increases.
+  // What the background, the species or a feat raised, for its own choice of increases.
   for (const it of items) {
-    if (it.type !== "background" && it.type !== "race") continue;
+    if (it.type !== "background" && it.type !== "race" && it.type !== "feat") continue;
     const raised: Partial<Record<AbilityId, number>> = {};
     for (const a of advancementsOf(it))
       if (a.type === "AbilityScoreImprovement")
@@ -2633,8 +2891,10 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         } else if (kind === "tool") {
           b.hints.tools.add(FTOOL[last] ?? last);
           for (const src of [source, title]) b.sourcedPick(src, "tools", FTOOL[last] ?? last);
-        } else if (kind === "saves" && ABBR[last]) b.hints.saves.add(ABBR[last]);
-        else if (kind === "armor")
+        } else if (kind === "saves" && ABBR[last]) {
+          b.hints.saves.add(ABBR[last]);
+          for (const src of [source, title]) b.sourcedPick(src, "saves", ABBR[last]);
+        } else if (kind === "armor")
           b.hints.armor.add(({ lgt: "light", med: "medium", hvy: "heavy", shl: "shields" } as Record<string, string>)[last] ?? last);
         else if (kind === "weapon" && /^(sim|mar)$/.test(last)) b.hints.weapons.add(last === "sim" ? "simple" : "martial");
         // "weapon:mar:greataxe" names one weapon: a weapon mastery in the 2024 rules.
@@ -2653,14 +2913,15 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
         .toLowerCase()
         .replace(/[^a-z]/g, ""),
     );
-  const hp = Number(sys.attributes?.hp?.value);
-  if (Number.isFinite(hp) && hp > 0) b.ch.play.hp = hp;
   // The rest of the state of play (Importer.applyPlay puts it on the finished character).
   const att: Json = sys.attributes ?? {};
   const count = (v: unknown): number | undefined => {
     const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
     return Number.isFinite(n) ? n : undefined;
   };
+  // 0 hit points is a character who is down, not one with none written.
+  const hp = count(att.hp?.value);
+  if (hp !== undefined) b.ch.play.hp = Math.max(0, hp);
   b.filePlay.tempHp = count(att.hp?.temp);
   b.filePlay.inspiration = att.inspiration === true;
   b.filePlay.exhaustion = count(att.exhaustion);
@@ -2799,24 +3060,57 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
   if (cls) b.edition = isModern(cls) ? "2024" : "2014";
   // Multiclass levels sit in multiclass1..3 with their own level; the main class level is what is left.
   const extraClasses: { name: string; level: number }[] = [];
-  for (const i of [1, 2, 3]) {
+  const extraSubclasses: string[] = [];
+  // The older sheet has three rows; a 2024 store lists every class (roll20Store.ts).
+  for (let i = 1; i < 20; i++) {
     const n = val(`multiclass${i}`);
     const l = Number(val(`multiclass${i}_lvl`)) || 0;
     // A class whose box is switched off on the sheet is not counted by it either.
-    if (n && l > 0 && val(`multiclass${i}_flag`) !== "0") extraClasses.push({ name: n, level: l });
+    if (!n || l <= 0 || val(`multiclass${i}_flag`) === "0") continue;
+    extraClasses.push({ name: n, level: l });
+    if (val(`multiclass${i}_subclass`)) extraSubclasses.push(val(`multiclass${i}_subclass`));
   }
-  // "level" is the sheet's total; "base_level" is the first class alone.
-  const others = extraClasses.reduce((t, c) => t + c.level, 0);
-  const mainLevel = Math.min(20, Math.max(1, val("level") ? Number(val("level")) - others : Number(val("base_level")) || 1));
   // A Soul Forge export says which elements its names stand for (the "soulforge" attribute, exportRecord.ts): the
   // classes, species and background themselves, where the content has them. A Roll20 file only names them, and the
   // name alone chose between a 2014 and a 2024 class by the traits listed.
   const rec = readRecord(flat.get("soulforge")?.current);
+  b.takeOwn(rec);
   const named = (id: string, type: string) => (reg.get(id)?.type === type ? reg.get(id) : undefined);
+  // A class, species or background changed on the sheet since is the sheet's.
+  const still = (id: string, type: string, name: string) => !!name && normalize(named(id, type)?.name ?? "") === normalize(name);
+  // Classes past the sheet's three rows are only in the record. A fifth class's levels went to the first one, which
+  // is what is left of the total (audit 2026-12-28); the sheet's own total leaves them out once it is worked out there.
+  const base = Number(val("base_level")) || 0;
+  const listed = extraClasses.reduce((t, c) => t + c.level, 0);
+  const past = rec && extraClasses.length === 3 ? rec.classes.slice(4) : [];
+  if (past.length && [className, ...extraClasses.map((c) => c.name)].every((n, i) => still(rec!.classes[i], "Class", n))) {
+    const said = past.map((id) => rec!.own?.classes.find((c) => c.classId === id)?.level ?? 0);
+    // An export from before the record held levels: what the total has beyond the listed classes is theirs.
+    const over = Number(val("level")) - base - listed;
+    if (said.some((n) => !n)) past.forEach((_, i) => (said[i] = i ? 1 : Math.max(1, over - past.length + 1)));
+    past.forEach((id, i) => {
+      const name = reg.get(id)?.name;
+      if (name) extraClasses.push({ name, level: said[i] });
+      else b.missing.push(`${id} (class)`);
+    });
+    if (!rec!.own && past.length > 1)
+      b.notes.push("The file does not say how many levels each class past the fourth has: check the levels on Build.");
+  }
+  // "level" is the sheet's total; "base_level" is the first class alone.
+  const others = extraClasses.reduce((t, c) => t + c.level, 0);
+  const total = Number(val("level")) || 0;
+  const mainLevel = Math.min(
+    20,
+    Math.max(1, others > listed && total === base + listed ? base : val("level") ? total - others : base || 1),
+  );
   const own =
-    rec && !!className && rec.classes.length === 1 + extraClasses.length && rec.classes.every((id) => !!named(id, "Class"))
+    rec &&
+    !!className &&
+    rec.classes.length === 1 + extraClasses.length &&
+    [className, ...extraClasses.map((c) => c.name)].every((n, i) => still(rec.classes[i], "Class", n))
       ? rec
       : undefined;
+  if (rec && !own) b.otherChoices();
   if (own) {
     b.record = own;
     b.edition = isModern(named(own.classes[0], "Class")) ? "2024" : "2014";
@@ -2838,7 +3132,7 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
       } else b.missing.push(`${c.name} (class)`);
     }
   }
-  const ownRace = own?.race ? named(own.race, "Race") : undefined;
+  const ownRace = own?.race && still(own.race, "Race", val("race")) ? named(own.race, "Race") : undefined;
   if (ownRace) {
     b.ch.race = ownRace.id;
     b.matched.push(`${ownRace.name} (species)`);
@@ -2850,7 +3144,7 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
     for (const n of [sub, inner ?? ""]) if (n) b.want(["Sub Race", "Race Variant", "Race", "Racial Trait"], n, "subrace or lineage");
   }
   const bg =
-    (own?.background ? named(own.background, "Background") : undefined) ??
+    (own?.background && still(own.background, "Background", val("background")) ? named(own.background, "Background") : undefined) ??
     findByName(reg, ["Background"], val("background"), b.edition) ??
     findByName(
       reg,
@@ -2865,10 +3159,10 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
     b.matched.push(`${bg.name} (background)`);
   } else if (val("background")) b.missing.push(`${val("background")} (background)`);
   if (val("subclass")) b.want(["Archetype"], val("subclass"), "subclass");
+  for (const n of extraSubclasses) b.want(["Archetype"], n, "subclass");
   if (val("background")) b.customBackground();
 
   // Only feats are choices. Class, species and background traits come from the content itself.
-  const FEATURE_TYPES = ["Feat", "Feat Feature", "Racial Trait", "Class Feature", "Archetype Feature"];
   for (const [section, byId] of rows) {
     for (const [rowId, f] of byId) {
       if (section.startsWith("spell-") && f.spellname) {
@@ -2898,7 +3192,16 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
         // The sheet has no box for attunement; a Soul Forge export names its attuned rows, and then those are the
         // attuned ones (a +1 weapon's bonus alone does not make it attuned).
         const attuned = own ? own.attuned.includes(rowId) : active;
-        b.addItem(f.itemname, Number(f.itemcount) || 1, worn || active, attuned, { magic, bonuses: active ? bonuses : [] });
+        const qty = countOf(f.itemcount);
+        const description = plainText(f.itemcontent);
+        const entry = rec?.rows[rowId];
+        if (b.ownItem(entry, { name: f.itemname, qty, equipped: worn, attuned: !!rec?.attuned.includes(rowId), description })) continue;
+        b.addItem(f.itemname, qty, worn || active, attuned, {
+          magic,
+          bonuses: active ? bonuses : [],
+          custom: { ...(description ? { description } : {}), ...(Number(f.itemweight) > 0 ? { weight: Number(f.itemweight) } : {}) },
+          rest: b.ownRest(entry),
+        });
       } else if (section === "traits" && f.name && /^feat$/i.test(f.source ?? "")) b.want(FEATURE_TYPES, f.name, "feat");
     }
   }
@@ -2963,8 +3266,6 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
   // Details
   const num = (k: string) => (Number(val(k)) > 0 ? Number(val(k)) : 0);
   for (const k of ["cp", "sp", "ep", "gp", "pp"] as const) b.ch.coins[k] = num(k);
-  const hp = Number(flat.get("hp")?.current);
-  if (Number.isFinite(hp) && hp > 0) b.ch.play.hp = hp;
   // The rest of the state of play, as the sheet keeps it (Importer.applyPlay puts it on the finished character): a
   // ticked box holds "on"; hit dice and spell slots are what is left, beside the total (the sheet counts its
   // "slots expended" down from the total, and a long rest sets it back to the total).
@@ -2973,6 +3274,9 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
     const t = String(v ?? "").trim();
     return t !== "" && Number.isFinite(Number(t)) ? Number(t) : undefined;
   };
+  // 0 hit points is a character who is down, not one with none written.
+  const hp = count(flat.get("hp")?.current);
+  if (hp !== undefined) b.ch.play.hp = Math.max(0, hp);
   b.filePlay.tempHp = count(val("hp_temp"));
   b.filePlay.inspiration = ticked("inspiration");
   b.filePlay.exhaustion = count(val("exhaustion_level"));
@@ -3039,6 +3343,10 @@ export function importRoll20(data: Json, reg: ARegistry): ForeignImport {
     const v = Number(String(flat.get(k)?.current ?? "").replace(/^\+/, ""));
     return String(flat.get(k)?.current ?? "").trim() !== "" && Number.isFinite(v) ? v : undefined;
   };
+  if (has2024Store)
+    b.notes.push(
+      "Roll20's 2024 sheet: spell slots and hit dice spent, temporary hit points, Heroic Inspiration, exhaustion, death saves, attunement, the backstory and the other personal details are not read from this file. Enter them on Play and in the character's details.",
+    );
   const numbers: FileNumbers = {
     ac: n("ac"),
     hpMax: Number.isFinite(hpMax) && hpMax > 0 ? hpMax : undefined,

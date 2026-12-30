@@ -1,7 +1,7 @@
 /** Backing up and restoring every character, by hand or automatically once a day. */
 import { keptCardFacts } from "./cardFacts";
 import { openCharacter, type Character } from "./character";
-import { isKeptContent } from "./keptContent";
+import { readKept } from "./keptContent";
 import { backupStore, keptStore, listCharacters, saveCharacterRecord, untrash, type CharacterRecord } from "./storage";
 
 export interface BackupFile {
@@ -20,13 +20,18 @@ export interface BackupFile {
 /** Settings worth carrying along. Anything that holds a key or password is left out. */
 const SETTING_KEYS = ["charforge.settings", "charforge.theme"];
 
-export async function makeBackup(): Promise<BackupFile> {
+/**
+ * `onDamage` hears of a character whose kept content is damaged where it is stored: the readable part of it is in the
+ * backup, and the character itself is whole.
+ */
+export async function makeBackup(onDamage?: (name: string) => void): Promise<BackupFile> {
   const list = await listCharacters();
   const pool: unknown[] = [];
   const place = new Map<string, number>();
   const of: Record<string, { version: string; at: number[] }> = {};
   for (const c of list) {
-    const kept = await keptStore.get(c.id);
+    const { kept, damage } = await keptStore.read(c.id);
+    if (damage) onDamage?.(c.name || "an unnamed character");
     if (!kept) continue;
     of[c.id] = {
       version: kept.version,
@@ -61,6 +66,8 @@ export interface RestoreResult {
   skipped: number;
   /** The characters that had damaged parts, by name: each came back with its repair report (src/aurora/character.ts). */
   repaired: string[];
+  /** The characters whose kept rules content was damaged in the file, by name: what could be read of it is back. Absent when none. */
+  keptDamaged?: string[];
   /** The characters that could not be written here, by name, and why (the first error). Absent when all were. */
   unwritten?: { names: string[]; why: string };
 }
@@ -118,13 +125,17 @@ export async function restoreBackup(file: BackupFile, mode: "merge" | "replace" 
       );
       continue;
     }
-    const k = file.kept?.of?.[c.id];
-    if (k && Array.isArray(k.at) && Array.isArray(file.kept?.pool)) {
-      const kept = { version: String(k.version ?? ""), elements: k.at.map((i) => file.kept!.pool[i]).filter(Boolean) };
-      if (isKeptContent(kept) && kept.elements.length) await keptStore.put(c.id, kept);
-    }
     // Back in the library, it is no longer deleted (unless the deleted copy is the newer one: src/aurora/storage.ts).
+    // Before what is kept for it is written: a newer deleted copy keeps its own.
     if (age !== undefined) await untrash(c.id, age).catch(() => undefined);
+    const k: unknown = file.kept?.of?.[c.id];
+    if (k !== undefined) {
+      const { version, at } = (k ?? {}) as { version?: unknown; at?: unknown };
+      const pool: unknown[] = Array.isArray(file.kept?.pool) ? file.kept.pool : [];
+      const { kept, damage } = readKept(Array.isArray(at) ? { version, elements: at.map((i) => pool[Number(i)]) } : "not readable");
+      if (kept?.elements.length) await keptStore.put(c.id, kept);
+      if (damage) (out.keptDamaged ??= []).push(rec.name || "an unnamed character");
+    }
     if (repaired.length) out.repaired.push(rec.name || "an unnamed character");
     if (existing) out.updated++;
     else out.added++;
@@ -146,6 +157,10 @@ export function restoreMessage(r: RestoreResult): string {
   if (r.unwritten) out.push(`Not written here: ${listed(r.unwritten.names)} (${r.unwritten.why}).`);
   if (r.repaired.length)
     out.push(`Parts of ${listed(r.repaired)} could not be read: the repair report on Build says what, and where to put it right.`);
+  if (r.keptDamaged)
+    out.push(
+      `Of the rules content kept with ${listed(r.keptDamaged)}, a part could not be read and was left out: while the books are loaded nothing is missing.`,
+    );
   return out.join(" ");
 }
 

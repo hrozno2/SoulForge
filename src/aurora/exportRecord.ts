@@ -7,7 +7,12 @@
  *
  * It only says where things belong. What the character has is still what the file lists: a spell deleted in Foundry
  * stays deleted, a spell unprepared there stays unprepared.
+ *
+ * `own` is the character itself, for everything the other format has no field for: item notes and grips, bonuses and
+ * attacks added by hand, companions, counters, the journal, uses spent, a wild shape. Those came back as nothing, and
+ * no note said so. What the file does state still comes from the file.
  */
+import { sanitizeCharacter, type Character } from "./character";
 import type { Resolved } from "./engine";
 
 export interface ExportRecord {
@@ -40,10 +45,18 @@ export interface ExportRecord {
    */
   pactUsed: number;
   hitDiceByDie: Record<string, number>;
+  /** The character as it was exported (without the report of an earlier import); older exports lack it. */
+  own?: Character;
+  /** Which inventory entry each row of the file is (its `uid`), by the row's id: a Roll20 row has no place for it. */
+  rows: Record<string, string>;
+  /** The parts of `own` that could not be read, when the file was damaged. */
+  damaged?: string[];
 }
 
-export function buildRecord(r: Resolved, attuned: string[] = []): ExportRecord {
+export function buildRecord(r: Resolved, attuned: string[] = [], rows: Record<string, string> = {}): ExportRecord {
   const c = r.character;
+  const own = { ...c };
+  delete own.importReport;
   const picks: Record<string, string[]> = {};
   // The picks as the character keeps them, of the choices it has now: a default nobody chose is not a pick.
   for (const s of r.slots) {
@@ -70,6 +83,8 @@ export function buildRecord(r: Resolved, attuned: string[] = []): ExportRecord {
     playerName: c.playerName ?? "",
     pactUsed: c.play.pactUsed ?? 0,
     hitDiceByDie: { ...(c.play.hitDiceByDie ?? {}) },
+    own,
+    rows,
   };
 }
 
@@ -104,6 +119,7 @@ export function readRecord(v: unknown): ExportRecord | undefined {
       if (typeof n === "number" && Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
     return out;
   };
+  const own = o.own && typeof o.own === "object" && !Array.isArray(o.own) ? sanitizeCharacter(o.own) : undefined;
   return {
     v: 1,
     classes: strings(o.classes),
@@ -122,5 +138,8 @@ export function readRecord(v: unknown): ExportRecord | undefined {
     playerName: str(o.playerName),
     pactUsed: typeof o.pactUsed === "number" && Number.isFinite(o.pactUsed) && o.pactUsed > 0 ? Math.floor(o.pactUsed) : 0,
     hitDiceByDie: counts(o.hitDiceByDie),
+    ...(own ? { own: own.character } : {}),
+    rows: Object.fromEntries(Object.entries(o.rows && typeof o.rows === "object" ? o.rows : {}).filter(([, x]) => typeof x === "string")),
+    ...(own?.repaired.length ? { damaged: own.repaired } : {}),
   };
 }

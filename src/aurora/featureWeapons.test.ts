@@ -328,11 +328,19 @@ describe.skipIf(!C)("every feature of the full content that counts as a simple w
       .filter((e) => !e.attacks?.length)
       .map((e) => `${e.name} (${e.source})`);
     expect(without).toEqual([]);
-    const named = (id: string) => reg.get(id)?.attacks?.map((a) => `${a.name} ${a.die} ${a.damageType} ${a.ability}/${a.orAbility ?? ""}`);
+    const named = (id: string) =>
+      reg.get(id)?.attacks?.map((a) => `${a.name} ${a.die || "by level"} ${a.damageType} ${a.ability}/${a.orAbility ?? ""}`);
     expect(named("ID_5ET_SF_TCE_ARMORER_THUNDER_GAUNTLETS_3")).toEqual(["Thunder Gauntlets 1d8 thunder str/int"]);
     expect(named("ID_5ET_SF_TCE_ARMORER_LIGHTNING_LAUNCHER_3")).toEqual(["Lightning Launcher 1d6 lightning dex/int"]);
-    expect(named("ID_5ET_SF_EFA_ARMORER_GUARDIAN_3")).toEqual(["Thunder Pulse 1d8 thunder str/int"]);
-    expect(named("ID_5ET_SF_EFA_ARMORER_INFILTRATOR_3")).toEqual(["Lightning Launcher 1d6 lightning dex/int"]);
-    expect(named("ID_5ET_SF_EFA_ARMORER_DREADNAUGHT_3")).toEqual(["Force Demolisher 1d10 force str/int"]);
+    // The 2025 weapons' dice grow at level 15, so each is a formula; bodyNumbers.test.ts reads the sheet at each level.
+    for (const [model, line] of [
+      ["GUARDIAN", "Thunder Pulse by level thunder str/int"],
+      ["INFILTRATOR", "Lightning Launcher by level lightning dex/int"],
+      ["DREADNAUGHT", "Force Demolisher by level force str/int"],
+    ]) {
+      const id = `ID_5ET_SF_EFA_ARMORER_${model}_3`;
+      expect(named(id)).toEqual([line]);
+      expect(reg.get(id)?.attacks?.[0].dieFormula, model).toBeTruthy();
+    }
   }, 600_000);
 });

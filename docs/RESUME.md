@@ -29,8 +29,8 @@ the rules checker, files (imports, exports, backups, printed sheets). The ruling
   - 2014 Rogue: the Expertise option of one skill and thieves' tools carries no expertise for the tools in its rules, and
     its label is the data's.
   - The sheet's Favored Enemy and Natural Explorer do not say which was chosen.
-  - Aurora's content only: the auto-fill gives a 2024 Sorcerer with Tasha's Clockwork Soul a 2014 Summon Construct, which
-    the check flags. A random batch that draws one fails.
+  - Aurora's content only: a character with Eldritch Adept that adds Warlock is asked for the invocation again; the check
+    names the earlier pick and clears it on a click. Carrying the pick over would be kinder.
   - Damaged kept content is named each time the character opens while its book is missing. A 2024 Roll20 sheet's state of
     play is named, not read (needs a real saved file). Features that go on to the end of Soul Forge's own sheet keep page
     one's narrow lines.

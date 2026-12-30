@@ -2,7 +2,7 @@ import type { ARegistry } from "./registry";
 import type { Character } from "./character";
 import { resolve, stillToChoose } from "./engine";
 import { totalLevel } from "./character";
-import { atLevel, twinKey } from "../engine/timeline";
+import { atLevel, isIncrease, twinKey } from "../engine/timeline";
 import { conceptOf } from "../engine/concepts";
 import { choiceEdition, editionOfElement } from "../engine/editionPolicy";
 import { buildSheet, preparePool } from "./sheet";
@@ -32,7 +32,9 @@ export function autoFill(
         s.chosen.length < s.rule.number &&
         s.options.length > 0 &&
         // (A choice among the spellbook's spells is made from what the character has.)
-        s.options.every((o) => s.chosen.includes(o.id) || s.blocked.has(o.id) || (!s.rule.inSpellbook && r.ids.has(o.id)));
+        s.options.every(
+          (o) => s.chosen.includes(o.id) || s.blocked.has(o.id) || (!s.rule.inSpellbook && r.ids.has(o.id) && !isIncrease(o)),
+        );
       return n + s.chosen.filter((id) => s.blocked.has(id)).length + (dead ? 1 : 0) + repeatedPicks(r, s).length;
     }, 0);
   // Level by level, the way a player builds: origin and level 1 first, then each level's new choices, judged against
@@ -59,7 +61,7 @@ export function autoFill(
       // a background's 5e.tools Insight is the Wizard's Aurora Insight).
       const heldConcepts = new Set(r.active.map((a) => conceptOf(a.el)).filter(Boolean));
       const held = (o: (typeof r.slots)[number]["options"][number]) =>
-        r.ids.has(o.id) || (!!conceptOf(o) && heldConcepts.has(conceptOf(o)));
+        !isIncrease(o) && (r.ids.has(o.id) || (!!conceptOf(o) && heldConcepts.has(conceptOf(o))));
       const roomIn = (x: (typeof r.slots)[number], id: string) =>
         x.options.some((o) => o.id !== id && !held(o) && !x.chosen.includes(o.id) && !x.blocked.has(o.id) && !bad.has(`${x.key} ${o.id}`));
       for (const id of drop) {
@@ -148,6 +150,7 @@ export function autoFill(
       // A choice among the spellbook's spells (Signature Spells) picks from what the character has.
       const had = (o: (typeof open.options)[number]) =>
         !open.rule.inSpellbook &&
+        !isIncrease(o) &&
         (r.ids.has(o.id) ||
           later.has(o.id) ||
           // The very element, too, though the feat may repeat: each time is a numbered copy with an id of its own

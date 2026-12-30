@@ -10,6 +10,7 @@ import { repeatedPicks } from "./rulesCheck";
 import { ABILITY_IDS, itemLabel, newCharacter, uid, type AbilityId, type Character, type InvItem, type PlayState } from "./character";
 import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
+import { isIncrease } from "../engine/timeline";
 import { attunedItems, hitDieOf, needsAttunement, resolve, stillToChoose } from "./engine";
 import { buildSheet, preparePool } from "./sheet";
 import { ItemIndex, resolveChosenTools } from "./startingEquipment";
@@ -1380,8 +1381,7 @@ class Importer {
       // by the background), is not taken again.
       const hadConcepts = new Set([...r.active].map((a) => conceptOf(a.el)).filter(Boolean));
       // An ability increase is: two feats may each raise Intelligence (Resilient lost its +1 to an Observant's).
-      const had = (o: AElement) =>
-        !/^ability score (improvement|increase)$/i.test(o.type) && (r.ids.has(o.id) || (!!conceptOf(o) && hadConcepts.has(conceptOf(o))));
+      const had = (o: AElement) => !isIncrease(o) && (r.ids.has(o.id) || (!!conceptOf(o) && hadConcepts.has(conceptOf(o))));
       // A feat the file never names is not taken to account for a spell (decision D1: no guesses): a bard's Shield
       // is no reason for Abjuration Adept or Magic Initiate, nor Mage Hand for Telekinetic. A feature's option (a
       // Divine Soul's affinity, a Circle of the Land's terrain) still is.

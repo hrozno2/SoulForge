@@ -149,6 +149,16 @@ function optionsFor(
   return hit;
 }
 
+/**
+ * A plain ability increase ("+1 Wisdom"): any number of features may give the same one, and each of them counts. Every
+ * other option is had once. (A level's whole improvement, which asks for its increases, is not one.)
+ */
+export const isIncrease = (el?: AElement): boolean =>
+  !!el &&
+  /^ability score (improvement|increase)$/i.test(el.type) &&
+  el.rules.some((x) => x.kind === "stat") &&
+  el.rules.every((x) => x.kind === "stat");
+
 /** The ability an option names, as three letters: "+1 Wisdom" (ID_5ET_ASIONE_1_wis), a saving throw's (ID_5ET_SAVE_WISDOM). */
 export const abilityKey = (id: string): string | undefined =>
   (/^ID_5ET_ASIONE_\d_(\w+)$/.exec(id)?.[1] ?? /^ID_5ET_SAVE_(\w+)$/.exec(id)?.[1])?.slice(0, 3).toLowerCase();

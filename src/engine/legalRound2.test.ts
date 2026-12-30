@@ -6,7 +6,7 @@ import { newCharacter, type Character } from "../aurora/character";
 import { attunedItems, resolve } from "../aurora/engine";
 import { isModern } from "../aurora/edition";
 import { buildSheet } from "../aurora/sheet";
-import { checkCharacter, noPlaceKeys } from "../aurora/rulesCheck";
+import { checkCharacter, noPlaceKeys, repeatedPicks } from "../aurora/rulesCheck";
 import { autoFill } from "../aurora/autofill";
 import { migrateToFiveTools } from "./migrate";
 import { loadContentSet, loadTestContent } from "./testContent";
@@ -67,6 +67,40 @@ describe.skipIf(!C)("a 2014 Dragonborn moved from Aurora's content", () => {
 });
 
 describe.skipIf(!C)("a filled-in character", () => {
+  // An increase is no thing had once: two feats may each raise Intelligence. The auto-fill counted it as one, so a Wizard
+  // whose earlier feats had raised the other abilities was left with Intelligence and Wisdom for Resilient, both of them
+  // saves a Wizard has (level 20 batch, 2026-12-30).
+  const filledWizard = (feats: string[], raise: RegExp) => {
+    const reg = loadContentSet(C!, "5etools");
+    const wizard = reg.ofType("Class").find((c) => c.name === "Wizard" && !isModern(c))!;
+    const base = newCharacter();
+    const start: Character = { ...base, classes: [{ ...base.classes[0], classId: wizard.id, level: 20 }] };
+    const ch = autoFill(start, reg, (_slot, name) => {
+      const at = feats.indexOf(name);
+      return at >= 0 ? 300 - at : raise.test(name) ? 150 : 0;
+    });
+    const r = resolve(ch, reg);
+    expect(feats.filter((f) => !r.active.some((a) => a.el.name === f))).toEqual([]);
+    return { ch, r, reg };
+  };
+
+  it("raises one ability through several feats, and each of them counts", () => {
+    const { ch, r, reg } = filledWizard(["Observant", "Skill Expert", "Telekinetic"], /^\+1 Intelligence/);
+    const holders = r.slots.filter((s) => s.chosen.includes("ID_5ET_ASIONE_1_int"));
+    expect(holders.map((s) => s.owner.name)).toEqual(expect.arrayContaining(["Observant", "Skill Expert", "Telekinetic"]));
+    const int = (c: Character) => buildSheet(resolve(c, reg)).abilities.find((a) => a.id === "intelligence")!.score;
+    const less = { ...ch, selections: { ...ch.selections, [holders[0].key]: [] } };
+    expect(int(ch) - int(less)).toBe(1);
+  });
+
+  it("takes no Resilient for a saving throw it has, though its feats raised every other ability", () => {
+    const { r } = filledWizard(
+      ["Athlete", "Skill Expert", "Telekinetic", "Crusher", "Resilient"],
+      /^\+1 (Strength|Dexterity|Charisma|Constitution)/,
+    );
+    expect(r.slots.flatMap((s) => repeatedPicks(r, s))).toEqual([]);
+  });
+
   it("has no pick left behind by a choice that a later pick took away", () => {
     // Zendikar's Merfolk asks a language until one of its creeds, with languages of its own, is chosen.
     const reg = loadContentSet(C!, "5etools");

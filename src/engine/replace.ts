@@ -27,3 +27,11 @@ export function replaceable(s: Pick<SelectSlot, "rule">): boolean {
  * reports one that is held twice.
  */
 export const ONCE_EACH = /^(Optional Feature|Class Feature|Archetype Feature)$/;
+
+/**
+ * Choices whose option, once taken, is not taken again in another choice: those above, and a feature's named options
+ * and spell sets (a favored enemy or terrain at 1st, 6th and 14th level; a repeatable feat's "you must choose a
+ * different damage type each time"). An option that may be taken again says so ("allow duplicate"). The picker closes
+ * the repeat (timeline.ts) and the rules check names a saved one (repeatedPicks).
+ */
+export const HAD_ONCE = /^(Optional Feature|Class Feature|Archetype Feature|Training Option|Spell Set)$/;

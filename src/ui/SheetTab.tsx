@@ -1,7 +1,7 @@
 import { companionBonuses } from "../aurora/companion";
 import { APP_VERSION, ExportRulesNote } from "./RulesCheck";
 import { useMemo, useState } from "react";
-import type { Resolved } from "../aurora/engine";
+import { attunedItems, type Resolved } from "../aurora/engine";
 import { buildSheet, headerInfo, type SheetData, FEATURE_GROUPS } from "../aurora/sheet";
 import { characterRules } from "../aurora/edition";
 import { hitDicePools, hpAtTable, longRest, withHitDiceCount } from "../aurora/rest";
@@ -243,7 +243,7 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
   const { hp, max: hpMax } = hpAtTable(ch.play, sheet.hp, rules);
   const hd = sheet.hitDice.map((h) => `${h.count}d${h.die}`).join(" + ") || "-";
   const groups: [string, string[]][] = FEATURE_GROUPS.map((g) => [g.name, g.types]);
-  const attuned = ch.inventory.filter((i) => i.attuned).length;
+  const attuned = attunedItems(ch, r.reg).length;
 
   return (
     <div className="sheet-wrap">

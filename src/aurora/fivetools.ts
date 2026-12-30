@@ -10,6 +10,7 @@ import { ADDITIONS_SOURCE } from "./additions";
 import { applyFoundry } from "./foundry";
 import { tableEffects } from "../engine/effects";
 import { applyItemText, type ItemDefenses, type ItemTextIds } from "./itemText";
+import { ONE_FEAT } from "../engine/featVersions";
 import { applyLore } from "./lore";
 import {
   applyArmorBonus,
@@ -634,20 +635,28 @@ function weaponId(k: string, out: AElement[]): string | undefined {
  * that lacks the heavy and special properties. The longbow is also a valid choice"). Before, only weapons some species
  * or class happened to name were options (17 of them, Greatsword, Net and "Improvised" among them): a Kensei could not
  * choose a whip, a scimitar or a sling, a Hobgoblin's two martial weapons were chosen from the same chance list, and
- * the Bladesinger's one-handed melee weapon could be a greatsword. The 2014 book's weapons: every such choice is a
- * 2014 one (the 2024 rules choose weapon masteries instead).
+ * the Bladesinger's one-handed melee weapon could be a greatsword. The 2014 books' weapons: every such choice is a
+ * 2014 one (the 2024 rules choose weapon masteries instead). Those of the later books too (the Yklwa, the Double-Bladed
+ * Scimitar), as each is called a simple or a martial weapon there; not the firearms, whose training the Dungeon Master's
+ * Guide leaves to the table (p.267). Theirs that a feature gives by name says its category apart ("trained martial"),
+ * since "proficiency with a martial weapon" asks any of them.
  */
 function weaponTrainingOptions(ctx: Ctx, out: AElement[]): void {
   const byId = new Map(out.map((e) => [e.id, e]));
+  const unoffered = new Map<string, string>();
   for (const b of ctx.baseItems.values()) {
     const kind = String(b.type ?? "").split("|")[0];
-    if (b.source !== "PHB" || !b.weaponCategory || (kind !== "M" && kind !== "R")) continue;
+    if (!b.weaponCategory || (kind !== "M" && kind !== "R")) continue;
+    const id = ftId("PROF_WEAPON", String(b.name).toLowerCase(), "ALL");
+    if (b.firearm || isModern({ id: "", source: String(b.source) })) {
+      unoffered.set(id, `5et trained ${b.weaponCategory}`);
+      continue;
+    }
     const props = ((b.property ?? []) as unknown[]).map((x) => String(typeof x === "string" ? x : ((x as J).uid ?? "")).split("|")[0]);
     const reach = kind === "R" ? "ranged" : "melee";
     const tags = ["5et weapon", `5et weapon ${b.weaponCategory}`, `5et weapon ${reach}`];
     if (!props.includes("2H")) tags.push("5et weapon onehanded");
     if ((!props.includes("H") && !props.includes("S")) || /^longbow$/i.test(String(b.name))) tags.push("5et kensei", `5et kensei ${reach}`);
-    const id = ftId("PROF_WEAPON", String(b.name).toLowerCase(), "ALL");
     let el = byId.get(id);
     if (!el) {
       el = base(id, `Weapon Proficiency (${cap(String(b.name).toLowerCase())})`, "Proficiency", "5etools", { compendiumHidden: true });
@@ -655,6 +664,10 @@ function weaponTrainingOptions(ctx: Ctx, out: AElement[]): void {
       byId.set(id, el);
     }
     el.supports = [...new Set([...el.supports, ...tags])];
+  }
+  for (const [id, tag] of unoffered) {
+    const el = byId.get(id);
+    if (el && !el.supports.includes("5et weapon")) el.supports = [...el.supports, tag];
   }
 }
 /** A weapon choice's filter as the data writes it ("type=melee weapon|property=!two-handed"), in the tags above. */
@@ -1264,7 +1277,8 @@ export function favoredChoices(f: J, idBase: string, level: number, ctx: Ctx, ou
       .map((x) => x.trim().replace(/^the\s+/i, ""))
       .filter(Boolean)
       .map((x) => (/^underdark$/i.test(x) ? "Underdark" : cap(x)));
-    if (what === "favored enemy" && /two races of humanoid/i.test(text)) names.push("Humanoids (two races)");
+    const TWO_RACES = "Humanoids (two races)";
+    if (what === "favored enemy" && /two races of humanoid/i.test(text)) names.push(TWO_RACES);
     if (names.length < 3) continue;
     const ids = names.map((n) => {
       const oid = `${idBase}_CHOICE_${slug(n)}`;
@@ -1273,6 +1287,8 @@ export function favoredChoices(f: J, idBase: string, level: number, ctx: Ctx, ou
           base(oid, n, "Training Option", srcName(ctx, f.source), {
             compendiumHidden: true,
             description: `<p>${esc(cap(what))}: ${esc(n)}.</p>`,
+            // Two more races of humanoid may be the additional enemy at 6th and 14th level; a type is had once.
+            ...(n === TWO_RACES ? { setters: { "allow duplicate": set("true") } } : {}),
           }),
         );
       return oid;
@@ -2145,6 +2161,9 @@ function featVariants(f: J, ctx: Ctx, out: AElement[]): boolean {
       // Each version keeps the feat's prerequisite (2014 Ritual Caster and Spell Sniper had none).
       ...base(ftId("FEAT", name, f.source), name, "Feat", srcName(ctx, f.source), {
         supports: [featTag(f), ...(f.category ? [`category ${f.category}`] : [])],
+        // The versions are one feat, had once (PHB 2014 p.165), unless the feat may be taken again (the 2024 Magic
+        // Initiate, "a different spell list each time": then each version is).
+        ...(repeatableFeat(f) ? {} : { setters: { [ONE_FEAT]: set(ftId("FEAT", f.name, f.source)) } }),
         rules,
         requirements: prerequisiteOf(f.prerequisite as J[] | undefined, out),
         description: html,
@@ -2252,7 +2271,11 @@ function prerequisiteOf(list: J[] | undefined, out: AElement[]): string | undefi
       const ids = (p.proficiency as J[])
         .flatMap((x) => [
           ...(x.armor ? [ARMOR_IDS[String(x.armor).toLowerCase()]] : []),
-          ...(x.weapon ? [weaponId(String(x.weapon).toLowerCase(), out)] : []),
+          // "Proficiency with a martial weapon" (Fighting Initiate) is any one of them, by name or as the group;
+          // "weaponGroup" (Strike of the Giants) is the group.
+          ...(x.weapon
+            ? [/^(simple|martial)$/i.test(String(x.weapon)) ? `@weaponof:${slug(x.weapon)}` : weaponId(String(x.weapon).toLowerCase(), out)]
+            : []),
           ...(x.weaponGroup ? [weaponId(String(x.weaponGroup).toLowerCase(), out)] : []),
         ])
         .filter((x): x is string => !!x);
@@ -2306,7 +2329,6 @@ function resolvePrerequisites(out: AElement[]): void {
       add("race", key, e.id);
       const sub = /\((.+)\)$/.exec(e.name)?.[1];
       if (sub) add("race", `${key}:${slug(sub)}`, e.id);
-      if (e.type === "Sub Race") add("subrace", slug(e.name), e.id);
       // A species the books count as another for prerequisites (MPMM Duergar: "You are also considered a dwarf for
       // any prerequisite or effect that requires you to be a dwarf"; the data's creatureTypeTags).
       for (const t of e.supports) {
@@ -2362,7 +2384,7 @@ function resolvePrerequisites(out: AElement[]): void {
       return ids.length ? `!(${ids.join("||")})` : "[level:0]";
     });
     e.requirements = e.requirements.replace(
-      /@(featopt|feat|race|background|feature|option|spell|cantrip|featcat|curse|classfeature):([A-Z0-9_:]+)/g,
+      /@(featopt|feat|race|background|feature|option|spell|cantrip|featcat|curse|classfeature|weaponof):([A-Z0-9_:]+)/g,
       (_, kind: string, key: string) => {
         let ids = byKind.get(kind)?.get(key);
         if (kind === "race" && key.includes(":")) {
@@ -2376,13 +2398,17 @@ function resolvePrerequisites(out: AElement[]): void {
             ...(ids ?? []),
             ...under.filter((u) => parents.has(u.parent) && u.words.includes(`_${sub}_`)).map((u) => u.id),
             ...(byKind.get("race")?.get(`${sub}_${race}`) ?? []),
-            // With no species of that very name, any subrace named for both (a half-elf of drow descent for "elf" with
-            // "drow"). By the second word alone, "Vampire (Ixalan)" let in Ixalan's goblins and merfolk.
-            ...(ids?.length
-              ? []
-              : [...(byKind.get("subrace") ?? [])].filter(([k]) => k.includes(sub) && k.includes(race)).flatMap(([, v]) => v)),
+            // Not a subrace whose name only holds both words: a half-elf of drow descent is no elf, and the books name
+            // half-elves apart where they qualify (XGE, Elven Accuracy: "Elf or half-elf").
           ];
         }
+        if (kind === "weaponof")
+          ids = [
+            `ID_5ET_PROF_WEAPON_${key}`,
+            ...["weapon", "trained"].flatMap((t) => (byTag.get(`5et ${t} ${key.toLowerCase()}`) ?? []).map((x) => x.id)),
+            // Every firearm of the Dungeon Master's Guide is a martial weapon.
+            ...(key === "MARTIAL" && byId.has("ID_5ET_PROF_WEAPON_FIREARMS") ? ["ID_5ET_PROF_WEAPON_FIREARMS"] : []),
+          ];
         if (kind === "classfeature") {
           // The feature of that class and level, in the feat's own book when it has one there.
           const [cls, feature, level] = key.split(":");
@@ -2409,7 +2435,7 @@ const repeatableFeat = (f: J): boolean =>
   !!f.repeatable || /you can (?:select|take) this feat (?:multiple times|more than once)/i.test(JSON.stringify(f.entries ?? []));
 
 function convertFeat(f: J, ctx: Ctx, out: AElement[]): AElement {
-  const reqs = prerequisiteOf(f.prerequisite as J[] | undefined, out);
+  let reqs = prerequisiteOf(f.prerequisite as J[] | undefined, out);
   const afterAll: ARule[] = [];
   const rules = [
     ...abilityRules(f.ability, f.name, { out, idBase: ftId("FEAT", f.name, f.source), after: afterAll }),
@@ -2430,6 +2456,19 @@ function convertFeat(f: J, ctx: Ctx, out: AElement[]): AElement {
   const save = rules.find((r) => r.kind === "select" && r.type === "Proficiency" && /^ID_5ET_SAVE_/.test(r.supports));
   if (raised?.kind === "select" && save?.kind === "select" && /\bchosen ability\b/i.test(JSON.stringify([f.entries, f.ability])))
     save.sameAbilityAs = raised.name;
+  // PHB 2024 p.206: "Choose one ability in which you lack saving throw proficiency"; the 2014 feat has no such words.
+  if (save?.kind === "select" && /\black saving throw proficiency\b/i.test(JSON.stringify([f.entries, f.ability]))) save.lacking = true;
+  // "From the same list you selected for the Magic Initiate feat's cantrips" (Magic Connoisseur): of its spell sets only
+  // that list's is open, and the feat asks a Magic Initiate of one of them (the 2014 one has a Bard's list too).
+  if (/same list you selected for the magic initiate feat/i.test(JSON.stringify(f.entries))) {
+    const tags = rules.flatMap((r) => (r.kind === "select" && r.type === "Spell Set" ? [r.supports] : []));
+    const lists = out.flatMap((e) => {
+      const list = e.type === "Spell Set" && tags.some((t) => e.supports.includes(t)) ? /: (\w+) Spells$/i.exec(e.name)?.[1] : undefined;
+      if (list) e.requirements = `@feat:${slug(`Magic Initiate (${list})`)}`;
+      return list ? [e.requirements!] : [];
+    });
+    if (lists.length) reqs = reqs?.replace(/@feat:MAGIC_INITIATE\b/, `(${lists.join("||")})`);
+  }
   const html = entriesHtml(f.entries);
   return base(ftId("FEAT", f.name, f.source), f.name, "Feat", srcName(ctx, f.source), {
     // A feat the rules let a character take more than once (Elemental Adept, Ability Score Improvement).
@@ -2570,6 +2609,32 @@ function speedRules(sp: J): ARule[] {
   return rules;
 }
 
+/**
+ * The Dragonborn's dragon (PHB 2014 p.34; the Draconblood's and the Ravenite's, EGW p.168: "Choose one type of dragon
+ * from the Draconic Ancestry table"), which sets the breath weapon's shape, save and damage. The Player's Handbook's own
+ * sets the damage resistance with it: the resistance was a choice first and saved characters hold it, so there only the
+ * dragons of the resistance chosen are open.
+ */
+function dragonChoice(e: J, id: string, out: AElement[]): ARule[] {
+  const text = stripTags(JSON.stringify(e.entries ?? []));
+  const table = ((e.entries ?? []) as J[]).find((x) => x?.type === "table");
+  if (!table || !/choose one type of dragon from the draconic ancestry table/i.test(text)) return [];
+  const resists = /breath weapon and damage resistance are determined/i.test(text);
+  const ids = (table.rows as unknown[][]).map((row) => {
+    const [dragon, damage, breath] = row.map(String);
+    const oid = `${id}_CHOICE_${slug(`${dragon} (${damage})`)}`;
+    out.push(
+      base(oid, `${dragon} (${damage})`, "Training Option", "5etools", {
+        compendiumHidden: true,
+        description: `<p>${esc(`Breath Weapon: ${breath}, ${damage.toLowerCase()} damage.`)}</p>`,
+        ...(resists ? { requirements: `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${slug(damage)}` } : {}),
+      }),
+    );
+    return oid;
+  });
+  return [{ kind: "select", type: "Training Option", name: `${e.name}: dragon`, supports: ids.join("|"), number: 1 }];
+}
+
 function traitList(
   entries: J[] | undefined,
   parentId: string,
@@ -2586,6 +2651,7 @@ function traitList(
     const el = featureElement({ name: e.name, source, entries: e.entries ?? [] }, kind, type, id, ctx);
     const lists: unknown[] = [];
     el.rules.push(...leveledOptionChoices({ name: e.name, source, entries: e.entries ?? [] }, id, ctx, out, lists));
+    el.rules.push(...dragonChoice(e, id, out));
     // The options a trait lists are each option's own: the trait's text, for what it gives by itself, is read
     // without them. A Simic Hybrid had the swimming speed of Underwater Adaptation whichever enhancement it took.
     if (lists.length) readWithout(el, entriesHtml(((e.entries ?? []) as unknown[]).filter((x) => !lists.includes(x)) as J[]));
@@ -5785,6 +5851,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
       }
     }
   resolveLooseRefs(out);
+  markSpellbookGrants(out);
   tceExpandedLists(out, ctx);
   // Only the unnamed books something here comes from: the free rules' bundle named The Rise of Tiamat Online Supplement.
   const used = new Set(out.map((e) => e.source));
@@ -5796,6 +5863,9 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
         if (/Fluff$/.test(k) && Array.isArray(v)) (fluff.get(k) ?? fluff.set(k, []).get(k)!).push(...v);
   if (fluff.size) lastLoreReport = applyLore(fluff, out, ftId, entriesHtml);
   invocationCantrips(out);
+  // Before what asks for a training by name: a mastery's requirement kept only the trainings that existed, and a
+  // Hobgoblin trained with the Flail by its species could not master it.
+  weaponTrainingOptions(ctx, out);
   resolvePrerequisites(out);
   trimMasteryTraining(out);
   // Customized Proficiencies reaches a species' traits too (the Elf's Keen Senses grants Perception on its own element,
@@ -5832,8 +5902,30 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   for (const e of out)
     for (const r of e.rules) if (r.kind === "select" && r.type === "Spell Set") setBook.set(String(r.supports), e.source);
   for (const e of out) if (e.type === "Spell Set" && setBook.has(e.supports[0])) e.source = setBook.get(e.supports[0])!;
-  weaponTrainingOptions(ctx, out);
   return out;
+}
+
+/**
+ * A spell a feature writes into the spellbook ("you add the animate dead spell to your spellbook", the Necromancer's
+ * Undead Thralls; polymorph for the Transmuter's Shapechanger): what is chosen among the spellbook's spells (Signature
+ * Spells) may be that one too (timeline.ts, spellbook).
+ */
+function markSpellbookGrants(out: AElement[]): void {
+  const names = new Map(out.filter((e) => e.type === "Spell").map((e) => [e.id, e.name.toLowerCase()]));
+  for (const el of out) {
+    if (el.type === "Spell" || !/\bspellbook\b/i.test(el.description ?? "")) continue;
+    if (!el.rules.some((r) => r.kind === "grant" && r.type === "Spell")) continue;
+    const written = stripTags(el.description.replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .toLowerCase()
+      .split(/(?<=[.!?])\s+/)
+      .filter((x) => /\badd\b.*\bto your spellbook\b|\bappears? in your spellbook\b/.test(x));
+    if (!written.length) continue;
+    el.rules = el.rules.map((r) => {
+      const name = r.kind === "grant" && r.type === "Spell" ? names.get(r.id) : undefined;
+      return name && written.some((x) => x.includes(name)) ? ({ ...r, toSpellbook: true } as ARule) : r;
+    });
+  }
 }
 
 /**

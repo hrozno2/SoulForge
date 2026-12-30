@@ -95,7 +95,7 @@ function fromPosition(ch: Character, reg: ARegistry, el: AElement, rule: SelectR
  * registry holds none: the same stand-in the resolver makes, so its choices have the same keys.
  */
 const MULTICLASS = new WeakMap<ARegistry, Map<string, AElement>>();
-function multiclassBlock(reg: ARegistry, id: string): AElement | undefined {
+export function multiclassBlock(reg: ARegistry, id: string): AElement | undefined {
   let byId = MULTICLASS.get(reg);
   if (!byId) {
     byId = new Map();

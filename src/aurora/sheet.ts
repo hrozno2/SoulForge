@@ -1214,6 +1214,15 @@ export function buildSheet(r: Resolved): SheetData {
     });
   }
 
+  // The 2014 Dragonborn's breath by the dragon chosen: its shape, save and damage type ("Your breath weapon is determined
+  // by the dragon type"), which the trait itself leaves open.
+  const dragon = r.active.find((x) => x.el.type === "Training Option" && /^<p>Breath Weapon: /.test(x.el.description))?.el;
+  const breath = dragon && features.find((f) => f.type === "Racial Trait" && f.name === "Breath Weapon");
+  if (breath)
+    breath.text = `${dragon.name}: ${stripHtml(dragon.description)
+      .replace(/^Breath Weapon: /, "")
+      .trim()}\n${breath.text}`;
+
   // Aurora states some pools as a statistic, not as the feature's uses (Ki: "ki:points"; Monk's Focus: "monks
   // focus:points"; Font of Magic: "sorcery-points"): shown as the feature's uses, so Play counts them. Found 2026-11-17
   // by the rules check's own reading of the class tables (W5): on Aurora's content these had no count at all.

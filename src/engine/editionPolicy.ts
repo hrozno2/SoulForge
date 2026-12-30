@@ -96,6 +96,23 @@ export function sameOption(a: AElement, b: AElement): boolean {
   return x !== "none" && y !== "none" && x !== y && !mayRepeat(a) && !mayRepeat(b);
 }
 
+/**
+ * A named option of one feature under two ids: the 2014 and the 2024 Elemental Adept each have a Fire of their own, and
+ * "each time you do so, you must choose a different damage type". The same feat's same choice, by name. Only a feat's:
+ * a 2014 Rogue's Expertise at 1st and at 6th level each offer "two skills", and taking that twice is right.
+ */
+export function sameTraining(
+  a: { rule: { type: string; name: string }; owner: AElement },
+  x: AElement | undefined,
+  b: { rule: { type: string; name: string }; owner: AElement },
+  y: AElement | undefined,
+): boolean {
+  if (!x || !y || x.type !== "Training Option" || y.type !== "Training Option") return false;
+  if (x.id === y.id) return true;
+  const feats = a.owner.type === "Feat" && b.owner.type === "Feat" && a.owner.id !== b.owner.id && a.owner.name === b.owner.name;
+  return feats && x.name === y.name && a.rule.name === b.rule.name;
+}
+
 /** The versions a registry has of the 2024 rules, by type and name; counted again when content is added. */
 const modernNames = new WeakMap<ARegistry, { size: number; names: Set<string> }>();
 function has2024Version(reg: ARegistry, o: AElement): boolean {

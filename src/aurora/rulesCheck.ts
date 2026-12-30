@@ -7,8 +7,10 @@
  */
 import { BACKGROUND_ASI_MARKER } from "../engine/backgroundOptions";
 import { conceptOf } from "../engine/concepts";
-import { ONCE_EACH } from "../engine/replace";
-import { sameOption } from "../engine/editionPolicy";
+import { HAD_ONCE, ONCE_EACH } from "../engine/replace";
+import { sameOption, sameTraining } from "../engine/editionPolicy";
+import { sameFeat } from "../engine/featVersions";
+import { multiclassBlock } from "../engine/selections";
 import { abilityKey, increaseGroups } from "../engine/timeline";
 import { choiceEdition, editionOfElement, offeredAcrossEditions } from "../engine/editionPolicy";
 import { bookKey } from "./books";
@@ -28,7 +30,7 @@ import { itemsHeldFromText } from "./textMechanics";
 import { ABILITY_IDS, type AbilityId, type Character } from "./character";
 import { normalizeRules, spent as pbSpent } from "./pointBuy";
 import { meets } from "./requirements";
-import { hitDieOf, needsAttunement, reqCtx, resolve, stillToChoose } from "./engine";
+import { attunedItems, hitDieOf, needsAttunement, reqCtx, resolve, stillToChoose } from "./engine";
 import { isModern } from "./edition";
 import { isShieldEl, wornArmor } from "./hands";
 import { ownerTitle } from "./titles";
@@ -126,24 +128,41 @@ export function featRepeatFrom(f: AElement): "data" | "text" | undefined {
 /** The element a saved choice key belongs to: "<id>#<hash>", or "<id>|<n>" from before stable keys. */
 export const choiceBase = (key: string) => key.replace(/[#|].*$/, "");
 
-/** Kinds of element that make up the build; a choice saved under one the character lacks has no place (W2). */
-const BUILD_KIND =
-  /^(Class|Archetype|Race|Sub Race|Background|Feat|Feat Feature|Class Feature|Archetype Feature|Racial Trait|Background Feature|Ability Score Improvement)$/;
-
 /**
- * Saved choices with no place on the character (W2): under an element of the build that the character does not have,
- * even at level 20 in each class (so a character levelled down keeps the picks of the levels to come back). Never an
- * item's (unequipped or unattuned, it waits), an option's switched off, or one whose content is not loaded.
+ * Saved choices with no place on the character (W2), whoever owns them: under an element the character does not have, or
+ * one it has that asks no such choice (any more, or not with what else was chosen: a Ranger with Favored Foe has no
+ * favored enemy). What only waits is left out: the levels to come back of a character levelled down, an item in the
+ * inventory that is unequipped or unattuned, an option switched off. So is content that is not loaded (notLoadedKeys).
  */
 export function noPlaceKeys(ch: Character, r: Resolved): string[] {
-  const away = Object.keys(ch.selections).filter((k) => {
-    const el = r.reg.get(choiceBase(k));
-    return (ch.selections[k] ?? []).length && !!el && BUILD_KIND.test(el.type) && !r.ids.has(el.id) && !ch.options.includes(el.id);
-  });
+  const owner = (k: string) => r.reg.get(choiceBase(k)) ?? multiclassBlock(r.reg, choiceBase(k));
+  const placed = new Set(r.slots.map((s) => s.key));
+  let away = Object.keys(ch.selections).filter((k) => (ch.selections[k] ?? []).length && !!owner(k) && !placed.has(k));
   if (!away.length) return [];
-  const full = resolve({ ...ch, classes: ch.classes.map((c) => ({ ...c, level: 20 })) }, r.reg);
-  return away.filter((k) => !full.ids.has(choiceBase(k)));
+  const optionIds = r.reg.ofType("Option").map((o) => o.id);
+  const widest: Character = {
+    ...ch,
+    classes: ch.classes.map((c) => ({ ...c, level: 20 })),
+    inventory: ch.inventory.map((i) => ({ ...i, equipped: true, attuned: true })),
+  };
+  for (const options of [ch.options, [...new Set([...ch.options, ...optionIds])], ch.options.filter((o) => !optionIds.includes(o))]) {
+    const slots = resolve({ ...widest, options }, r.reg).slots;
+    const keys = new Set(slots.map((s) => s.key));
+    // An older file's key ("<id>|<n>") stays beside the stable one its picks were read into (selections.ts): it has its
+    // place while the element asks a choice of that kind.
+    const kinds = new Set(slots.map((s) => `${s.owner.id}|${s.rule.type}`));
+    const waits = (k: string) =>
+      keys.has(k) || (!k.includes("#") && ch.selections[k].some((id) => kinds.has(`${choiceBase(k)}|${r.reg.get(id)?.type ?? "List"}`)));
+    away = away.filter((k) => !waits(k));
+    if (!away.length) break;
+  }
+  return away;
 }
+/** Saved choices of content that is not loaded: kept for when it is, and said, but never cleared. */
+const notLoadedKeys = (ch: Character, r: Resolved): string[] =>
+  Object.keys(ch.selections).filter(
+    (k) => (ch.selections[k] ?? []).length && !r.reg.get(choiceBase(k)) && !multiclassBlock(r.reg, choiceBase(k)),
+  );
 
 /** Take picks out of a choice (it opens again for the player), or keep only its first `keep` picks. */
 export interface FindingFix {
@@ -346,8 +365,6 @@ const titleOf = (s: Resolved["slots"][number]) => ownerTitle(s.rule.name, s.owne
 
 export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string[] {
   const out: string[] = [];
-  // A choice among the spellbook's spells (Signature Spells) picks what the character has, by its rule.
-  if (s.rule.inSpellbook) return out;
   // By concept as well as by id (W6): Aurora's Insight picked where a 5e.tools background grants 5e.tools' Insight is
   // one skill twice. The pick's own grants (an option that gives the skill) and its choice's owner do not count.
   const held = new Map<string, (typeof r.active)[number][]>();
@@ -369,8 +386,18 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
       : undefined;
     return other?.from;
   };
+  // A choice tied to an increase (Resilient's saving throw) is judged by what the character had when it was made: a save
+  // a class gives later (Slippery Mind) does not make the feat a repeat. Its other options are closed only by the
+  // increase, which can be changed as well, so they count as something else to choose. The 2024 feat's own words close
+  // a save the character had (timeline.ts, lacking), and that is reported as such.
+  if (s.hadThen && !s.rule.lacking && s.options.some((o) => !s.hadThen!.includes(o.id)))
+    for (const id of s.chosen)
+      if (s.hadThen.includes(id)) {
+        const from = r.reg.get(hadElsewhere(id) ?? "")?.name ?? "another choice";
+        out.push(`${titleOf(s)}: ${r.reg.get(id)?.name} (already from ${from}); choose another`);
+      }
   const hasOther = s.options.some((o) => !s.chosen.includes(o.id) && !s.blocked.has(o.id) && !r.ids.has(o.id) && !hadElsewhere(o.id));
-  if ((s.rule.type === "Proficiency" || s.rule.type === "Language") && hasOther) {
+  if ((s.rule.type === "Proficiency" || s.rule.type === "Language") && !s.hadThen && hasOther) {
     for (const id of s.chosen) {
       const from = hadElsewhere(id);
       if (from)
@@ -378,8 +405,9 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
     }
   }
   // A spell already learned in an earlier choice (a Songbook at level 1 and again at level 3): the same owner grants
-  // both, so the check above cannot see it; the earlier choice keeps it, this one is the repeat.
-  if (s.rule.type === "Spell" && hasOther) {
+  // both, so the check above cannot see it; the earlier choice keeps it, this one is the repeat. A choice among the
+  // spellbook's spells (Signature Spells) picks what the character has, by its rule.
+  if (s.rule.type === "Spell" && !s.rule.inSpellbook && hasOther) {
     const at = r.slots.indexOf(s);
     for (const id of s.chosen) {
       const earlier = r.slots
@@ -397,11 +425,20 @@ export function repeatedPicks(r: Resolved, s: Resolved["slots"][number]): string
   // a Fighting Style option more than once, even if you later get to choose again"; TCE p.20: "you can't learn an
   // infusion more than once"; the Known columns count different options. What the content lets a character take
   // again comes as numbered copies with ids of their own (Replicate Magic Item), or says so ("allow duplicate").
-  if (ONCE_EACH.test(s.rule.type) && hasOther) {
+  // A feature's named options too (a favored enemy or terrain chosen at levels 1 and 6; Elemental Adept taken again:
+  // "you must choose a different damage type").
+  if (HAD_ONCE.test(s.rule.type) && hasOther) {
     const at = r.slots.indexOf(s);
     for (const id of new Set(s.chosen)) {
       if (r.reg.get(id)?.setters["allow duplicate"]?.value === "true") continue;
-      const earlier = r.slots.slice(0, at).find((o) => ONCE_EACH.test(o.rule.type) && o.key !== s.key && o.chosen.includes(id));
+      const earlier = r.slots
+        .slice(0, at)
+        .find(
+          (o) =>
+            HAD_ONCE.test(o.rule.type) &&
+            o.key !== s.key &&
+            o.chosen.some((x) => x === id || sameTraining(o, r.reg.get(x), s, r.reg.get(id))),
+        );
       if (earlier)
         out.push(
           `${titleOf(s)}: ${r.reg.get(id)?.name} (already chosen in ${titleOf(earlier)}${earlier.rule.level ? ` at level ${earlier.rule.level}` : ""}); choose another`,
@@ -481,7 +518,15 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
     const want = ALIAS[cd(want0)] ?? cd(want0);
     if (short.has(want) || short.has(cd(want0))) return true;
     if ([...short].some((n) => Math.abs(n.length - want.length) <= 2 && edits(n, want) <= 2)) return true;
-    if (want.length >= 8 && [...short].some((n) => n.includes(want) || n === `${want} feature replacement`)) return true;
+    // Not an entry for the feature's later improvements ("Favored Enemy and Natural Explorer improvements"): it is there
+    // whether the feature is or not.
+    if (
+      want.length >= 8 &&
+      [...short].some(
+        (n) => (n.includes(want) && !(/ improvements?$/.test(n) && !/ improvements?$/.test(want))) || n === `${want} feature replacement`,
+      )
+    )
+      return true;
     return false;
   };
   // A feature an optional one replaced (Tasha's Nature's Veil "replaces the Hide in Plain Sight feature"): the content
@@ -519,13 +564,25 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   // since changed, a feat taken back): shown, never silently ignored, and clearable.
   {
     const gone = noPlaceKeys(ch, r);
-    const picks = gone.flatMap((k) => ch.selections[k] ?? []).map((id) => reg.get(id)?.name ?? id);
+    const say = (keys: string[], why: string) => {
+      const picks = keys.flatMap((k) => ch.selections[k] ?? []).map((id) => reg.get(id)?.name ?? id);
+      const from = [...new Set(keys.map((k) => (reg.get(choiceBase(k)) ?? multiclassBlock(reg, choiceBase(k)))?.name ?? choiceBase(k)))];
+      return `${picks.length} pick${picks.length === 1 ? "" : "s"} from ${from.join(", ")}, ${why}: ${picks.join(", ")}`;
+    };
+    // The owner is still there and only its choice is gone, or the owner itself is.
+    const stays = gone.filter((k) => r.ids.has(choiceBase(k)));
+    const left = gone.filter((k) => !stays.includes(k));
     if (gone.length)
       add(
         "Earlier choices with no place now",
-        `${picks.length} pick${picks.length === 1 ? "" : "s"} from ${[...new Set(gone.map((k) => reg.get(choiceBase(k))?.name ?? choiceBase(k)))].join(", ")}, which the character no longer has: ${picks.join(", ")}`,
+        [
+          ...(left.length ? [say(left, "which the character no longer has")] : []),
+          ...(stays.length ? [say(stays, "which asks no such choice of this character")] : []),
+        ].join("; "),
         { label: "Clear them", slot: "", picks: [], clear: gone },
       );
+    const unread = notLoadedKeys(ch, r);
+    if (unread.length) add("Earlier choices with no place now", say(unread, "which is not in the loaded books (kept for when it is)"));
   }
   // Completeness: every choice the rules ask for is made, none is impossible, nothing points at missing content.
   for (const s of r.slots) {
@@ -1367,6 +1424,22 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         remove: [id],
       });
     }
+    // The versions of one feat, one per spell list (the 2014 Magic Initiate for Bards and for Clerics), are one feat.
+    const versions = [...heldBy].flatMap(([id, at]) => at.map((s) => ({ s, el: reg.get(id)! })));
+    versions.forEach((v, i) => {
+      const first = versions.slice(0, i).find((x) => sameFeat(x.el, v.el));
+      if (first)
+        add(
+          "Same feat twice",
+          `${first.el.name} and ${v.el.name}: chosen in ${titleOf(first.s)} and ${titleOf(v.s)}; the feat is taken once`,
+          {
+            label: `Take ${v.el.name} out`,
+            slot: v.s.key,
+            picks: [...v.s.chosen],
+            remove: [v.el.id],
+          },
+        );
+    });
   }
 
   // Spellcasting: slots by the class tables or the multiclass table; cantrips and prepared spells by the class table;
@@ -1648,8 +1721,7 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   if (sh.attunement.current > sh.attunement.max)
     add(
       "Attuned to more items than allowed",
-      `${sh.attunement.current} of ${sh.attunement.max}: ${ch.inventory
-        .filter((i) => i.attuned)
+      `${sh.attunement.current} of ${sh.attunement.max}: ${attunedItems(ch, reg)
         .map((i) => i.label || reg.get(i.id)?.name || i.custom?.name || i.id)
         .join(", ")}; end the attunement to ${sh.attunement.current - sh.attunement.max}`,
     );

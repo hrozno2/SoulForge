@@ -6,9 +6,11 @@ The last planned review (agreed with Chris on 2026-12-26) read the audit's fixes
 in five groups, each checked by a second reader who found and fixed more: items, armor class and forms, spells and uses,
 the rules checker, files (imports, exports, backups, printed sheets). The rulings are rows in docs/RULES-DECISIONS.md.
 
-- **Next, in this order:** gates, push, CI, Soul Forge Test, one clean full check (`node scripts/full-check.mjs
---no-aurora`, plugged in, lid open: on 2026-12-29 it failed only because the Mac slept), Chris's word, the release
-  (Mon to Thu, 9 to 17), then the forum posts as drafts for Chris. No new rounds of checking before the release.
+- **Done on 2026-12-30:** gates, push (ada68cd), CI green, Soul Forge Test built from it.
+- **Next, in this order:** one clean full check from the start (`node scripts/full-check.mjs --no-aurora`, about two hours
+  or more, plugged in, lid open), Chris's word, the release (Mon to Thu, 9 to 17), then the forum posts as drafts for
+  Chris. The check of 2026-12-30 (seed 1170753050) was stopped by Chris at 10000 random characters on 5etools, with the 12
+  steps before it passed: it does not count as a clean run. No new rounds of checking before the release.
 - Found while putting the groups together: the auto-fill counted an ability increase as had once, so late in a build
   Resilient went to a saving throw the character had (1 filled character in 100 with that feat).
 - `~/.soulforge-test/rules-ref.json` was made again (the old one is beside it, `rules-ref.before-2026-12-30.json`): the

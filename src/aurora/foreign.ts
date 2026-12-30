@@ -649,7 +649,19 @@ class Importer {
    * An item of a Soul Forge export, put back as it was: its notes, grip, bonus, name of its own, what it is kept in.
    * How many there are, whether it is worn and what it is called are the file's. False when the record does not know it.
    */
-  ownItem(uidIn: unknown, file: { name: string; qty: number; equipped: boolean; attuned: boolean; description?: string }): boolean {
+  ownItem(
+    uidIn: unknown,
+    file: {
+      name: string;
+      qty: number;
+      equipped: boolean;
+      attuned: boolean;
+      description?: string;
+      magic?: number;
+      weight?: number;
+      cost?: string;
+    },
+  ): boolean {
     const was = typeof uidIn === "string" ? this.own?.inventory.find((x) => x.uid === uidIn) : undefined;
     const el = was?.id ? this.reg.get(was.id) : undefined;
     // Content that is not loaded here: found by name as in any file, and the rest of the entry is put back on it.
@@ -665,6 +677,10 @@ class Importer {
     const squash = (x: string) => x.replace(/\s+/g, "");
     if (!el && file.description !== undefined && squash(file.description) !== squash(was.custom?.description ?? ""))
       it.custom = { ...(it.custom ?? { name: file.name }), description: file.description };
+    // The export writes no bonus, weight or price of its own into these fields: one that is there was given there.
+    if (el && file.magic && !(Number(el.setters.attackBonus?.value) > 0) && !/[+]\d/.test(el.name)) it.magic = file.magic;
+    if (!el && file.weight) it.custom = { ...(it.custom ?? { name: file.name }), weight: file.weight };
+    if (!el && file.cost) it.custom = { ...(it.custom ?? { name: file.name }), cost: file.cost };
     this.ch.inventory.push(it);
     this.matched.push(el ? `${el.name} (${el.type})` : `${file.name} (your own item)`);
     if (el?.type === "Weapon") this.carried.add(normalize(el.name).replace(/ /g, ""));
@@ -1363,7 +1379,9 @@ class Importer {
       // Something the character already has, under any provider's id (Common from the species and Common offered
       // by the background), is not taken again.
       const hadConcepts = new Set([...r.active].map((a) => conceptOf(a.el)).filter(Boolean));
-      const had = (o: AElement) => r.ids.has(o.id) || (!!conceptOf(o) && hadConcepts.has(conceptOf(o)));
+      // An ability increase is: two feats may each raise Intelligence (Resilient lost its +1 to an Observant's).
+      const had = (o: AElement) =>
+        !/^ability score (improvement|increase)$/i.test(o.type) && (r.ids.has(o.id) || (!!conceptOf(o) && hadConcepts.has(conceptOf(o))));
       // A feat the file never names is not taken to account for a spell (decision D1: no guesses): a bard's Shield
       // is no reason for Abjuration Adept or Magic Initiate, nor Mage Hand for Telekinetic. A feature's option (a
       // Divine Soul's affinity, a Circle of the Land's terrain) still is.
@@ -2720,9 +2738,10 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
           .replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1")
           .replace(/&Reference\[([^\]\s]+)[^\]]*\]/gi, "$1");
         const before = b.ch.inventory.length;
-        if (!b.ownItem(it.flags?.soulforge?.uid, { name, qty, equipped, attuned, description })) {
-          const weight = Number(isys.weight?.value ?? isys.weight);
-          const price = Number(isys.price?.value ?? isys.price);
+        const weight = Number(isys.weight?.value ?? isys.weight) || 0;
+        const price = Number(isys.price?.value ?? isys.price) || 0;
+        const cost = price > 0 ? `${price} ${text(isys.price?.denomination) || "gp"}` : undefined;
+        if (!b.ownItem(it.flags?.soulforge?.uid, { name, qty, equipped, attuned, description, magic, weight, cost })) {
           b.addItem(name, qty, equipped, attuned, {
             base: FTOOL[baseKey] ?? (baseKey || undefined),
             magic,
@@ -2731,7 +2750,7 @@ export function importFoundry(data: Json, reg: ARegistry): ForeignImport {
             custom: {
               ...(description ? { description } : {}),
               ...(weight > 0 ? { weight } : {}),
-              ...(price > 0 ? { cost: `${price} ${text(isys.price?.denomination) || "gp"}` } : {}),
+              ...(cost ? { cost } : {}),
             },
             rest: b.ownRest(it.flags?.soulforge?.uid),
           });

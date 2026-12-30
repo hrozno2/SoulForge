@@ -276,11 +276,24 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     const base = n.replace(/^level \d+:\s*/i, "").replace(/[’‘]/g, "'");
     return chosenFor.has(id) ? `${chosenFor.get(id)}: ${base}` : base;
   };
+  // The uses of a feature or feat ("3/Long Rest"), and how many are spent.
+  const usesIn = (id: string, usage?: string) => {
+    const u = /(\d+)\s*\/\s*(short|long)/i.exec(usage ?? "");
+    return u
+      ? {
+          uses: {
+            max: u[1],
+            spent: Math.min(Number(u[1]), c.play.featureUses[id] ?? 0),
+            recovery: [{ period: u[2].toLowerCase() === "short" ? "sr" : "lr", type: "recoverAll" }],
+          },
+        }
+      : {};
+  };
   for (const f of feats)
     add(
       "feat",
       foundryName(f.name, f.id),
-      { description: { value: html(stripTags(f.text)) }, type: { value: "feat" } },
+      { description: { value: html(stripTags(f.text)) }, type: { value: "feat" }, ...usesIn(f.id, f.usage) },
       f.id ? { id: f.id, choices: choicesUnder(f.id) } : {},
     );
   const listed = new Set<string>();
@@ -289,19 +302,11 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     if (!kind || listed.has(a.el.id) || /\bsubclass$|^(level \d+: )?ability score improvement$/i.test(a.el.name)) continue;
     listed.add(a.el.id);
     const f = usesOf.get(a.el.id);
-    const u = /(\d+)\s*\/\s*(short|long)/i.exec(f?.usage ?? "");
-    const uses = u
-      ? {
-          max: u[1],
-          spent: Math.min(Number(u[1]), c.play.featureUses[a.el.id] ?? 0),
-          recovery: [{ period: u[2].toLowerCase() === "short" ? "sr" : "lr", type: "recoverAll" }],
-        }
-      : undefined;
     const name = a.el.type === "Vision" ? a.el.name.replace(/\s*\(.*\)\s*$/, "") : foundryName(a.el.name, a.el.id);
     add(
       "feat",
       name,
-      { description: { value: f ? html(stripTags(f.text)) : a.el.description }, type: { value: kind }, ...(uses ? { uses } : {}) },
+      { description: { value: f ? html(stripTags(f.text)) : a.el.description }, type: { value: kind }, ...usesIn(a.el.id, f?.usage) },
       { id: a.el.id },
     );
   }
@@ -497,6 +502,9 @@ export function exportNotes(r: Resolved, format: "Foundry" | "Roll20"): string[]
     `${c.customStats.length} ${c.customStats.length === 1 ? "bonus" : "bonuses"} added by hand, as such (the numbers count them)`,
   );
   say(!roll20 && c.attacks.length, `attacks added by hand: ${names(c.attacks.map((a) => a.name))}`);
+  // Roll20's attack rows hold the numbers as edited; Foundry works its attacks out from the items.
+  const edited = c.inventory.filter((it) => Object.keys(c.attackEdits?.[it.uid] ?? {}).length);
+  say(!roll20 && edited.length, `your changes to attacks: ${names(edited.map((it) => nameOf(it.uid)))}`);
   say(c.companions.length, `companions: ${names(c.companions.map((x) => x.name))}`);
   say(c.resources.length, `counters: ${names(c.resources.map((x) => x.name))}`);
   say(c.journal?.length, `the journal (${c.journal?.length})`);

@@ -367,7 +367,12 @@ export async function trashCharacter(id: string, at = Date.now()): Promise<void>
   const rec = await takeCharacter(tx, id);
   const trash = await readTrash(meta);
   if (rec) {
-    const all = [{ rec, deleted: at }, ...trash.filter((x) => x.rec.id !== id)];
+    // An older copy that a backup put back, deleted again: the newer one deleted before it holds changes this one does
+    // not, so it stays, under an id of its own (it was dropped here, and with it the only copy of them).
+    const [newer, theirs] = [trash.find((x) => x.rec.id === id && x.rec.updated > rec.updated), await wrap(meta.get(TRASH_KEPT + id))];
+    const apart = newer && { ...newer, rec: { ...newer.rec, id: `${id}-${newer.rec.updated}` } };
+    if (apart && theirs !== undefined) meta.put(theirs, TRASH_KEPT + apart.rec.id);
+    const all = [{ rec, deleted: at }, ...(apart ? [apart] : []), ...trash.filter((x) => x.rec.id !== id && x.rec.id !== apart?.rec.id)];
     const stay = fresh(all);
     meta.put(stay, TRASH_KEY);
     // What it stands on goes along (F60: kept by the id alone, a restored older copy wrote its own over it). The copy

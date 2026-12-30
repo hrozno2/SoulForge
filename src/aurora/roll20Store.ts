@@ -98,12 +98,14 @@ export function storeToAttribs(value: unknown): Attrib[] {
       classes.reduce((n, c) => n + c.level, 0),
     );
   }
-  classes.slice(1, 4).forEach((c, i) => {
+  // Every class, also past the older sheet's three rows, each with its own subclass.
+  classes.slice(1).forEach((c, i) => {
     set(`multiclass${i + 1}`, c.name);
     set(`multiclass${i + 1}_lvl`, c.level);
     set(`multiclass${i + 1}_flag`, "1");
+    if (c.sub) set(`multiclass${i + 1}_subclass`, c.sub);
   });
-  const subclass = classes.map((c) => c.sub).find(Boolean) ?? ofType("Subclass")[0]?.name;
+  const subclass = classes.some((c) => c.sub) ? classes[0].sub : ofType("Subclass")[0]?.name;
   if (subclass) set("subclass", subclass);
   const species = ofType("Species")[0]?.name;
   if (species) set("race", species);

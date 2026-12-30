@@ -117,7 +117,6 @@ const lineagesOf = (r: Resolved) => r.active.filter((a) => /^(Sub Race|Race Vari
 function details(r: Resolved) {
   const c = r.character;
   const nameOf = (id?: string) => (id ? (r.reg.get(id)?.name ?? "") : "");
-  const subEl = r.active.find((a) => a.el.type === "Archetype")?.el;
   // The species' subrace or lineage (Sea Elf, Water Genasi, White Dragonborn): named with it, as "Elf (Sea Elf)".
   const lineages = r.active.filter((a) => /^(Sub Race|Race Variant)$/.test(a.el.type)).map((a) => a.el);
   // The species' ancestry or legacy, as Foundry names it: "Dragonborn (Blue)".
@@ -139,8 +138,6 @@ function details(r: Resolved) {
     race: lineages.length ? `${race} (${lineages.map((l) => l.name).join("; ")})` : race,
     lineages,
     background: nameOf(c.background),
-    subclass: subEl?.name ?? "",
-    subclassId: subEl?.id,
     classes: c.classes.map((x) => ({ name: nameOf(x.classId), level: x.level, id: x.classId })),
   };
 }
@@ -198,7 +195,7 @@ export function exportFoundry(r: Resolved): Record<string, unknown> {
 
 function exportFoundryActor(r: Resolved): Record<string, unknown> {
   const sheet = buildSheet(r);
-  const { c, race, lineages, speciesPicks, background, subclass, subclassId, classes } = details(r);
+  const { c, race, lineages, speciesPicks, background, classes } = details(r);
   const items: Record<string, unknown>[] = [];
   // Each item carries the Soul Forge element it came from (flags.soulforge, as Plutonium keeps flags.plutonium), so
   // importing the actor back finds exactly that element; other tools read the name.
@@ -238,15 +235,11 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
       { id: k.id, choices: picksUnder(`class:${k.id}`) },
     );
   }
-  const subOf = r.active.find((a) => a.el.id === subclassId)?.root ?? "";
-  const subClass = subOf.startsWith("class:") ? (r.reg.get(subOf.slice(6))?.name ?? "") : (classes[0]?.name ?? "");
-  if (subclass)
-    add(
-      "subclass",
-      subclass,
-      { identifier: ident(subclass), classIdentifier: ident(subClass), description: { value: "" } },
-      { id: subclassId },
-    );
+  // Each class's subclass: of a character with two, only the first was written.
+  for (const { el, root } of r.active.filter((a) => a.el.type === "Archetype")) {
+    const subClass = root.startsWith("class:") ? (r.reg.get(root.slice(6))?.name ?? "") : (classes[0]?.name ?? "");
+    add("subclass", el.name, { identifier: ident(el.name), classIdentifier: ident(subClass), description: { value: "" } }, { id: el.id });
+  }
   if (race)
     add(
       "race",
@@ -298,7 +291,11 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     const f = usesOf.get(a.el.id);
     const u = /(\d+)\s*\/\s*(short|long)/i.exec(f?.usage ?? "");
     const uses = u
-      ? { max: u[1], spent: 0, recovery: [{ period: u[2].toLowerCase() === "short" ? "sr" : "lr", type: "recoverAll" }] }
+      ? {
+          max: u[1],
+          spent: Math.min(Number(u[1]), c.play.featureUses[a.el.id] ?? 0),
+          recovery: [{ period: u[2].toLowerCase() === "short" ? "sr" : "lr", type: "recoverAll" }],
+        }
       : undefined;
     const name = a.el.type === "Vision" ? a.el.name.replace(/\s*\(.*\)\s*$/, "") : foundryName(a.el.name, a.el.id);
     add(
@@ -379,7 +376,8 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     };
     if (it.container && fid.has(it.container)) system.container = fid.get(it.container);
     const before = items.length;
-    add(kind.type, name, system, el ? { id: el.id } : {});
+    // Which inventory entry it is, for what the item has no field for here (notes, grip, bonus): exportRecord.ts, own.
+    add(kind.type, name, system, { ...(el ? { id: el.id } : {}), uid: it.uid });
     (items[before] as { _id: string })._id = fid.get(it.uid)!;
   }
   // Every dnd5e actor has an Unarmed Strike (a natural weapon); importing skips it again.
@@ -457,6 +455,65 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     prototypeToken: { name: c.name || "Character" },
     _stats: { systemId: "dnd5e", systemVersion: "3.2.0", coreVersion: "11.315" },
   };
+}
+
+/**
+ * What the character has that the other program will not show, for the player to know when exporting. All of it is in
+ * the file all the same, in Soul Forge's own record, and comes back when Soul Forge reads the file (exportRecord.ts).
+ */
+export function exportNotes(r: Resolved, format: "Foundry" | "Roll20"): string[] {
+  const c = r.character;
+  const sheet = buildSheet(r);
+  const roll20 = format === "Roll20";
+  const out: string[] = [];
+  const say = (when: unknown, what: string) => when && out.push(what);
+  const names = (list: string[]) => [...new Set(list)].join(", ");
+  const past = c.classes.slice(4);
+  say(
+    roll20 && past.length,
+    `the classes past the fourth, which its sheet has no row for: ${names(past.map((k) => `${r.reg.get(k.classId)?.name ?? k.classId} ${k.level}`))}`,
+  );
+  const nameOf = (id: string) => {
+    const it = c.inventory.find((x) => x.uid === id);
+    return it ? itemLabel(it, r.reg.get(it.id)?.name) : id;
+  };
+  const items = (test: (it: (typeof c.inventory)[number]) => unknown) => names(c.inventory.filter(test).map((it) => nameOf(it.uid)));
+  say(
+    c.inventory.some((it) => it.notes?.trim()),
+    `your notes on items: ${items((it) => it.notes?.trim())}`,
+  );
+  say(
+    c.inventory.some((it) => it.twoHanded),
+    `the two-handed grip: ${items((it) => it.twoHanded)}`,
+  );
+  say(roll20 && c.inventory.some((it) => it.container), `what items are kept in: ${items((it) => it.container)}`);
+  say(roll20 && c.inventory.some((it) => it.attuned), `attunement: ${items((it) => it.attuned)}`);
+  say(
+    c.inventory.some((it) => !it.id && (it.custom?.weight || it.custom?.cost)),
+    `the weight and cost of your own items: ${items((it) => !it.id && (it.custom?.weight || it.custom?.cost))}`,
+  );
+  say(
+    c.customStats.length,
+    `${c.customStats.length} ${c.customStats.length === 1 ? "bonus" : "bonuses"} added by hand, as such (the numbers count them)`,
+  );
+  say(!roll20 && c.attacks.length, `attacks added by hand: ${names(c.attacks.map((a) => a.name))}`);
+  say(c.companions.length, `companions: ${names(c.companions.map((x) => x.name))}`);
+  say(c.resources.length, `counters: ${names(c.resources.map((x) => x.name))}`);
+  say(c.journal?.length, `the journal (${c.journal?.length})`);
+  say(c.notes.trim(), "the notes");
+  say(c.info.allies.trim(), "allies and organizations");
+  say(roll20 && c.info.deity.trim(), `the deity: ${c.info.deity.trim()}`);
+  say(c.playerName.trim(), "the player's name");
+  say(c.portrait, "the portrait");
+  say(c.play.conditions.length, `conditions: ${c.play.conditions.join(", ")}`);
+  say(c.play.concentration, `concentration on ${c.play.concentration}`);
+  say(c.play.wildShape, `the form taken: ${c.play.wildShape?.name}`);
+  const spent = Object.entries(c.play.featureUses).filter(([, n]) => n > 0);
+  // Foundry shows the uses its features carry (exportFoundryActor); a spell's casts without a slot it does not.
+  const shown = new Set(sheet.features.filter((f) => /\d+\s*\/\s*(short|long)/i.test(f.usage ?? "")).map((f) => f.id));
+  const unseen = spent.filter(([id]) => roll20 || !shown.has(id)).map(([id]) => r.reg.get(id.replace(/^spell:/, ""))?.name ?? id);
+  say(unseen.length, `uses spent: ${names(unseen)}`);
+  return out;
 }
 
 /** The senses as dnd5e keeps them: each range in feet (the longest, if two features give one), from the sheet's lines. */
@@ -539,7 +596,7 @@ const R20SOURCE = (type: string) =>
 export function exportRoll20(r: Resolved): Record<string, unknown> {
   reseed(r);
   const sheet = buildSheet(r);
-  const { c, race, background, subclass, classes } = details(r);
+  const { c, race, background, classes } = details(r);
   const attribs: { name: string; current: string | number; max: string; id: string }[] = [];
   const set = (name: string, current: string | number) => attribs.push({ name, current, max: "", id: `-${rid(19)}` });
   const name = c.name || "Character";
@@ -550,8 +607,11 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
   set("class", main?.name ?? "");
   set("base_level", main?.level ?? sheet.level);
   set("level", sheet.level);
-  set("subclass", subclass);
-  set("class_display", [subclass, main?.name].filter(Boolean).join(" "));
+  // Each class's own subclass: a Fighter 1 / Cleric 3's domain is the Cleric's.
+  const subclassOf = (id: string) => r.active.find((a) => a.el.type === "Archetype" && a.root === `class:${id}`)?.el.name ?? "";
+  const mainSub = main ? subclassOf(main.id) : "";
+  set("subclass", mainSub);
+  set("class_display", [mainSub, main?.name].filter(Boolean).join(" "));
   const die = main ? Number(String(r.reg.get(main.id)?.setters.hd?.value ?? "").replace(/^d/, "")) : 0;
   if (die) set("hitdietype", die);
   // base_level is the main class's level; the sheet adds the others while their flags are on.
@@ -559,6 +619,8 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
     set(`multiclass${i + 1}`, k.name);
     set(`multiclass${i + 1}_lvl`, k.level);
     set(`multiclass${i + 1}_flag`, "1");
+    const sub = subclassOf(k.id);
+    if (sub) set(`multiclass${i + 1}_subclass`, sub);
   });
   set("race", race);
   set("background", background);
@@ -627,6 +689,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
   // The inventory, in the words the sheet's own compendium drop writes: its weapons make attacks, its armor gives AC.
   // The sheet has no box for attunement: the attuned rows are named in Soul Forge's own record below.
   const attunedRows: string[] = [];
+  const itemRows: Record<string, string> = {};
   for (const it of c.inventory) {
     const el = it.id ? r.reg.get(it.id) : undefined;
     const st = el?.setters;
@@ -657,6 +720,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
       useasresource: 0,
       inventorysubflag: 0,
     });
+    itemRows[rowId] = it.uid;
     if (it.attuned) attunedRows.push(rowId);
   }
   // Attacks with the numbers worked out here: the sheet shows these until someone edits the row.
@@ -749,7 +813,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
     });
   // Where every pick was made, what each list has prepared and which rows are attuned, for Soul Forge to read back
   // (exportRecord.ts); the sheet ignores an attribute it does not know.
-  set("soulforge", JSON.stringify(buildRecord(r, attunedRows)));
+  set("soulforge", JSON.stringify(buildRecord(r, attunedRows, itemRows)));
   const bio = html(c.info.backstory ?? "");
   return {
     schema_version: 3,

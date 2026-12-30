@@ -138,7 +138,7 @@ export function ImportReport({
           <section className="ir-group">
             <h3>Kept as custom items ({items.length})</h3>
             <p className="muted small-text">
-              Not in the loaded content, so they are in the inventory by name only, without weight or rules.
+              Not in the loaded content, so they are in the inventory by name, with what the file says of them and no rules.
             </p>
             <ul className="ir-items">
               {items.map((m, i) => (

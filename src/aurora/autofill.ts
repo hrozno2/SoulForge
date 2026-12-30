@@ -6,7 +6,7 @@ import { atLevel, twinKey } from "../engine/timeline";
 import { conceptOf } from "../engine/concepts";
 import { choiceEdition, editionOfElement } from "../engine/editionPolicy";
 import { buildSheet, preparePool } from "./sheet";
-import { featRepeatable, repeatedPicks } from "./rulesCheck";
+import { featRepeatable, noPlaceKeys, repeatedPicks } from "./rulesCheck";
 import { sameFeat } from "../engine/featVersions";
 
 /**
@@ -79,6 +79,10 @@ export function autoFill(
     if (!dropped) break;
     cur = fillLevel(cur, total);
   }
+  // A pick made here for a choice a later pick took away (the Zendikar Merfolk's language, until a creed is chosen) goes
+  // with it; one the character came with is the player's, and the rules check names it.
+  const stray = noPlaceKeys(cur, resolve(cur, reg)).filter((k) => !ch.selections[k]?.length);
+  if (stray.length) cur = { ...cur, selections: Object.fromEntries(Object.entries(cur.selections).filter(([k]) => !stray.includes(k))) };
   return prepareSpells(cur);
 
   /**

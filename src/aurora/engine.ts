@@ -888,10 +888,11 @@ export const needsAttunement = (el?: AElement): boolean => !!attunementFrom(el);
 
 /**
  * The items a character is attuned to: marked so, and asking it. A file can mark a plain Longsword attuned, which is no
- * attunement and takes none of the three; an item of no loaded book is taken at the file's word.
+ * attunement and takes none of the three. An item of no loaded book is taken at the file's word, and so is one with a
+ * name or a bonus of its own (an import keeps a magic sword no book has as the plain one with its name).
  */
 export const attunedItems = (ch: Character, reg: ARegistry): Character["inventory"] =>
   ch.inventory.filter((i) => {
     const el = i.id ? reg.get(i.id) : undefined;
-    return i.attuned && (!el || needsAttunement(el));
+    return i.attuned && (!el || needsAttunement(el) || !!i.label || !!i.magic || !!i.custom);
   });

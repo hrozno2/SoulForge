@@ -1054,6 +1054,19 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
       }
     }
   }
+  // A 2014 Dragonborn's dragon sets its damage resistance: Aurora picks both at once ("Draconic Ancestry (Red)"),
+  // 5e.tools asks the resistance and the dragon. The pick is the dragon, so the resistance follows it (a Red one's place
+  // was filled with acid).
+  {
+    const r = resolve(next, to);
+    for (const id of r.slots.filter((x) => x.root === "race").flatMap((x) => x.chosen)) {
+      const el = to.get(id);
+      const asked =
+        el?.type === "Training Option" ? /^ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_\w+$/.exec(el.requirements ?? "")?.[0] : undefined;
+      const place = asked && r.slots.find((x) => x.root === "race" && !x.chosen.length && x.options.some((o) => o.id === asked));
+      if (place) next.selections[place.key] = [asked];
+    }
+  }
   const beforeFill = resolve(next, to);
   const filledCh0 = autoFill(next, to);
   // The player's own picks stay, even those 5e.tools' rules rule out (kept and listed): only open choices, and

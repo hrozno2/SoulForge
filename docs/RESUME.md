@@ -1,6 +1,44 @@
 # Where we left off
 
-## 2026-12-25: the rules audit's 96 findings are fixed; the second reading is still owed
+## 2026-12-30: the review of the audit's fixes is done and its findings are fixed; one clean full check, then the release
+
+The last planned review (agreed with Chris on 2026-12-26) read the audit's fixes against the books. What it found is fixed
+in five groups, each checked by a second reader who found and fixed more: items, armor class and forms, spells and uses,
+the rules checker, files (imports, exports, backups, printed sheets). The rulings are rows in docs/RULES-DECISIONS.md.
+
+- **Next, in this order:** gates, push, CI, Soul Forge Test, one clean full check (`node scripts/full-check.mjs
+--no-aurora`, plugged in, lid open: on 2026-12-29 it failed only because the Mac slept), Chris's word, the release
+  (Mon to Thu, 9 to 17), then the forum posts as drafts for Chris. No new rounds of checking before the release.
+- Found while putting the groups together: the auto-fill counted an ability increase as had once, so late in a build
+  Resilient went to a saving throw the character had (1 filled character in 100 with that feat).
+- `~/.soulforge-test/rules-ref.json` was made again (the old one is beside it, `rules-ref.before-2026-12-30.json`): the
+  2024 classes' own features are asked for now instead of being optional. Three import snapshots were accepted: Arris
+  Godmorgon's Resilient is left open, since the file does not say its ability; Targon's Lance of Lethargy is placed.
+- A saved 2014 Dragonborn shows one open choice, its dragon. That is right.
+- **Known and left for small updates** (none makes a character illegal unsaid):
+  - Attack lines: Ring of the Ram, Arcane Propulsion Arm, Claws of the Umber Hulk. Item proficiencies the player picks
+    (Living Gloves). Hammer of Thunderbolts' Strength, Snicker-Snack. Initiative from Shield of the Silver Dragon,
+    Scorpion Armor and the 2024 Sword of Kas. Dragon masks' immunity. Stormgirdle's upper states. Talismans of Pure Good
+    and Ultimate Evil. A known +1 Shield plan has no text.
+  - An item's bonus for one class's spells (Rod of the Pact Keeper, Moon Sickle) reaches every class of a multiclass
+    (not tested). The worn suit is chosen by base Dexterity. Ring of Protection and a Paladin's aura are not in death
+    saves. Tough or Alert from both editions adds twice, and is flagged.
+  - One counter where a feature has two limits; Channel Divinity's counter shows on both a 2014 Cleric and a Paladin.
+  - The class order holds no order of single levels: a Fighter 4 / Wizard 16 listed Fighter first cannot take an Epic
+    Boon with the Fighter's 4th level.
+  - 2014 Rogue: the Expertise option of one skill and thieves' tools carries no expertise for the tools in its rules, and
+    its label is the data's.
+  - The sheet's Favored Enemy and Natural Explorer do not say which was chosen.
+  - Aurora's content only: the auto-fill gives a 2024 Sorcerer with Tasha's Clockwork Soul a 2014 Summon Construct, which
+    the check flags. A random batch that draws one fails.
+  - Damaged kept content is named each time the character opens while its book is missing. A 2024 Roll20 sheet's state of
+    play is named, not read (needs a real saved file). Features that go on to the end of Soul Forge's own sheet keep page
+    one's narrow lines.
+- **For Chris, none before the release:** a switch for the Rings of Elemental Command's "slay" benefits; items made for one
+  alignment, species or worshiper (off for everyone now); more than one counter for a feature; whether a 2014 Paladin
+  saved earlier gets the pick for Harness Divine Power, which is a choice now.
+
+## 2026-12-25: the rules audit's 96 findings are fixed
 
 An audit against the printed rules (2026-12-24, nine areas, each finding checked by a second reader) gave 96 real
 faults the gates had not seen, since they compare the app with its own data. All are fixed, in eight groups: spells and
@@ -8,8 +46,6 @@ their editions, feature uses, combat numbers, legal choices, species, missing ch
 
 - The Nightly failures (issues 20 to 23) were the test's: the content fuzz changed the bundle its rounds share.
 - Import format 5: 5e.tools content has to be imported again once, for its creatures.
-- **Owed:** a second reader has not checked the fixes against the books (stopped on 2026-12-24 for usage). Planned for
-  the last day before the weekly reset (Monday 2026-12-28). Until then they stand on their own tests and the gates.
 - **What the audit noticed and left is fixed too** (`src/engine/auditNoticed.test.ts`, `importPlacement.test.ts`):
   speeds that hold only in one form or for one benefit no longer stand; Revenant Blade and Simic Carapace give their
   armor class (Revenant Blade also Finesse, in the rules check as well); the 2024 Agonizing Blast, Repelling Blast and

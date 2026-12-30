@@ -188,6 +188,8 @@ interface Flow {
   lead?: string;
   head?: boolean;
   gap?: number;
+  /** Goes on with the paragraph of the line before it. */
+  more?: boolean;
 }
 
 function flowLines(sh: Sheet, items: { head?: string; lead?: string; body: string }[], w: number, size: number): Flow[] {
@@ -207,9 +209,14 @@ function flowLines(sh: Sheet, items: { head?: string; lead?: string; body: strin
     const first: string[] = [];
     while (start.length && sh.f.r.widthOfTextAtSize([...first, start[0]].join(" "), size) <= w - leadW) first.push(start.shift()!);
     const rest = [...(start.length ? [start.join(" ")] : []), ...body.slice(1)];
-    const lines = [first.join(" "), ...rest.flatMap((x) => sh.breakLines(x, sh.f.r, size, w))];
-    if (!lead && !lines[0]) lines.shift();
-    lines.forEach((l, i) => out.push({ text: l, lead: i === 0 ? lead : undefined, gap: i === 0 && !leads.length ? 2.5 : 0 }));
+    const lines = [
+      { l: first.join(" "), more: false },
+      ...rest.flatMap((x, n) => sh.breakLines(x, sh.f.r, size, w).map((l, i) => ({ l, more: i > 0 || (n === 0 && start.length > 0) }))),
+    ];
+    if (!lead && !lines[0].l) lines.shift();
+    lines.forEach(({ l, more }, i) =>
+      out.push({ text: l, lead: i === 0 ? lead : undefined, gap: i === 0 && !leads.length ? 2.5 : 0, ...(more ? { more } : {}) }),
+    );
   }
   return out;
 }
@@ -531,8 +538,31 @@ function page1(sh: Sheet, d: FillData): Flow[] {
   return cont;
 }
 
+/** Paragraphs broken for a wider box (the story under the spells), broken again for this one: they ran off the paper. */
+function refit(sh: Sheet, lines: Flow[], w: number, size: number): Flow[] {
+  const out: Flow[] = [];
+  for (let i = 0; i < lines.length;) {
+    let end = i + 1;
+    while (end < lines.length && lines[end].more) end++;
+    const para = lines.slice(i, end);
+    i = end;
+    const room = (l: Flow) => w - (l.lead ? sh.f.b.widthOfTextAtSize(`${l.lead} `, size) : 0);
+    if (para[0].head || para.every((l) => sh.f.r.widthOfTextAtSize(l.text, size) <= room(l))) {
+      out.push(...para);
+      continue;
+    }
+    const words = para.flatMap((l) => l.text.split(/\s+/).filter(Boolean));
+    const first: string[] = [];
+    while (words.length && sh.f.r.widthOfTextAtSize([...first, words[0]].join(" "), size) <= room(para[0])) first.push(words.shift()!);
+    if (first.length || para[0].lead) out.push({ ...para[0], text: first.join(" ") });
+    if (words.length) out.push(...sh.breakLines(words.join(" "), sh.f.r, size, w).map((text) => ({ text, more: true })));
+  }
+  return out;
+}
+
 /** Pages of flowing text in two columns, until everything is printed. */
-function continueFlow(sh: Sheet, rest: Flow[], label: string): void {
+function continueFlow(sh: Sheet, whole: Flow[], label: string): void {
+  const rest = refit(sh, whole, (sh.W - 12) / 2 - 12, 8);
   let lines = rest;
   while (lines.length) {
     const top = sh.newPage(label);
@@ -662,6 +692,7 @@ function page2(sh: Sheet, d: FillData, portrait?: Portrait): Flow[] {
   if (d.personality) story.push({ head: "Personality", body: "" }, { body: d.personality });
   if (d.backstory) story.push({ head: "Backstory", body: "" }, { body: d.backstory });
   if (d.alignment) story.push({ head: "Alignment", body: "" }, { body: d.alignment });
+  if (d.body.deity) story.push({ head: "Deity", body: "" }, { body: d.body.deity });
   if (d.notes) story.push({ head: "Notes", body: "" }, { body: d.notes });
   const bIn = sh.panel(M, ly, lw, sh.bottom - ly, "Backstory and personality");
   const storyRest = drawFlow(sh, flowLines(sh, story, lw - 18, 7.6), M + 9, bIn, lw - 18, sh.bottom - 5, 7.6);

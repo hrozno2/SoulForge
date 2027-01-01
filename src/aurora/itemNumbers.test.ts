@@ -68,6 +68,14 @@ const load = (set: "5etools" | "aurora") =>
         kas24: "ID_5ET_ITEM_XDMG_SWORD_OF_KAS",
         sentinelShield: "ID_5ET_ITEM_DMG_SENTINEL_SHIELD",
         rodOfAlertness: "ID_5ET_ITEM_DMG_ROD_OF_ALERTNESS",
+        protectionRing: "ID_5ET_ITEM_DMG_RING_OF_PROTECTION",
+        protectionCloak: "ID_5ET_ITEM_XDMG_CLOAK_OF_PROTECTION",
+        staffOfPower: "ID_5ET_ITEM_DMG_STAFF_OF_POWER",
+        staffOfPower24: "ID_5ET_ITEM_XDMG_STAFF_OF_POWER",
+        blackstaff: "ID_5ET_ITEM_WDH_BLACKSTAFF",
+        loop: "ID_5ET_ITEM_AI_DIMENSIONAL_LOOP",
+        monk: "ID_5ET_CLASS_PHB_MONK",
+        monk24: "ID_5ET_CLASS_XPHB_MONK",
         snicker: "ID_5ET_ITEM_WBTW_SNICKER_SNACK",
       })
     : world(loadContentSet(FOLDER, "aurora"), {
@@ -88,6 +96,14 @@ const load = (set: "5etools" | "aurora") =>
         kas24: "ID_WOTC_DMG24_MAGIC_ITEM_SWORD_OF_KAS",
         sentinelShield: "ID_WOTC_DMG_MAGIC_ITEM_SENTINEL_SHIELD",
         rodOfAlertness: "ID_WOTC_DMG_MAGIC_ITEM_ROD_OF_ALERTNESS",
+        protectionRing: "ID_WOTC_DMG_MAGIC_ITEM_RING_OF_PROTECTION",
+        protectionCloak: "ID_WOTC_DMG24_MAGIC_ITEM_CLOAK_OF_PROTECTION",
+        staffOfPower: "ID_WOTC_DMG_MAGIC_ITEM_STAFF_OF_POWER",
+        staffOfPower24: "ID_WOTC_DMG24_MAGIC_ITEM_STAFF_OF_POWER",
+        blackstaff: "ID_WOTC_WDH_MAGIC_ITEM_BLACKSTAFF",
+        loop: "ID_WOTC_ACQINC_MAGIC_ITEM_DIMENSIONAL_LOOP",
+        monk: "ID_WOTC_PHB_CLASS_MONK",
+        monk24: "ID_WOTC_PHB24_CLASS_MONK",
         snicker: "ID_WOTC_WBW_MAGIC_ITEM_SNICKER_SNACK",
       });
 
@@ -127,6 +143,37 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
     it("lends its Charisma to no other weapon", () => {
       const { sheet } = look(["snicker", { id: "PHB_GREATSWORD", equipped: false, attuned: false }], { charisma: 18 });
       expect(sheet.attacksCarried.find((x) => x.name === "Greatsword")).toMatchObject({ bonus: 2, damage: "2d6" });
+    });
+  });
+
+  describe("a death saving throw", () => {
+    const dying = (items: Item[], who: Record<string, unknown> = {}) => look(items, who).sheet.deathSave?.bonus ?? 0;
+    it("has the bonuses to every saving throw of what is worn or carried", () => {
+      expect(dying([])).toBe(0);
+      expect(dying(["protectionRing"])).toBe(1);
+      expect(dying(["protectionRing", "protectionCloak"])).toBe(2);
+      expect(dying([{ id: "protectionRing", attuned: false }])).toBe(0);
+      expect(dying(["luckstone"])).toBe(1);
+      expect(look(["protectionRing"]).sheet.deathSave?.parts).toEqual([{ from: "Ring of Protection", value: 1 }]);
+    });
+    it("has nothing of a staff that falls from the hand, nor of a bonus to one ability's saves", () => {
+      for (const x of ["staffOfPower", "staffOfPower24", "blackstaff", "loop"]) expect(dying([x]), x).toBe(0);
+    });
+    it("has the Ioun Stone of Vitality's own", () => {
+      if (set === "5etools") expect(dying(["IMR_IOUN_STONE_OF_VITALITY"])).toBe(1);
+    });
+    it("has nothing of the paladin's own aura, which needs its paladin conscious", () => {
+      for (const cls of ["paladin", "paladin24"]) {
+        const who = { cls, level: 6, charisma: 18 };
+        expect(dying([], who), cls).toBe(0);
+        expect(dying(["protectionRing"], who), cls).toBe(1);
+      }
+    });
+    it("is proficient for a monk of level 14, trained in all saving throws", () => {
+      for (const cls of ["monk", "monk24"]) {
+        expect(dying([], { cls, level: 13 }), cls).toBe(0);
+        expect(dying([], { cls, level: 14 }), cls).toBe(5);
+      }
     });
   });
 

@@ -298,11 +298,12 @@ function Vitals({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; se
   // A feature may count more of the die as a 20 (the 2024 Champion: "when you roll 18-20 on a Death Saving Throw").
   const twentyFrom =
     Number(sheet.features.map((f) => /roll (\d+)\D{1,3}20 on a death saving throw/i.exec(f.text)?.[1]).find(Boolean) ?? 20) || 20;
+  const deathBonus = sheet.deathSave?.bonus ?? 0;
   const rollDeathSave = () =>
     // A saving throw like any other (PHB 2014 p.197, PHB 2024): exhaustion's disadvantage or penalty counts on it.
     requestRoll(
       "Death save",
-      "1d20",
+      `1d20${deathBonus ? sign(deathBonus) : ""}`,
       (res) =>
         set((c) => {
           const { hp: back, ...deathSaves } = afterDeathSave(c.play.deathSaves, res.rolls[0] ?? 0, res.total, twentyFrom);
@@ -441,6 +442,9 @@ function Vitals({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; se
             <button title="Marks the result: 1 is two failures, 20 is one hit point back" onClick={rollDeathSave}>
               Roll
             </button>
+          )}
+          {!over && deathBonus !== 0 && (
+            <small className="muted">{sheet.deathSave!.parts.map((p) => `${sign(p.value)} ${p.from}`).join(", ")}</small>
           )}
         </div>
       )}

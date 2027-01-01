@@ -321,6 +321,7 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("magic items of every book", () =>
         "Hunter's Coat",
         "Infernal Plate Armor",
         "Ingot of the Skold Rune",
+        "Ioun Stone of Vitality",
         "Ioun Stone, Protection",
         "Ioun Stone, Self-Preservation",
         "Jewel of Three Prayers (Awakened)",

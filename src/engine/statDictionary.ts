@@ -47,6 +47,7 @@ export const STAT_DICTIONARY: StatKind[] = [
     pattern: new RegExp(`^${AB}(?::(?:score:set|max|max:extra|modifier|score))?$`),
     readBy: "stats.ts (scores, caps, set scores)",
   },
+  { kind: "death save", pattern: /^death:save:misc$/, readBy: "deathSave.ts" },
   { kind: "save", pattern: new RegExp(`^(?:${AB}:save(?::misc|:proficiency)?|saves?(?::misc)?)$`), readBy: "stats.ts, sheet.ts" },
   {
     kind: "skill",

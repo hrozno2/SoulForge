@@ -1,3 +1,4 @@
+import { deathSaveOf } from "./deathSave";
 import { ownerTitle } from "./titles";
 import { senseLines, senseRange } from "./senses";
 import { canonicalName, effectsOfKind, tableEffects } from "../engine/effects";
@@ -116,6 +117,8 @@ export interface SheetData {
   initiative: number;
   /** Dice rolled beside the d20 and the number for initiative ("1d10", the Sword of Kas); absent without any. */
   initiativeDice?: string;
+  /** What is added to a death saving throw, and by what (src/aurora/deathSave.ts); absent when nothing is. */
+  deathSave?: { bonus: number; parts: { from: string; value: number }[] };
   passivePerception: number;
   hitDice: { die: number; count: number; classId: string; name: string }[];
   casting: CastingLine[];
@@ -1291,6 +1294,7 @@ export function buildSheet(r: Resolved): SheetData {
 
   const sizeEl = r.active.find((a) => /^(ID_INTERNAL_RACIAL_TRAIT|ID_5ET_SIZE)_(SMALL|MEDIUM|LARGE|TINY)$/.test(a.el.id));
 
+  const deathSave = deathSaveOf(r);
   const initiativeDice = s
     .names()
     .flatMap((n) => (/^initiative:d\d+$/.test(n) && s.get(n) > 0 ? [`${s.get(n)}${n.slice("initiative:".length)}`] : []))
@@ -1308,6 +1312,7 @@ export function buildSheet(r: Resolved): SheetData {
     otherSpeeds,
     initiative: s.get("initiative"),
     ...(initiativeDice ? { initiativeDice } : {}),
+    ...(deathSave.parts.length ? { deathSave } : {}),
     passivePerception: s.get("perception:passive"),
     hitDice,
     casting: buildCasting(r),

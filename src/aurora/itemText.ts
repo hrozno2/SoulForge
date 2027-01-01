@@ -512,6 +512,8 @@ function given(
       }
     }
     // Initiative: "a +5 bonus to initiative", "you add a d10 to your initiative"; a die is rolled beside the number.
+    const death = /\+(\d+) bonus to (?:your )?death saving throws\b/i.exec(s);
+    if (death) rules.push(stat("death:save:misc", death[1], { bonus: group }));
     const first = /\+(\d+) bonus to (?:your )?initiative\b/i.exec(s);
     if (first) rules.push(stat("initiative", first[1], { bonus: group }));
     const die = /\byou add (?:an? |(\d+))d(\d+) to your initiative\b/i.exec(s);

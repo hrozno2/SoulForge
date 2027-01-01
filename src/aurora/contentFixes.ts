@@ -56,6 +56,8 @@ const AURA_OF_PROTECTION = ["strength", "dexterity", "constitution", "intelligen
   value: "aura of protection:save bonus",
 }));
 export const STATS_ADD: Record<string, { name: string; value: string; bonus?: string }[]> = {
+  // "+3 bonus to any spell attack rolls and spell saving throw DCs that use Charisma": the content has the text only.
+  ID_WOTC_BOMT_MAGIC_ITEM_JESTERS_MASK: ["attack", "dc"].map((x) => ({ name: `spellcasting:${x}:charisma`, value: "3" })),
   ID_WOTC_TCOE_ARCHETYPE_FEATURE_OATH_OF_THE_WATCHERS_AURA_OF_THE_SENTINEL: [{ name: "initiative", value: "proficiency" }],
   // Aura of Protection: "whenever you or a friendly creature within 10 feet of you must make a saving throw, the
   // creature gains a bonus to the saving throw equal to your Charisma modifier (with a minimum bonus of +1)" (PHB 2014
@@ -90,12 +92,25 @@ export const REQUIREMENTS_SET: Record<string, string> = {
   ID_PHB_FEAT_WARCASTER: "([type:spell],!ID_WOTC_PHB24_FEAT_WAR_CASTER)||ID_WOTC_PHB_GRANTS_FEAT_UNLOCKER",
 };
 
+/** What a dragon mask gives one who resists its damage already ("you instead have immunity"), which the content has as a comment. */
+const maskImmunity = (damage: string) => ({
+  type: "Condition",
+  id: `ID_INTERNAL_CONDITION_DAMAGE_IMMUNITY_${damage}`,
+  requirements: `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${damage}`,
+});
+const MASKS = { BLACK: "ACID", BLUE: "LIGHTNING", GREEN: "POISON", RED: "FIRE", WHITE: "COLD" };
 /**
  * Grants the content forgets: the artificer's Spellcasting is a Spellcasting feature too (a marker other rules ask
  * for), and the 2024 druid is trained in the Herbalism Kit (PHB 2024 p.78; the class text says so, no rule gives it;
  * found by the class training cross-check).
  */
 export const GRANTS_ADD: Record<string, { type: string; id: string; requirements?: string }[]> = {
+  ...Object.fromEntries(Object.entries(MASKS).map(([c, damage]) => [`ID_WOTC_HOTDQ_MAGIC_ITEM_${c}_DRAGON_MASK`, [maskImmunity(damage)]])),
+  // "You gain the Damage Absorption from each of the five dragon masks."
+  ID_WOTC_ROT_MAGIC_ITEM_MASK_OF_THE_DRAGON_QUEEN: Object.values(MASKS).flatMap((d) => [
+    { type: "Condition", id: `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${d}` },
+    maskImmunity(d),
+  ]),
   // The 2014 Ring of Fire Elemental Command resists fire from the start; its immunity comes after the deed.
   ID_WOTC_DMG_MAGIC_ITEM_RING_OF_FIRE_ELEMENTAL_COMMAND: [{ type: "Condition", id: "ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_FIRE" }],
   ID_WOTC_ERLW_CLASS_FEATURE_ARTIFICER_SPELLCASTING: [{ type: "Grants", id: "ID_INTERNAL_GRANTS_SPELLCASTING_FEATURE" }],

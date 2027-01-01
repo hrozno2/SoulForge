@@ -242,12 +242,19 @@ export class StatBook {
       const m = ability ? this.get(`${ability}:modifier`) : 0;
       const prof = this.get("proficiency");
       const base = sc[2] === "dc" ? 8 + prof + m : sc[2] === "attack" ? prof + m : m;
-      // Bonuses to every spellcasting line (Robe of the Archmagi, Wand of the War Mage, a custom bonus) add too.
-      const all = sc[2] === "modifier" ? 0 : this.aggregate(`spellcasting:${sc[2]}`);
+      const all = sc[2] === "modifier" ? 0 : this.spellBonus(sc[2] as "dc" | "attack", ability);
       return base + all + this.aggregate(name);
     }
 
     return this.aggregate(name);
+  }
+
+  /**
+   * What adds to every spellcasting line (Robe of the Archmagi, Wand of the War Mage, a custom bonus), and to every one
+   * that casts with this ability (Jester's Mask: Charisma). A bonus to one class's spells is that line's own.
+   */
+  spellBonus(kind: "dc" | "attack", ability: string | undefined): number {
+    return this.aggregate(`spellcasting:${kind}`) + (ability ? this.aggregate(`spellcasting:${kind}:${ability}`) : 0);
   }
 
   /**

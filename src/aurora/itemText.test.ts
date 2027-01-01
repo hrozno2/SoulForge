@@ -8,6 +8,7 @@ import { loadContentSet } from "../engine/testContent";
 import { newCharacter, type Character } from "./character";
 import { resolve } from "./engine";
 import { bearerNeeds, itemSentences, type BearerWords } from "./itemText";
+import { checkCharacter } from "./rulesCheck";
 import { buildSheet } from "./sheet";
 
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -180,5 +181,56 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("what the text gives beside the nu
       }
     expect(wrong).toEqual([]);
     expect(reading("XDMG_FIGURINE_OF_WONDROUS_POWER_ONYX_DOG", { intelligence: 6 }).sheet.abilities[3].score).toBe(6);
+  });
+
+  /** Each line's save DC and attack over the same character's without the item, and that the rules check agrees. */
+  const casting = (item: string, classes: string[], more: Partial<Character> = {}) => {
+    const who = (worn: boolean) => {
+      const { r, sheet: s } = reading(
+        item,
+        { charisma: 14 },
+        {
+          classes: classes.map((c) => ({ classId: `ID_5ET_CLASS_${c}`, level: 5 })),
+          ...(worn ? {} : { inventory: [] }),
+          ...more,
+        },
+      );
+      const wrong = checkCharacter(r, s, []).filter((f) => f.rule === "Spell save DC or attack");
+      expect(wrong).toEqual([]);
+      return s.casting;
+    };
+    const plain = who(false);
+    return Object.fromEntries(who(true).map((c, i) => [c.name, [c.dc - plain[i].dc, c.attack - plain[i].attack]]));
+  };
+  it("a bonus to one class's spells is that class's alone", () => {
+    for (const book of ["DMG", "XDMG"])
+      expect(casting(`${book}_1_ROD_OF_THE_PACT_KEEPER`, ["PHB_WARLOCK", "PHB_SORCERER"])).toEqual({ Warlock: [1, 1], Sorcerer: [0, 0] });
+    expect(casting("TCE_2_MOON_SICKLE", ["PHB_RANGER", "PHB_WIZARD"])).toEqual({ Ranger: [2, 2], Wizard: [0, 0] });
+    expect(casting("TCE_2_MOON_SICKLE", ["XPHB_DRUID", "PHB_RANGER"])).toEqual({ Druid: [2, 2], Ranger: [2, 2] });
+    expect(casting("TCE_REVELER_S_CONCERTINA", ["PHB_BARD", "PHB_WIZARD"])).toEqual({ Bard: [2, 0], Wizard: [0, 0] });
+    expect(casting("TCE_1_AMULET_OF_THE_DEVOUT", ["PHB_CLERIC", "PHB_WIZARD"])).toEqual({ Cleric: [1, 1], Wizard: [1, 1] });
+    expect(casting("BMT_JESTER_S_MASK", ["PHB_BARD", "PHB_WIZARD"])).toEqual({ Bard: [3, 3], Wizard: [0, 0] });
+    // Alone, the class the item is made for has what it had.
+    for (const [item, cls] of [
+      ["TCE_3_ALL_PURPOSE_TOOL", "TCE_ARTIFICER"],
+      ["TCE_3_ARCANE_GRIMOIRE", "PHB_WIZARD"],
+      ["TCE_3_BLOODWELL_VIAL", "XPHB_SORCERER"],
+      ["TCE_3_RHYTHM_MAKER_S_DRUM", "XPHB_BARD"],
+    ])
+      expect(Object.values(casting(item, [cls])), item).toEqual([[3, 3]]);
+  });
+  it("a bonus to every spell reaches a species' own, one to a class's does not", () => {
+    const tiefling = { race: "ID_5ET_RACE_PHB_TIEFLING" };
+    const lines = (item: string) => Object.values(casting(item, ["PHB_FIGHTER"], tiefling));
+    expect(lines("DMG_ROBE_OF_THE_ARCHMAGI")).toEqual([[2, 2]]);
+    expect(lines("BMT_JESTER_S_MASK")).toEqual([[3, 3]]);
+    expect(lines("DMG_3_ROD_OF_THE_PACT_KEEPER")).toEqual([[0, 0]]);
+  });
+  it("no item that names a class for its bonus gives it to every spell", () => {
+    const general = reg
+      .all()
+      .filter((e) => e.rules.some((x) => x.kind === "stat" && /^spellcasting:(?:dc|attack)$/.test(x.name)))
+      .filter((e) => /\bbonus [^.]*\bof your (?!spells)[a-z, ]+ spells\b/i.test(words(e.description)));
+    expect(general.map((e) => e.name)).toEqual([]);
   });
 });

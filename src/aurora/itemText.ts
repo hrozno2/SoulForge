@@ -357,6 +357,13 @@ function othersOwn(r: ARule, out: ReadonlyMap<string, AElement>, text: ItemSente
 }
 
 const DAMAGE = "acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder";
+/** Immunity to a kind of damage for one who resists it by something else than the item that gives this. */
+const immuneIfResistant = (damage: string): ARule => ({
+  kind: "grant",
+  type: "Condition",
+  id: `ID_INTERNAL_CONDITION_DAMAGE_IMMUNITY_${damage.toUpperCase()}`,
+  requirements: `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${damage.toUpperCase()}`,
+});
 const names = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
 
 /** What the item's text gives outright. */
@@ -456,7 +463,20 @@ function given(
     const either = /^if you are proficient with (\w+)s or (\w+)s, you are proficient with\b/i.exec(whole);
     if (either && el.type === "Weapon")
       for (const w of [either[1], either[2]]) if (known.weapons.has(w.toLowerCase())) alsoBy.push(ids.weapon(w.toLowerCase())!);
+    // "If you already have resistance to fire damage from another source, you instead have immunity to fire damage" (the
+    // dragon masks): a requirement is judged without what this item itself gives.
+    const already = new RegExp(
+      `^if you already have (?:damage )?resistance to (${DAMAGE})(?: damage)? from another source, you (?:instead have|gain) immunity\\b`,
+      "i",
+    ).exec(whole);
+    if (already) rules.push(immuneIfResistant(already[1]));
     if (!standing && !needs && !/^while cursed\b/i.test(whole)) return;
+    // The Mask of the Dragon Queen: "you gain the Damage Absorption from each of the five dragon masks".
+    if (/\bgain the damage absorption from each of the five dragon masks\b/i.test(s))
+      for (const d of ["acid", "cold", "fire", "lightning", "poison"]) {
+        grant("Condition", `ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_${d.toUpperCase()}`);
+        rules.push(immuneIfResistant(d));
+      }
     // Proficiencies: a skill, a tool or a kind of weapon, by name.
     const prof = /\b(?:have|gain|grants? you) proficiency (?:with|in) ([^.]+)|\byou are proficient (?:with|in) ([^.]+)/i.exec(s);
     if (prof) {
@@ -569,6 +589,26 @@ function ownGroup(el: AElement): string {
   return `item ${(kind && plain.endsWith(kind) && plain.slice(0, -kind.length).trim()) || plain}`;
 }
 
+/**
+ * A caster's bonus to some spells only: "the saving throw DCs of your druid and ranger spells" is those classes' (a
+ * Warlock/Sorcerer's Rod of the Pact Keeper helps the warlock's), and "DCs that use Charisma as the spellcasting
+ * ability" that ability's. The classes are the loaded ones; a word that is none leaves the bonus general.
+ */
+function bonusOfSomeSpells(r: ARule, text: ItemSentence[], classes: ReadonlySet<string>): ARule[] {
+  const m = r.kind === "stat" ? /^spellcasting:(attack|dc)$/i.exec(r.name) : null;
+  if (!m || r.kind !== "stat") return [r];
+  const about = m[1].toLowerCase() === "attack" ? /\bspell attack\b/i : /\bsav(?:e|ing throw) DCs?\b/i;
+  for (const s of text) {
+    if (!/\bbonus\b/i.test(s.text) || !about.test(s.text)) continue;
+    const said = /\bbonus\b.*\bof your ((?:[a-z]+(?:, and |, | and ))*[a-z]+) spells\b/i.exec(s.text);
+    const named = said?.[1].toLowerCase().split(/, and |, | and /);
+    if (named?.every((c) => classes.has(c))) return named.map((c) => ({ ...r, name: `${c}:${r.name}` }));
+    const ability = new RegExp(`\\bthat use (${ABILITY}) as the spellcasting ability\\b`, "i").exec(s.text);
+    if (ability) return [{ ...r, name: `${r.name}:${ability[1].toLowerCase()}` }];
+  }
+  return [r];
+}
+
 const key = (r: ARule) => (r.kind === "stat" ? `s ${r.name.toLowerCase()} ${r.bonus ?? ""}` : r.kind === "grant" ? `g ${r.id}` : "");
 /** What a rule asks of the bearer, as part of what it is: one that asks is no repeat of one that does not. */
 const asks = (r: ARule) => ("requirements" in r && r.requirements ? ` if ${r.requirements}` : "");
@@ -617,16 +657,17 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
       if (v?.keep === false || v?.equipped || v?.needs || (v?.value && r.kind === "stat" && v.value !== r.value)) changed = true;
       if (v?.keep === false) continue;
       deed ??= v?.deed;
-      kept.push(
-        v
-          ? ({
-              ...r,
-              ...(v.value ? { value: v.value } : {}),
-              ...(v.equipped ? { equipped: v.equipped } : {}),
-              ...(v.needs ? { requirements: v.needs } : {}),
-            } as ARule)
-          : r,
-      );
+      const put = v
+        ? ({
+            ...r,
+            ...(v.value ? { value: v.value } : {}),
+            ...(v.equipped ? { equipped: v.equipped } : {}),
+            ...(v.needs ? { requirements: v.needs } : {}),
+          } as ARule)
+        : r;
+      const some = bonusOfSomeSpells(put, text, classes);
+      if (some[0] !== put) changed = true;
+      kept.push(...some);
     }
     // "... is destroyed instantly, and a ruidium weapon becomes a +2 weapon": until then it has no bonus.
     if (el.setters.attackBonus && /\bbecomes a \+\d weapon\b/i.test(el.description) && !/\+\d bonus to attack/i.test(el.description)) {

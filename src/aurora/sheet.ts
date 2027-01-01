@@ -461,8 +461,9 @@ function buildCasting(r: Resolved): CastingLine[] {
     return {
       name,
       ability,
-      dc: 8 + prof + mod,
-      attack: prof + mod,
+      // An item's bonus to all its bearer's spells is for these too; one to a class's spells is not.
+      dc: 8 + prof + mod + r.stats.spellBonus("dc", ability),
+      attack: prof + mod + r.stats.spellBonus("attack", ability),
       prepare: false,
       prepareMax: 0,
       slots: [],
@@ -1461,9 +1462,11 @@ export function defensesOf(r: Resolved): SheetData["defenses"] {
           .filter((x): x is string => !!x),
       ),
     ].sort();
+  const immune = of("DAMAGE_IMMUNITY");
   return {
-    resistances: of("DAMAGE_RESISTANCE"),
-    immunities: of("DAMAGE_IMMUNITY"),
+    // Immune to it, nothing is left to resist.
+    resistances: of("DAMAGE_RESISTANCE").filter((x) => !immune.includes(x)),
+    immunities: immune,
     vulnerabilities: of("DAMAGE_VULNERABILITY"),
     // The conditions it cannot have (the 2024 Nature's Ward: Poisoned), which showed nowhere.
     conditions: [...new Set(of("CONDITION_IMMUNITY").map((x) => (x === "disease" ? "diseased" : x)))],

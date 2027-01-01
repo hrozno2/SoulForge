@@ -73,6 +73,11 @@ export const STAT_DICTIONARY: StatKind[] = [
     readBy: "sheet.ts casting, engine.ts multiclass",
   },
   {
+    kind: "spellcasting of one ability",
+    pattern: new RegExp(`^spellcasting:(?:dc|attack):${AB}$`),
+    readBy: "stats.ts spellBonus (Jester's Mask: +3 to spells cast with Charisma)",
+  },
+  {
     kind: "chosen spellcasting ability",
     pattern: /^[^:]+:spellcasting:ability:(?:strength|dexterity|constitution|intelligence|wisdom|charisma)$/,
     readBy: "engine.ts (the entry's ability), stats.ts (its DC and attack)",

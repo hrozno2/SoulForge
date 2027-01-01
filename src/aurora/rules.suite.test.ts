@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { loadContentSet, type ContentSet } from "../engine/testContent";
 import { describe, expect, it } from "vitest";
 import { PDFDocument, PDFTextField } from "pdf-lib";
-import { choiceKey, resolve } from "./engine";
+import { resolve } from "./engine";
 import { buildSheet } from "./sheet";
 import { autoFill } from "./autofill";
 import { withClasses } from "./hpRolls";
@@ -21,7 +21,7 @@ import { normalizeCharacter, type Character } from "./character";
 import { randomBatch } from "./randomBatch";
 import { randomCharacter } from "./randomCharacter";
 import { multiclassLockFor } from "./multiclassLock";
-import { checkCharacter, choiceBase, noPlaceKeys, type Finding, type RefClass } from "./rulesCheck";
+import { checkCharacter, noPlaceKeys, type Finding, type RefClass } from "./rulesCheck";
 import { ALL_CONTENT, BookIndex, hiddenBy } from "./books";
 import { buildFillData } from "../sheets/data";
 import { fillOfficialSheet } from "../sheets/official";
@@ -504,23 +504,6 @@ describe.skipIf(!CACHE)("rules", () => {
     LIMIT,
   );
 
-  /**
-   * Aurora writes Eldritch Adept's one choice twice, for a Warlock and for anyone else, so the class added switches the
-   * choice and the check says the earlier pick has no place (seed 202, 2026-12-30). That is right, and the player
-   * presses "Clear them"; so does this, only where the same element asks the same choice in its other form.
-   */
-  const withoutSwitchedPicks = (ch: Character): Character => {
-    const r = resolve(ch, reg);
-    const switched = noPlaceKeys(ch, r).filter((k) => {
-      const el = reg.get(choiceBase(k));
-      const rule = el?.rules.find((x, i) => x.kind === "select" && choiceKey(el, x, i) === k);
-      return (
-        rule?.kind === "select" && r.slots.some((s) => s.owner.id === el!.id && s.rule.type === rule.type && s.rule.name === rule.name)
-      );
-    });
-    return { ...ch, selections: Object.fromEntries(Object.entries(ch.selections).filter(([k]) => !switched.includes(k))) };
-  };
-
   it(
     "adding a second class to five characters",
     async () => {
@@ -539,7 +522,7 @@ describe.skipIf(!CACHE)("rules", () => {
         const pick = ok[Math.floor(rng() * ok.length)];
         if (!pick) continue;
         const ch = autoFill({ ...c, classes: [...c.classes, { classId: pick.id, level: 1 + Math.floor(rng() * 2) }] }, reg, () => rng());
-        chars.push([`${c.name} + ${pick.name}`, withoutSwitchedPicks(ch)]);
+        chars.push([`${c.name} + ${pick.name}`, ch]);
       }
       expect(await run("multiclass", chars)).toEqual([]);
     },

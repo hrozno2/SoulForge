@@ -9,7 +9,7 @@ import { conceptOf, conceptOfMarker } from "../engine/concepts";
 import { choiceEdition, defaultIn } from "../engine/editionPolicy";
 import { hash } from "../engine/load";
 import { resolveTimeline } from "../engine/timeline";
-import { upgradeSelections } from "../engine/selections";
+import { otherForm, picksOfOtherForm, upgradeSelections } from "../engine/selections";
 
 export interface ActiveElement {
   el: AElement;
@@ -71,6 +71,9 @@ export interface SelectSlot {
   defaulted: boolean;
   /** An optional or variant choice the player chose not to take. */
   declined?: boolean;
+  /** The key of this choice's other form (selections.ts, otherForm), and the same key when the picks are read from there. */
+  otherKey?: string;
+  savedAs?: string;
   options: AElement[];
   /** Options whose own requirements are not met right now. */
   blocked: Set<string>;
@@ -472,8 +475,17 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
       } else {
         const key = choiceKey(el, rule, idx);
         // Picks saved under an older build's position keys are upgraded once, before the walk
-        // (src/engine/selections.ts, audit E1): here a choice reads its own key and nothing else.
-        let chosen = (ch.selections[key] ?? []).slice(0, rule.number);
+        // (src/engine/selections.ts, audit E1): here a choice reads its own key, or, without one, the picks of its other
+        // form (the same choice written for a character that has something and for one that has not).
+        const form = otherForm(el, rule);
+        const otherKey = form && choiceKey(el, form.rule, form.idx);
+        const carried =
+          otherKey && ch.selections[key] === undefined
+            ? picksOfOtherForm(ch, reg, rule, { rule: form.rule, key: otherKey }, (e) =>
+                meets(e.requirements, makeCtx(prev, ownerLevel, ch, reg, empty, e.id)),
+              )
+            : undefined;
+        let chosen = (ch.selections[key] ?? carried ?? []).slice(0, rule.number);
         // A pick saved before the choice's options were wrapped (a bare skill, where the option now gives the skill and
         // its expertise: the 2014 Blessings of Knowledge, 2026-11-16) is the option that gives it. Only for a choice
         // that lists its options by id.
@@ -515,6 +527,8 @@ export function walk(ch: Character, reg: ARegistry, prev: Pass | null): Pass {
           defaulted,
           declined,
           at: Math.max(at, rule.level ?? 0),
+          ...(otherKey ? { otherKey } : {}),
+          ...(carried ? { savedAs: otherKey } : {}),
         });
         for (const id of isList ? [] : chosen) {
           const target = reg.get(id);

@@ -103,7 +103,9 @@ function settleCached(chN: Character, reg: ARegistry, seed: Pass | null, finding
   const pass = settle(chN, reg, seed, own, level);
   findings.push(...own);
   const list = byKey.get(key) ?? [];
-  list.unshift({ used: pass.rawSlots.map((r) => [r.key, sel(r.key)]), pass, findings: own });
+  // What a choice read, its other form's picks included (selections.ts, picksOfOtherForm).
+  const read = pass.rawSlots.flatMap((r) => (r.otherKey ? [r.key, r.otherKey] : [r.key]));
+  list.unshift({ used: read.map((k) => [k, sel(k)]), pass, findings: own });
   byKey.set(key, list.slice(0, 4));
   if (byKey.size > CACHE_LIMIT) byKey.delete(byKey.keys().next().value!);
   return pass;

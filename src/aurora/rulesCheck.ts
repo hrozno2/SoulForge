@@ -136,7 +136,8 @@ export const choiceBase = (key: string) => key.replace(/[#|].*$/, "");
  */
 export function noPlaceKeys(ch: Character, r: Resolved): string[] {
   const owner = (k: string) => r.reg.get(choiceBase(k)) ?? multiclassBlock(r.reg, choiceBase(k));
-  const placed = new Set(r.slots.map((s) => s.key));
+  // A choice that reads the picks of its other form (Eldritch Adept once its character is a Warlock) gives them a place.
+  const placed = new Set(r.slots.flatMap((s) => (s.savedAs ? [s.key, s.savedAs] : [s.key])));
   let away = Object.keys(ch.selections).filter((k) => (ch.selections[k] ?? []).length && !!owner(k) && !placed.has(k));
   if (!away.length) return [];
   const optionIds = r.reg.ofType("Option").map((o) => o.id);

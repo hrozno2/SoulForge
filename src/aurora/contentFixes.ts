@@ -3,6 +3,7 @@
  * says what is wrong in AuroraLegacy and why the fix is right. The content linter finds these; the lint test fails
  * on any new finding that is neither fixed here nor accepted in LINT_ACCEPTED.
  */
+import { ITEM_UNLOCKED } from "./bearer";
 import type { AElement, ARule } from "./types";
 
 /** IDs written wrongly where a requirement names them: the wrong ID never matches, so the rule silently fails. */
@@ -95,6 +96,8 @@ export const REQUIREMENTS_SET: Record<string, string> = {
  * found by the class training cross-check).
  */
 export const GRANTS_ADD: Record<string, { type: string; id: string; requirements?: string }[]> = {
+  // The 2014 Ring of Fire Elemental Command resists fire from the start; its immunity comes after the deed.
+  ID_WOTC_DMG_MAGIC_ITEM_RING_OF_FIRE_ELEMENTAL_COMMAND: [{ type: "Condition", id: "ID_INTERNAL_CONDITION_DAMAGE_RESISTANCE_FIRE" }],
   ID_WOTC_ERLW_CLASS_FEATURE_ARTIFICER_SPELLCASTING: [{ type: "Grants", id: "ID_INTERNAL_GRANTS_SPELLCASTING_FEATURE" }],
   ID_WOTC_TCOE_CLASS_FEATURE_ARTIFICER_SPELLCASTING: [{ type: "Grants", id: "ID_INTERNAL_GRANTS_SPELLCASTING_FEATURE" }],
   ID_WOTC_UA_CLASS_FEATURE_ARTIFICER_SPELLCASTING: [{ type: "Grants", id: "ID_INTERNAL_GRANTS_SPELLCASTING_FEATURE" }],
@@ -117,6 +120,20 @@ export const GRANTS_ADD: Record<string, { type: string; id: string; requirements
     "FUTURISTIC_FIREARMS_LASER_RIFLE",
   ].map((w) => ({ type: "Proficiency", id: `ID_WOTC_DMG_PROFICIENCY_WEAPON_${w}` })),
 };
+
+/**
+ * Items whose every rule waits for a deed the text asks first, and the deed (the switch on the item): the four 2014
+ * Rings of Elemental Command gave at once what comes only "if you help slay" an elemental (DMG p.190).
+ */
+export const AFTER_DEED: Record<string, string> = Object.fromEntries(
+  (["an AIR", "an EARTH", "a FIRE", "a WATER"] as const).map((x) => {
+    const [article, kind] = x.split(" ");
+    return [
+      `ID_WOTC_DMG_MAGIC_ITEM_RING_OF_${kind}_ELEMENTAL_COMMAND`,
+      `Helped slay ${article} ${kind.toLowerCase()} elemental while attuned`,
+    ];
+  }),
+);
 
 /**
  * Grants the content gets wrong: [what it grants, what the rules grant]. The Monsters of the Multiverse Deep Gnome
@@ -194,6 +211,11 @@ export function applyContentFixes(el: AElement): void {
     if (!el.rules.some((r) => r.kind === "stat" && r.name === st.name)) el.rules = [...el.rules, { kind: "stat", ...st }];
   for (const [id, level] of own(GRANT_LEVEL_FIX, el.id) ?? [])
     el.rules = el.rules.map((r) => (r.kind === "grant" && r.id === id ? { ...r, level } : r));
+  const deed = own(AFTER_DEED, el.id);
+  if (deed && !el.setters.unlock) {
+    el.rules = el.rules.map((r) => ({ ...r, requirements: r.requirements ? `${r.requirements},${ITEM_UNLOCKED}` : ITEM_UNLOCKED }));
+    el.setters = { ...el.setters, unlock: { value: deed, attrs: {} } };
+  }
   for (const g of own(GRANTS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "grant" && r.id === g.id)) el.rules = [...el.rules, { kind: "grant", ...g }];
   const add = own(SPELL_LIST_ADD, el.id);

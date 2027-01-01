@@ -5301,6 +5301,11 @@ function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]):
           }),
       ]);
       for (const i of items) if (!byRef.has(key(i.raw.name, i.raw.source))) byRef.set(key(i.raw.name, i.raw.source), i);
+      // "+1 Shield (*)": the mark is the data's own, and a table names the plan without it.
+      for (const i of items) {
+        const plain = String(i.raw.name).replace(/ \(\*\)$/, "");
+        if (!byRef.has(key(plain, i.raw.source))) byRef.set(key(plain, i.raw.source), { ...i, raw: { ...i.raw, name: plain } });
+      }
     }
     const ofFeature = new Map<string, { raw: J; el?: AElement; level: number }>();
     const add = (i: { raw: J; el?: AElement }, level: number) => {

@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { loadContentSet } from "../engine/testContent";
 import { newCharacter, type Character, type InvItem } from "./character";
+import { lintContent } from "./contentLint";
 import { resolve } from "./engine";
 import { exportFoundry, exportRoll20 } from "./exportForeign";
 import { importForeignCharacter } from "./foreign";
@@ -188,6 +189,9 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
   });
 
   describe("the Hammer of Thunderbolts", () => {
+    it("names only belts and gauntlets the content holds", () => {
+      expect(lintContent(reg).filter((f) => /Thunderbolts|Living Gloves|Bestiary/.test(f.name))).toEqual([]);
+    });
     const strength = (items: Item[], own = 16) => look(items, { strength: own }).sheet.abilities.find((a) => a.id === "strength")!.score;
     it("2014: +4 with a belt of giant strength and gauntlets of ogre power, past 20 and up to 30", () => {
       expect(strength(["hammer"])).toBe(16);

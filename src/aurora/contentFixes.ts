@@ -4,7 +4,6 @@
  * on any new finding that is neither fixed here nor accepted in LINT_ACCEPTED.
  */
 import { ITEM_UNLOCKED } from "./bearer";
-import { giantsBane } from "./giantsBane";
 import { itemAttacks } from "./itemAttacks";
 import type { AElement, ARule } from "./types";
 
@@ -240,7 +239,6 @@ export function applyContentFixes(el: AElement): void {
   }
   for (const g of own(GRANTS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "grant" && r.id === g.id)) el.rules = [...el.rules, { kind: "grant", ...g }];
-  if (/^(?:Magic Item|Weapon)$/.test(el.type)) el.rules = giantsBane(el.description, el.rules);
   if (!el.attacks?.length) {
     const attacks = itemAttacks(el);
     if (attacks.length) el.attacks = attacks;

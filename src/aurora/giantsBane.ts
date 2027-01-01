@@ -7,11 +7,9 @@
  *   maximum of 30"; the bearer's own score does not.
  * The belts and gauntlets of either edition and either content set count.
  */
-import type { ARule } from "./types";
+import type { AElement, ARule } from "./types";
 
 const PREFIXES = ["ID_5ET_ITEM_DMG_", "ID_5ET_ITEM_XDMG_", "ID_WOTC_DMG_MAGIC_ITEM_", "ID_WOTC_DMG24_MAGIC_ITEM_"];
-const anyOf = (...names: string[]) => `(${names.flatMap((n) => PREFIXES.map((p) => p + n)).join("||")})`;
-const belt = (giant: string) => `BELT_OF_${giant}_GIANT_STRENGTH`;
 const BELTS: [string, number][] = [
   ["HILL", 21],
   ["STONE", 23],
@@ -20,36 +18,46 @@ const BELTS: [string, number][] = [
   ["CLOUD", 27],
   ["STORM", 29],
 ];
-const GAUNTLETS = anyOf("GAUNTLETS_OF_OGRE_POWER");
-const set = (score: number, requirements: string): ARule => ({
-  kind: "stat",
-  name: "strength:score:set",
-  value: String(Math.min(30, score + 4)),
-  requirements,
-});
 
-const GIANTS_BANE_2014: ARule[] = [
-  ...BELTS.map(([giant, score]) => set(score, `${anyOf(belt(giant))},${GAUNTLETS}`)),
-  ...[
-    { name: "strength", value: "4" },
-    { name: "strength:max:extra", value: "10" },
-  ].map((x): ARule => ({
-    kind: "stat",
-    ...x,
-    bonus: "giant's bane",
-    requirements: `${anyOf(...BELTS.map(([g]) => belt(g)))},${GAUNTLETS}`,
-  })),
-];
-const GIANTS_BANE_2024: ARule[] = [...BELTS.map(([giant, score]) => set(score, anyOf(belt(giant)))), set(19, GAUNTLETS)];
+/** The rules of each edition, naming only the belts and gauntlets the content holds. */
+function rulesFor(has: (id: string) => boolean): { "2014": ARule[]; "2024": ARule[] } {
+  const ids = (...names: string[]) =>
+    names
+      .flatMap((n) => PREFIXES.map((p) => p + n))
+      .filter(has)
+      .join("||");
+  const belt = (giant: string) => `BELT_OF_${giant}_GIANT_STRENGTH`;
+  // A rule whose items the content does not hold is left out: it could never count.
+  const rule = (name: string, value: number, asks: string[], bonus?: string): ARule[] =>
+    asks.every(Boolean)
+      ? [{ kind: "stat", name, value: String(value), ...(bonus ? { bonus } : {}), requirements: asks.map((x) => `(${x})`).join(",") }]
+      : [];
+  const set = (score: number, asks: string[]) => rule("strength:score:set", Math.min(30, score + 4), asks);
+  const gauntlets = ids("GAUNTLETS_OF_OGRE_POWER");
+  const anyBelt = ids(...BELTS.map(([g]) => belt(g)));
+  return {
+    "2014": [
+      ...BELTS.flatMap(([g, score]) => set(score, [ids(belt(g)), gauntlets])),
+      ...rule("strength", 4, [anyBelt, gauntlets], "giant's bane"),
+      ...rule("strength:max:extra", 10, [anyBelt, gauntlets], "giant's bane"),
+    ],
+    "2024": [...BELTS.flatMap(([g, score]) => set(score, [ids(belt(g))])), ...set(19, [gauntlets])],
+  };
+}
 
-/** An item's rules with its Strength as its text has it: unchanged for any other item. */
-export function giantsBane(description: string, rules: ARule[]): ARule[] {
-  if (!/thunderclap/i.test(description)) return rules;
-  const text = description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  const right = /\bstrength score increases by 4 and can exceed 20, but not 30\b/i.test(text)
-    ? GIANTS_BANE_2014
-    : /\bstrength score bestowed by your belt of giant strength or gauntlets of ogre power increases by 4\b/i.test(text)
-      ? GIANTS_BANE_2024
-      : undefined;
-  return right ? [...rules.filter((r) => !(r.kind === "stat" && /^strength\b/i.test(r.name))), ...right] : rules;
+/** Gives each such hammer its Strength as its text has it; run once all content is in, whatever sets it is from. */
+export function giantsBane(byId: Map<string, AElement>): void {
+  let rules: ReturnType<typeof rulesFor> | undefined;
+  for (const el of byId.values()) {
+    if (!/^(?:Magic Item|Weapon)$/.test(el.type) || !/thunderclap/i.test(el.description)) continue;
+    const text = el.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const edition = /\bstrength score increases by 4 and can exceed 20, but not 30\b/i.test(text)
+      ? "2014"
+      : /\bstrength score bestowed by your belt of giant strength or gauntlets of ogre power increases by 4\b/i.test(text)
+        ? "2024"
+        : undefined;
+    if (!edition) continue;
+    rules ??= rulesFor((id) => byId.has(id));
+    el.rules = [...el.rules.filter((r) => !(r.kind === "stat" && /^strength\b/i.test(r.name))), ...rules[edition]];
+  }
 }

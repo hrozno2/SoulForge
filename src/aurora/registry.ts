@@ -1,4 +1,5 @@
 import { soundElements } from "./elementShape";
+import { giantsBane } from "./giantsBane";
 import type { AAppend, AElement, ParsedFile } from "./types";
 import { markComingSoon } from "./comingSoon";
 import { background2024Choices } from "../engine/backgroundOptions";
@@ -263,6 +264,7 @@ export class ARegistry {
     stampEditions(this.byId.values(), (src) => release.get(bookKey(src)));
     // 5e.tools features whose mechanics are only prose take them from the same feature in Aurora's content.
     this.mechanics = borrowMechanics(this.byId);
+    giantsBane(this.byId);
     checksIncludeInitiative(this.byId);
     proficiencyCheckGroups(this.byId);
     applyEditionPolicy(this.byId);

@@ -50,6 +50,7 @@ import { ConditionIcon } from "./conditionIcons";
 import { toggleEquip } from "../aurora/hands";
 import { shortRange } from "../sheets/data";
 import { t } from "../i18n";
+import { countersOf, spentOf, withSpent, type UseCounter } from "../aurora/counters";
 import { conditionText, exhaustionText, speedAfterExhaustion, type RulesEdition } from "./conditions";
 import { Hint } from "./Help";
 import { RollChips, spellRolls } from "./RollChips";
@@ -707,29 +708,40 @@ const RESET: Record<string, string> = {
   day: "day",
 };
 
-/** Pips show uses left (filled = available). The text says how many are left and when they come back. */
+/** A feature's uses: one counter for each limit it has, with what it is a limit of where there are two. */
 function Uses({ f, ch, set }: { f: FeatureLine; ch: Character; set: SetCharacter }) {
-  const m = f.usage?.match(/^(\d+)\s*\/\s*(.*)$/);
-  const n = m ? parseInt(m[1], 10) : 0;
-  if (!n) return f.usage ? <small className="muted">{f.usage}</small> : null;
-  const used = Math.min(n, ch.play.featureUses[f.id] ?? 0);
+  if (f.sharesUses)
+    return (
+      <small className="muted">
+        {t("Shares its uses with")} {f.sharesUses.name}
+      </small>
+    );
+  const counters = countersOf(f);
+  if (!counters.length) return f.usage ? <small className="muted">{f.usage}</small> : null;
+  const rows = counters.map((c) => <Counter key={c.key} c={c} name={f.name} ch={ch} set={set} />);
+  return rows.length === 1 ? rows[0] : <span className="uses uses-all">{rows}</span>;
+}
+
+/** Pips show uses left (filled = available). The text says how many are left and when they come back. */
+function Counter({ c: counter, name, ch, set }: { c: UseCounter; name: string; ch: Character; set: SetCharacter }) {
+  const { label, max: n } = counter;
+  const used = spentOf(ch.play, counter);
   const left = n - used;
-  const when = (m?.[2] ?? "").trim().toLowerCase();
+  const when = counter.when.toLowerCase();
+  const title = label ? <small className="uses-label">{label}</small> : null;
   // A large pool (ki at 13th level and up, sorcery points, Lay on Hands' hit points) is counted, not drawn as pips.
   if (n > 12) {
-    const spend = (by: number) =>
-      set((c) => ({
-        ...c,
-        play: { ...c.play, featureUses: { ...c.play.featureUses, [f.id]: Math.max(0, Math.min(n, (c.play.featureUses[f.id] ?? 0) + by)) } },
-      }));
+    const spend = (by: number) => set((c) => ({ ...c, play: withSpent(c.play, counter, spentOf(c.play, counter) + by) }));
+    const what = label ? `${name}: ${label}` : name;
     return (
       <span className="uses uses-count">
+        {title}
         <span className="stepper">
-          <button aria-label={`Spend one ${f.name}`} title="Spend one" disabled={left === 0} onClick={() => spend(1)}>
+          <button aria-label={`Spend one ${what}`} title="Spend one" disabled={left === 0} onClick={() => spend(1)}>
             −
           </button>
           <b>{left}</b>
-          <button aria-label={`Restore one ${f.name}`} title="Restore one" disabled={used === 0} onClick={() => spend(-1)}>
+          <button aria-label={`Restore one ${what}`} title="Restore one" disabled={used === 0} onClick={() => spend(-1)}>
             +
           </button>
         </span>
@@ -739,13 +751,18 @@ function Uses({ f, ch, set }: { f: FeatureLine; ch: Character; set: SetCharacter
       </span>
     );
   }
-  const toggle = (i: number) =>
-    set((c) => ({ ...c, play: { ...c.play, featureUses: { ...c.play.featureUses, [f.id]: usedAfterClick(n, used, i) } } }));
+  const toggle = (i: number) => set((c) => ({ ...c, play: withSpent(c.play, counter, usedAfterClick(n, used, i)) }));
   return (
     <span className="uses" title="Click a pip to spend or restore a use">
+      {title}
       <span className="uses-pips">
         {Array.from({ length: n }, (_, i) => (
-          <button key={i} aria-label={`Use ${i + 1}`} className={i < left ? "pip small" : "pip spent small"} onClick={() => toggle(i)} />
+          <button
+            key={i}
+            aria-label={label ? `${label}: use ${i + 1}` : `Use ${i + 1}`}
+            className={i < left ? "pip small" : "pip spent small"}
+            onClick={() => toggle(i)}
+          />
         ))}
       </span>
       <small className={left === 0 ? "uses-text out" : "uses-text"}>
@@ -762,24 +779,16 @@ function Uses({ f, ch, set }: { f: FeatureLine; ch: Character; set: SetCharacter
 function Spends({ f, ch, set, sheet }: { f: FeatureLine; ch: Character; set: SetCharacter; sheet: SheetData }) {
   const c = f.consumes;
   const pool = c ? sheet.features.find((p) => p.id === c.id) : undefined;
-  const n = Number(/^(\d+)\s*\//.exec(pool?.usage ?? "")?.[1]) || 0;
-  if (!c || !pool || !n) return null;
-  const used = Math.min(n, ch.play.featureUses[pool.id] ?? 0);
-  const left = n - used;
+  const counter = pool && countersOf(pool)[0];
+  if (!c || !counter) return null;
+  const n = counter.max;
+  const left = n - spentOf(ch.play, counter);
   return (
     <button
       className="spend"
       disabled={left < c.amount}
       title={`Spends ${c.amount} ${c.name}: ${left} of ${n} left`}
-      onClick={() =>
-        set((x) => ({
-          ...x,
-          play: {
-            ...x.play,
-            featureUses: { ...x.play.featureUses, [pool.id]: Math.min(n, (x.play.featureUses[pool.id] ?? 0) + c.amount) },
-          },
-        }))
-      }
+      onClick={() => set((x) => ({ ...x, play: withSpent(x.play, counter, spentOf(x.play, counter) + c.amount) }))}
     >
       Use{" "}
       <small>

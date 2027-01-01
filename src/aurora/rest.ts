@@ -10,6 +10,7 @@
  *   (at least one), the 2024 rules return all of them.
  */
 import type { Character, PlayState } from "./character";
+import { countersOf, spentOf, withSpent } from "./counters";
 import type { SheetData } from "./sheet";
 
 export type RestRules = "2014" | "2024";
@@ -142,14 +143,14 @@ export const freeCastKey = (spellId: string) => `spell:${spellId}`;
 export const castsAtWill = (uses: string | undefined): boolean => /^at will\b/i.test(uses ?? "");
 
 export function shortRest(ch: Character, sheet: SheetData): Character {
-  const uses = { ...ch.play.featureUses };
-  for (const f of sheet.features) {
+  let play = ch.play;
+  // Each limit by its own rest: Light Bringer's healing returns, its sunlight does not.
+  for (const c of sheet.features.flatMap(countersOf)) {
     // "Long Rest (one on a Short Rest)": a 2024 Rage, Second Wind, Wild Shape or Channel Divinity returns one use.
-    if (/one on a short rest/i.test(f.usage ?? "")) {
-      if ((uses[f.id] ?? 0) > 1) uses[f.id] -= 1;
-      else delete uses[f.id];
-    } else if (/short rest/i.test(f.usage ?? "")) delete uses[f.id];
+    if (/one on a short rest/i.test(c.when)) play = withSpent(play, c, spentOf(play, c) - 1);
+    else if (/\bshort\b/i.test(c.when)) play = withSpent(play, c, 0);
   }
+  const uses = { ...play.featureUses };
   // Pact Magic's slots return. A save from before they were counted apart has them under their spell level: that
   // count is cleared too, unless ordinary slots of the same level share it.
   const slots = { ...ch.play.slotsUsed };
@@ -182,14 +183,14 @@ export function rollDice(dice: string): number {
  */
 function chargesStillSpent(ch: Character, sheet: SheetData, roll: (dice: string) => number): Record<string, number> {
   const left: Record<string, number> = {};
-  for (const f of sheet.features) {
+  for (const c of sheet.features.flatMap(countersOf)) {
+    const used = spentOf(ch.play, c);
     // "1/1d4 Long Rests" (Limited Wish): one night does not bring it back; the player clears it when it returns.
-    if (/\/\d+d\d+ long rests/i.test(f.usage ?? "") && ch.play.featureUses[f.id]) left[f.id] = ch.play.featureUses[f.id];
-    const dice = /\(regains (\d+d\d+(?:\+\d+)?)\)/i.exec(f.usage ?? "")?.[1];
-    const used = ch.play.featureUses[f.id] ?? 0;
+    if (/^\d+d\d+ long rests/i.test(c.when) && used) left[c.key] = used;
+    const dice = /\(regains (\d+d\d+(?:\+\d+)?)\)/i.exec(c.when)?.[1];
     if (!dice || used <= 0) continue;
     const still = used - Math.max(0, roll(dice));
-    if (still > 0) left[f.id] = still;
+    if (still > 0) left[c.key] = still;
   }
   return left;
 }

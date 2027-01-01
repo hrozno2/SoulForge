@@ -6,6 +6,7 @@ import type { AElement } from "../aurora/types";
 import { FORM_KINDS, formKindsFor, applyDamage, applyHealing, isBeastForm, statBlockHp, trackedHp, type WildShape } from "./hpModel";
 import { CompanionCard } from "./ManageTab";
 import { buildSheet } from "../aurora/sheet";
+import { countersOf, spentOf, withSpent } from "../aurora/counters";
 import type { ARegistry } from "../aurora/registry";
 import { skillName } from "../aurora/skillName";
 
@@ -139,10 +140,9 @@ export function FormsPanel({
   const known = r && kind === "wildshape" ? knownForms(r) : [];
   const pool = useMemo(() => {
     const f = r && !ws && kind === "wildshape" ? buildSheet(r).features.find((x) => /^wild shape$/i.test(x.name)) : undefined;
-    const max = Number(/^(\d+)\s*\//.exec(f?.usage ?? "")?.[1]) || 0;
-    return f && max ? { id: f.id, max } : undefined;
+    return f ? countersOf(f)[0] : undefined;
   }, [r, ws, kind]);
-  const left = pool ? Math.max(0, pool.max - (ch.play.featureUses[pool.id] ?? 0)) : 0;
+  const left = pool ? pool.max - spentOf(ch.play, pool) : 0;
   const pickForm = (c: AElement) => {
     setPickedId(c.id);
     setName(c.name);
@@ -321,14 +321,7 @@ export function FormsPanel({
                     },
                     ...(own ? { tempHp: Math.max(c.play.tempHp, preview.tempHp) } : {}),
                     ...(conc ? { concentration: conc } : {}),
-                    ...(pool
-                      ? {
-                          featureUses: {
-                            ...c.play.featureUses,
-                            [pool.id]: Math.min(pool.max, (c.play.featureUses[pool.id] ?? 0) + (limits?.uses ?? 1)),
-                          },
-                        }
-                      : {}),
+                    ...(pool ? { featureUses: withSpent(c.play, pool, spentOf(c.play, pool) + (limits?.uses ?? 1)).featureUses } : {}),
                   },
                 }));
                 setName("");

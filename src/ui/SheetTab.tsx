@@ -2,7 +2,9 @@ import { companionBonuses } from "../aurora/companion";
 import { APP_VERSION, ExportRulesNote } from "./RulesCheck";
 import { useMemo, useState } from "react";
 import { attunedItems, type Resolved } from "../aurora/engine";
-import { buildSheet, headerInfo, type SheetData, FEATURE_GROUPS } from "../aurora/sheet";
+import { buildSheet, headerInfo, type FeatureLine, type SheetData, FEATURE_GROUPS } from "../aurora/sheet";
+import { countersOf, spentOf, usageText, withSpent, type UseCounter } from "../aurora/counters";
+import { t } from "../i18n";
 import { characterRules } from "../aurora/edition";
 import { hitDicePools, hpAtTable, longRest, withHitDiceCount } from "../aurora/rest";
 import { ABILITY_LABEL, ABILITY_SHORT, itemLabel, type Character } from "../aurora/character";
@@ -215,21 +217,29 @@ function PlayBar({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; s
 }
 
 /** Tick boxes for features with a limited number of uses, such as "2/Long Rest". */
-function Uses({ id, usage, ch, set }: { id: string; usage?: string; ch: Character; set: SetCharacter }) {
-  const m = usage?.match(/^(\d+)\s*\//);
-  const n = m ? parseInt(m[1], 10) : 0;
-  if (!n || n > 12) return null;
-  const used = ch.play.featureUses[id] ?? 0;
+function Uses({ f, ch, set }: { f: FeatureLine; ch: Character; set: SetCharacter }) {
+  return (
+    <>
+      {countersOf(f).map((c) => (
+        <Ticks key={c.key} c={c} ch={ch} set={set} />
+      ))}
+    </>
+  );
+}
+function Ticks({ c: counter, ch, set }: { c: UseCounter; ch: Character; set: SetCharacter }) {
+  const n = counter.max;
+  if (n > 12) return null;
+  const used = spentOf(ch.play, counter);
+  const named = (state: string) => (counter.label ? `${counter.label}: ${state}` : state);
   return (
     <span className="uses noprint">
+      {counter.label ? <small className="uses-label">{counter.label}</small> : null}
       {Array.from({ length: n }, (_, i) => (
         <button
           key={i}
           className={isAvailable(n, used, i) ? "pip small" : "pip spent small"}
-          title={isAvailable(n, used, i) ? "Available" : "Used"}
-          onClick={() =>
-            set((c) => ({ ...c, play: { ...c.play, featureUses: { ...c.play.featureUses, [id]: usedAfterClick(n, used, i) } } }))
-          }
+          title={named(isAvailable(n, used, i) ? "Available" : "Used")}
+          onClick={() => set((c) => ({ ...c, play: withSpent(c.play, counter, usedAfterClick(n, used, i)) }))}
         />
       ))}{" "}
     </span>
@@ -550,8 +560,13 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
               <h3>{title}</h3>
               {list.map((f) => (
                 <p key={f.id}>
-                  <b>{f.name}.</b> {f.usage ? <em>({f.usage}) </em> : null}
-                  <Uses id={f.id} usage={f.usage} ch={ch} set={set} />
+                  <b>{f.name}.</b> {f.usage ? <em>({usageText(f)}) </em> : null}
+                  {f.sharesUses ? (
+                    <em>
+                      ({t("Shares its uses with")} {f.sharesUses.name}){" "}
+                    </em>
+                  ) : null}
+                  <Uses f={f} ch={ch} set={set} />
                   {f.text}
                 </p>
               ))}

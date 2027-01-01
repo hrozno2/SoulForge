@@ -3,6 +3,7 @@ import type { Resolved } from "../aurora/engine";
 import { lastLevelOf, withClasses, withHpRoll } from "../aurora/hpRolls";
 import { hitDieOf, resolve, stillToChoose } from "../aurora/engine";
 import { buildSheet } from "../aurora/sheet";
+import { usageText } from "../aurora/counters";
 import { totalLevel, type Character } from "../aurora/character";
 import type { AElement } from "../aurora/types";
 import { SlotList, type SetCharacter } from "./Slots";
@@ -186,7 +187,7 @@ export function LevelUp({
                       <b>{f.name}</b>{" "}
                       <small className="muted">
                         {f.type}
-                        {f.usage ? ` · ${f.usage}` : ""}
+                        {f.usage ? ` · ${usageText(f)}` : ""}
                       </small>
                       <Html html={f.text.length > 260 ? `${f.text.slice(0, 260)}...` : f.text} />
                     </li>

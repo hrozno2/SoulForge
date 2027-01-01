@@ -44,6 +44,7 @@ const DICT: Record<Exclude<Lang, "en">, Dict> = {
     Reset: "Zurücksetzen",
     "Level up": "Stufenaufstieg",
     Close: "Schließen",
+    "Shares its uses with": "Teilt die Anwendungen mit",
   },
   es: {
     Home: "Inicio",
@@ -74,6 +75,7 @@ const DICT: Record<Exclude<Lang, "en">, Dict> = {
     Reset: "Restablecer",
     "Level up": "Subir de nivel",
     Close: "Cerrar",
+    "Shares its uses with": "Comparte los usos con",
   },
   fr: {
     Home: "Accueil",
@@ -104,6 +106,7 @@ const DICT: Record<Exclude<Lang, "en">, Dict> = {
     Reset: "Réinitialiser",
     "Level up": "Monter de niveau",
     Close: "Fermer",
+    "Shares its uses with": "Partage ses utilisations avec",
   },
   pt: {
     Home: "Início",
@@ -134,6 +137,7 @@ const DICT: Record<Exclude<Lang, "en">, Dict> = {
     Reset: "Redefinir",
     "Level up": "Subir de nível",
     Close: "Fechar",
+    "Shares its uses with": "Partilha os usos com",
   },
 };
 

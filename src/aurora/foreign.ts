@@ -12,6 +12,7 @@ import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
 import { isIncrease } from "../engine/timeline";
 import { attunedItems, hitDieOf, needsAttunement, resolve, stillToChoose } from "./engine";
+import { parseUsage } from "./counters";
 import { buildSheet, preparePool } from "./sheet";
 import { ItemIndex, resolveChosenTools } from "./startingEquipment";
 import { isModern, isPlaytest } from "./edition";
@@ -1818,7 +1819,7 @@ class Importer {
     const uses = { ...play.featureUses };
     const usesTook: string[] = [];
     const noCount: string[] = [];
-    const most = (usage: string | undefined) => Number(/^(\d+)\s*\//.exec(usage ?? "")?.[1]) || 0;
+    const most = (usage: string | undefined) => parseUsage(usage)?.max ?? 0;
     for (const u of f.uses ?? []) {
       const own = normalize(u.name.replace(/^level \d+:\s*/i, ""));
       const spell = sheet.casting
@@ -1828,6 +1829,8 @@ class Importer {
         sheet.features.find((x) => x.id === u.id) ??
         sheet.features.find((x) => most(x.usage) && normalize(x.name.replace(/^level \d+:\s*/i, "")) === own);
       const max = u.kind === "spell" ? most(spell?.uses) : u.kind === "feature" ? most(feature?.usage) : 0;
+      // A pool two classes share is kept once: the file's count is all that is spent of it.
+      if (u.kind === "feature") for (const k of feature?.sharedKeys ?? []) delete uses[k];
       const key = u.kind === "spell" ? (spell ? freeCastKey(spell.id) : "") : (feature?.id ?? "");
       if (!max || !key) {
         if (u.spent) noCount.push(`${u.name} (${u.spent})`);

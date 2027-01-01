@@ -4,7 +4,8 @@ import { logEvent } from "../logbook";
 import fontkit from "@pdf-lib/fontkit";
 import type { AElement } from "../aurora/types";
 import type { Resolved } from "../aurora/engine";
-import { everySpellOf, readySpells, stripHtml, type SheetData, featureTypesOf } from "../aurora/sheet";
+import { everySpellOf, readySpells, stripHtml, type FeatureLine, type SheetData, featureTypesOf } from "../aurora/sheet";
+import { countersOf, usageText } from "../aurora/counters";
 import { playTips } from "./tips";
 import { drawSoulForgeSheet } from "./sheetSF";
 import { buildFillData } from "../sheets/data";
@@ -399,7 +400,7 @@ async function buildPdfOnce(r: Resolved, sh: SheetData, opts: PdfOptions, fonts:
       ...src.features.map((x) => ({
         title: x.name,
         subtitle: x.type,
-        stats: x.usage ? ([["Uses", x.usage]] as [string, string][]) : [],
+        stats: usesRows(x),
         body: x.text,
         kind: "",
       })),
@@ -410,6 +411,13 @@ async function buildPdfOnce(r: Resolved, sh: SheetData, opts: PdfOptions, fonts:
 
   if (pdf.getPageCount() === 0) pdf.addPage([...size]);
   return pdf.save();
+}
+
+/** A feature card's uses, one row for each limit the feature has. */
+function usesRows(f: FeatureLine): [string, string][] {
+  const counters = countersOf(f);
+  if (counters.length < 2) return f.usage ? [["Uses", usageText(f)]] : [];
+  return counters.map((c) => [c.label ?? "Uses", c.usage]);
 }
 
 export function cardCounts(

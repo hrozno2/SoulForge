@@ -96,6 +96,14 @@ export interface FeatureLine {
   source: string;
   text: string;
   usage?: string;
+  /** What `usage` is the limit of, where the feature's text states a second one (`more`). */
+  usageLabel?: string;
+  /** Its other limits, each counted apart (counters.ts): "Recover Vitality", "10/Long Rest". */
+  more?: { label: string; usage: string }[];
+  /** A pool two classes share (the 2014 Channel Divinity): the features whose uses it counts, this one first. */
+  sharedKeys?: string[];
+  /** The feature that keeps the count of a pool this one shares. */
+  sharesUses?: { id: string; name: string };
   action?: string;
   /** Maximum uses if the element has a `:usage` style stat, else 0. */
   level: number;
@@ -188,6 +196,12 @@ export const stripHtml = (s: string): string =>
     .replace(/&#39;/g, "'")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+
+/** The name of a feature's main limit and its second one, where its text states two (secondLimits.ts). */
+function moreUses(a: ActiveElement, r: Resolved): Pick<FeatureLine, "usageLabel" | "more"> {
+  const { usageLabel, more } = a.el.sheet ?? {};
+  return more?.length ? { usageLabel, more: more.map((m) => ({ ...m, usage: fillTemplate(m.usage, r) })) } : {};
+}
 
 function sheetText(a: ActiveElement, r: Resolved): { text: string; usage?: string; action?: string } {
   const sh = a.el.sheet;
@@ -1164,7 +1178,16 @@ export function buildSheet(r: Resolved): SheetData {
       const t = sheetText(a, r);
       const parent = r.reg.get(a.el.id.slice(0, a.el.id.lastIndexOf("_CHOICE_")));
       const type = parent && SHEET_TYPES.includes(parent.type) ? parent.type : "Class Feature Option";
-      features.push({ id: a.el.id, name: a.el.name, type, source: a.el.source, text: t.text, usage: t.usage, level: a.ownerLevel });
+      features.push({
+        id: a.el.id,
+        name: a.el.name,
+        type,
+        source: a.el.source,
+        text: t.text,
+        usage: t.usage,
+        ...moreUses(a, r),
+        level: a.ownerLevel,
+      });
       continue;
     }
     if (!SHEET_TYPES.includes(a.el.type) || isOptionList(a.el)) continue;
@@ -1209,6 +1232,7 @@ export function buildSheet(r: Resolved): SheetData {
       source: a.el.source,
       text: values && !t.text.includes(values) ? `${t.text}${t.text ? " " : ""}(${values})` : t.text,
       usage: t.usage,
+      ...moreUses(a, r),
       action: t.action,
       level: a.ownerLevel,
     });

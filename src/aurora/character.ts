@@ -1,3 +1,5 @@
+import { useKeyId } from "./counters";
+
 /** The kinds of starting gear a pack or background may name without saying which one. */
 /** A kind of item the gear names without saying which: tools, and spellcasting focuses (C7.7). */
 export type GenericKind = "instrument" | "gaming" | "artisan" | "artisanOrInstrument" | "arcane" | "druidic" | "holy";
@@ -802,7 +804,7 @@ export function sanitizeCharacter(
     hitDiceUsed: num(playIn.hitDiceUsed, 0, "hit dice used", 0),
     conditions: strings(playIn.conditions, "conditions"),
     deathSaves: { ...deathIn, success: num(deathIn.success, 0, "death saves", 0, 3), fail: num(deathIn.fail, 0, "death saves", 0, 3) },
-    featureUses: record(playIn.featureUses, "feature uses", finite, nm),
+    featureUses: record(playIn.featureUses, "feature uses", finite, (k) => nm(useKeyId(k))),
   };
   if (playIn.exhaustion !== undefined) play.exhaustion = num(playIn.exhaustion, 0, "exhaustion", 0, 10);
   if (playIn.wildShape !== undefined) {

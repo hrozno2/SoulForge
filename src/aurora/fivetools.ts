@@ -2376,14 +2376,13 @@ function resolvePrerequisites(out: AElement[]): void {
           }),
         );
     }
-  for (const e of out) {
-    if (!e.requirements?.includes("@")) continue;
+  const resolved = (asked: string, e: AElement): string => {
     // What must not be had: every other of the kind, never the element itself; nothing of the kind, nothing asked.
-    e.requirements = e.requirements.replace(/!@(featcat|dragonmark):([A-Z0-9_:]+)/g, (_, kind: string, key: string) => {
+    const req = asked.replace(/!@(featcat|dragonmark):([A-Z0-9_:]+)/g, (_, kind: string, key: string) => {
       const ids = [...new Set(byKind.get(kind)?.get(key) ?? [])].filter((x) => x !== e.id);
       return ids.length ? `!(${ids.join("||")})` : "[level:0]";
     });
-    e.requirements = e.requirements.replace(
+    return req.replace(
       /@(featopt|feat|race|background|feature|option|spell|cantrip|featcat|curse|classfeature|weaponof):([A-Z0-9_:]+)/g,
       (_, kind: string, key: string) => {
         let ids = byKind.get(kind)?.get(key);
@@ -2422,6 +2421,14 @@ function resolvePrerequisites(out: AElement[]): void {
         return unique.length ? (unique.length > 1 ? `(${unique.join("||")})` : unique[0]) : `ID_5ET_UNMET_${key.replace(/:/g, "_")}`;
       },
     );
+  };
+  for (const e of out) {
+    if (e.requirements?.includes("@")) e.requirements = resolved(e.requirements, e);
+    // What an item gives to one species only is asked on the rule, not on the item (itemText.ts).
+    if (e.rules.some((r) => "requirements" in r && r.requirements?.includes("@race:")))
+      e.rules = e.rules.map((r) =>
+        "requirements" in r && r.requirements?.includes("@race:") ? { ...r, requirements: resolved(r.requirements, e) } : r,
+      );
   }
 }
 
@@ -5764,6 +5771,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     armor: (k) => ARMOR_IDS[k],
     skill: (n) => `ID_5ET_SKILL_${slug(n)}`,
     language: (n) => `ID_5ET_LANGUAGE_${slug(n)}`,
+    species: (n) => `@race:${slug(n)}`,
     sense: (kind, range) => {
       const vid = `ID_5ET_SENSE_${slug(kind)}_${range}`;
       if (!out.some((o) => o.id === vid))

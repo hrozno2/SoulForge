@@ -260,6 +260,7 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("magic items of every book", () =>
   /**
    * Every item with a standing AC, save or speed value, apart from armor and shields named for their +N: each read
    * against its text. A new name here is an item to read; a bonus that holds only for a time does not belong.
+   * One that holds only for some bearers, or after a deed, is here with its condition (itemConditions.test.ts).
    */
   it("the reviewed list of standing values is whole", () => {
     const names = new Set<string>();
@@ -297,6 +298,7 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("magic items of every book", () =>
         "Cloak of Arachnida",
         "Cloak of Protection",
         "Cloak of the Manta Ray",
+        "Dekella, Bident of Thassa",
         "Delver's Claws",
         "Demon *",
         "Dimensional Loop",
@@ -338,11 +340,13 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("magic items of every book", () =>
         "Pride Silk Outfit",
         "Red Dragon Mask",
         "Repulsion Shield",
+        "Ring of Air Elemental Command",
         "Ring of Elemental Command (Air)",
         "Ring of Elemental Command (Water)",
         "Ring of Protection",
         "Ring of Red Fury",
         "Ring of Swimming",
+        "Ring of Water Elemental Command",
         "Robe of Stars",
         "Robe of the Archmagi",
         "Rotor of Return",
@@ -358,6 +362,7 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("magic items of every book", () =>
         "Slippers of Spider Climbing",
         "Staff of Defense",
         "Staff of Power",
+        "Statuette of Saint Markovia",
         "Stirring Scaled Ornament",
         "Stone of Good Luck",
         "Stone of Ill Luck",

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { loadContentSet } from "../engine/testContent";
 import { newCharacter } from "./character";
 import { resolve } from "./engine";
-import { itemSentences } from "./itemText";
+import { bearerNeeds, itemSentences, type BearerWords } from "./itemText";
 import { buildSheet } from "./sheet";
 
 const standing = (html: string) =>
@@ -39,6 +39,62 @@ describe("which clauses of an item's text last", () => {
     );
     expect(standing("<p>As an action, you wake the hat for 1 minute. In addition, you have a cap.</p>")).toBe("");
     expect(standing("<p>You can expend 2 charges to grow. You have a cap.</p>")).toBe("");
+  });
+});
+
+const WORDS: BearerWords = {
+  species: (w) => (["dwarf", "elf"].includes(w) ? `@race:${w.toUpperCase()}` : undefined),
+  class: (w) => (["cleric", "paladin", "wizard"].includes(w) ? `[level:${w}:1]` : undefined),
+};
+describe("what a clause asks of its bearer", () => {
+  it.each([
+    ["If you are a dwarf attuned to the hat, you gain a hat", "@race:DWARF"],
+    ["If you're an elf or a dwarf, you gain a hat", "(@race:ELF||@race:DWARF)"],
+    ["If you have an evil alignment, you also gain a hat", "ID_INTERNAL_ALIGNMENT_EVIL"],
+    ["If you are of a lawful good alignment, you gain a hat", "ID_ALIGNMENT_LAWFUL_GOOD"],
+    ["If you are a good cleric or paladin, you gain a hat", "ID_INTERNAL_ALIGNMENT_GOOD,([level:cleric:1]||[level:paladin:1])"],
+    ["The hat grants any good-aligned creature that carries it a +1 bonus", "ID_INTERNAL_ALIGNMENT_GOOD"],
+    ["If you are a worshiper of Saint Hilda", "ID_INTERNAL_WORSHIPS_SAINT_HILDA"],
+    ["If you help slay a fire giant while attuned to the hat, you gain a hat", "ID_INTERNAL_ITEM_UNLOCKED"],
+  ])("%s", (clause, needs) => expect(bearerNeeds(clause, WORDS)?.needs).toBe(needs));
+  it.each([
+    "If you are a good wizard of renown, you gain a hat",
+    "If you aren't a dwarf, you gain a hat",
+    "If you are not a good cleric, you gain a hat",
+    "If you are a dwarf with a beard, you gain a hat",
+    "If you are a dwarf or a giant, you gain a hat",
+    "If you are a worshiper of a sea god, you gain a hat",
+    "If you have a hat, you gain a hat",
+    "If you are wearing no armor, you gain a hat",
+  ])("%s is not one the sheet can answer", (clause) => expect(bearerNeeds(clause, WORDS)).toBeUndefined());
+
+  const asked = (html: string) =>
+    itemSentences(html, WORDS)
+      .filter((s) => s.needs)
+      .map((s) => `${s.text} [${s.needs}]`);
+  it("holds for the list, or the passages, under it, and for the rest of its sentence", () => {
+    expect(
+      asked(
+        "<p>If you are a dwarf, you gain the following benefits:</p><ul><li>You have a hat.</li><li>When you nod, you have a cap.</li></ul><p>You have a shoe.</p>",
+      ),
+    ).toEqual(["If you are a dwarf [@race:DWARF]", "you gain the following benefits: [@race:DWARF]", "You have a hat. [@race:DWARF]"]);
+    expect(
+      asked("<p>If you have an evil alignment, you also gain the following benefits:</p><h5>One</h5><p>You have a hat.</p>").at(-1),
+    ).toBe("You have a hat. [ID_INTERNAL_ALIGNMENT_EVIL]");
+    expect(asked("<p>If you are a good cleric, you can use the hat as a cup, and you gain a cap while you wear it.</p>").at(-1)).toMatch(
+      /^and you gain a cap/,
+    );
+  });
+  it("is joined with the piety an entry asks, and never makes a clause stand that lasts a while", () => {
+    const html =
+      "<p>If you are a worshiper of Hilda, you gain all the following:</p><ul><li><b>Piety 10+.</b> <p>You have a hat.</p></li></ul>";
+    const last = itemSentences(html, WORDS).at(-1)!;
+    expect([last.standing, last.needs, last.deed]).toEqual([
+      false,
+      "ID_INTERNAL_WORSHIPS_HILDA,ID_INTERNAL_ITEM_UNLOCKED",
+      "Piety 10 or more",
+    ]);
+    expect(asked("<p>If you are a dwarf, you have a +1 bonus to AC against giants.</p>").join()).not.toMatch(/AC/);
   });
 });
 

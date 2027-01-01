@@ -8,6 +8,7 @@
  *
  * Only items are read here. An artificer's plan for an item carries the same text and gives nothing.
  */
+import { alignmentNeed, faithNeed, ITEM_UNLOCKED } from "./bearer";
 import { SKILL_ABILITY } from "./character";
 import type { AElement, ARule } from "./types";
 
@@ -17,6 +18,8 @@ export interface ItemTextIds {
   armor(kind: string): string;
   skill(name: string): string;
   language(name: string): string;
+  /** The requirement that is met by being of a species, by its name in lower case. */
+  species(name: string): string;
   /** The Vision element of a sense at a range, made if it is not there. */
   sense(kind: string, range: number): string;
 }
@@ -38,6 +41,67 @@ export interface ItemSentence {
   /** The sentence it is part of. */
   whole: string;
   standing: boolean;
+  /**
+   * What it holds under, where it would hold the whole time but for one thing the character sheet can answer: the
+   * bearer's alignment, species, class or faith, or a deed (requirements.ts). Such a clause is not `standing`.
+   */
+  needs?: string;
+  /** The deed `needs` waits for, in words, for the item's switch. */
+  deed?: string;
+}
+
+/** The words an item may name its bearer by, as this content has them. */
+export interface BearerWords {
+  species(word: string): string | undefined;
+  class(word: string): string | undefined;
+}
+const NO_WORDS: BearerWords = { species: () => undefined, class: () => undefined };
+
+/** A condition on the bearer that the sheet can answer. */
+interface Needs {
+  needs: string;
+  deed?: string;
+}
+const both = (a: Needs | undefined, b: Needs | undefined): Needs | undefined => {
+  if (!a || !b) return a ?? b;
+  const needs = [...new Set([...a.needs.split(/,(?![^(]*\))/), ...b.needs.split(/,(?![^(]*\))/)])].join(",");
+  return { needs, ...((a.deed ?? b.deed) ? { deed: a.deed ?? b.deed } : {}) };
+};
+
+const ALIGNMENT = "(?:lawful|neutral|chaotic) (?:good|evil)|(?:lawful|chaotic) neutral|good|evil|lawful|chaotic";
+
+/**
+ * The condition a clause puts on its bearer, and the clause without it. Only one whose every word is understood:
+ * "if you are a good wizard of renown" and "if you aren't a dwarf" are read as any other "if", and stay text.
+ */
+export function bearerNeeds(clause: string, words: BearerWords = NO_WORDS): (Needs & { rest: string }) | undefined {
+  const any = new RegExp(`\\bany (${ALIGNMENT})[- ]aligned creature (?:that|who) (?:carries|wears|holds|wields) it\\b`, "i").exec(clause);
+  if (any) return { needs: alignmentNeed(any[1]), rest: clause.replace(any[0], "you") };
+  const open = /^\W*if you(?:['’]re| are| have| help)? ([^,]+)(?:,|$)/i.exec(clause);
+  if (!open) return undefined;
+  const rest = clause.slice(open[0].length);
+  const said = open[0].replace(/^\W+|,$/g, "").replace(/^if you['’]re\b/i, "if you are");
+  const aligned = new RegExp(
+    `^if you (?:have an? (${ALIGNMENT}) alignment|are of an? (${ALIGNMENT}) alignment|are (${ALIGNMENT})(?: in alignment)?)$`,
+    "i",
+  ).exec(said);
+  if (aligned) return { needs: alignmentNeed(aligned[1] ?? aligned[2] ?? aligned[3]), rest };
+  const faith =
+    /^[Ii]f you (?:are an? (?:worshiper|worshipper|follower) of|worship) ((?!(?:an?|the|any|one)\b)[\p{Lu}][\p{L}'’-]*(?: [\p{Lu}][\p{L}'’-]*)*)$/u.exec(
+      said,
+    );
+  if (faith) return { needs: faithNeed(faith[1]), rest };
+  const slain = /^if you help slay (an? [a-z ]+?)(?: while (?:attuned to|wearing|holding) (?:the|this) [a-z]+)?$/i.exec(said);
+  if (slain) return { needs: ITEM_UNLOCKED, deed: `Helped slay ${slain[1].toLowerCase()} while attuned`, rest };
+  const who = new RegExp(`^if you are an? (?:(${ALIGNMENT}) )?([a-z' -]+?)(?: attuned to (?:the|this) [a-z]+)?$`, "i").exec(said);
+  if (!who) return undefined;
+  const kinds = who[2]
+    .toLowerCase()
+    .split(/ or (?:an? )?/)
+    .map((w) => words.species(w) ?? words.class(w));
+  if (kinds.some((k) => !k)) return undefined;
+  const kind = kinds.length > 1 ? `(${kinds.join("||")})` : kinds[0]!;
+  return { needs: who[1] ? `${alignmentNeed(who[1])},${kind}` : kind, rest };
 }
 
 /** What turns a property on: everything the same passage says after it lasts only while it is on. */
@@ -127,7 +191,7 @@ function blocks(html: string): Block[] {
  * The clauses of an item's text. A table (a deck's cards, a tooth's effects) holds one result of many: what it says is
  * not the bearer's for having the item.
  */
-export function itemSentences(html: string): ItemSentence[] {
+export function itemSentences(html: string, bearer: BearerWords = NO_WORDS): ItemSentence[] {
   const out: ItemSentence[] = [];
   /** A passage that ends "... with the following effects:" says of the list, or of the passages, after it when they hold. */
   let list = false;
@@ -135,43 +199,61 @@ export function itemSentences(html: string): ItemSentence[] {
   let transferred = false;
   let last: Block | undefined;
   let lead = false;
+  // The same three, where the condition is one the sheet can answer.
+  let listNeeds: Needs | undefined;
+  let passageNeeds: Needs | undefined;
+  let leadNeeds: Needs | undefined;
   for (const b of blocks(html.replace(/<table[\s\S]*?<\/table>/g, " "))) {
     if (b.heading) {
-      if (last && !last.item && /:$/.test(last.text)) passages = lead;
+      if (last && !last.item && /:$/.test(last.text)) [passages, passageNeeds] = [lead, leadNeeds];
       list = transferred = false;
+      listNeeds = undefined;
     }
     if (!b.text) continue;
     last = b;
     const before: boolean = passages || (b.item ? list : transferred);
     let on: boolean = before;
     let whileOn: boolean = false;
-    if (!b.item) list = false;
+    if (!b.item) {
+      list = false;
+      listNeeds = undefined;
+    }
+    let blockNeeds = both(passageNeeds, b.item ? listNeeds : undefined);
     for (const whole of b.text.split(/(?<=[.!?:])\s+/)) {
+      // "Piety 10+. You can breathe underwater, ...": the entry waits for what the sheet does not keep.
+      const piety = b.item && /^piety (\d+)\+\.?$/i.exec(whole);
+      if (piety) blockNeeds = both(blockNeeds, { needs: ITEM_UNLOCKED, deed: `Piety ${piety[1]} or more` });
       // "You can expend 2 charges to .... In addition, you have resistance to fire damage": a property of its own.
       if (on && !before && !whileOn && ANOTHER.test(whole)) on = false;
       // "If you help slay ..., you gain ..., and you ...": the opening condition is every clause's.
       let opening = false;
+      let openNeeds: Needs | undefined;
       for (const s of whole.split(CLAUSE)) {
         // Taking an ioun stone off its orbit turns nothing on.
         if (TURNED_ON.test(s) && !/\bseize and stow\b/i.test(s)) on = true;
         if (on && FOR_A_WHILE.test(s.replace(IN_USE, " "))) whileOn = true;
         if (/\btransfer\b/i.test(s)) transferred = true;
-        const rest = s.replace(IN_USE, " ").replace(NO_CONDITION, " ");
+        const asked = bearerNeeds(s, bearer);
+        if (asked) openNeeds = both(openNeeds, { needs: asked.needs, deed: asked.deed });
+        const rest = (asked?.rest ?? s).replace(IN_USE, " ").replace(NO_CONDITION, " ");
         const condition = CONDITION.test(rest);
-        out.push({ text: s, whole, standing: !on && !opening && !condition });
+        const holds = !on && !opening && !condition;
+        const under = both(blockNeeds, openNeeds);
+        out.push({ text: s, whole, standing: holds && !under, ...(holds && under ? under : {}) });
         if (condition && /^\W*(?:and )?(?:if|when|whenever|while|until|during|once|in|as long as)\b/i.test(rest)) opening = true;
       }
     }
     // A list under "If you help slay an air elemental ..., you gain the following:" holds under that condition; one
     // under "If you aren't a dwarf, ..." gives a dwarf only what it has already.
     if (!b.item && /:$/.test(b.text)) {
-      const opens = b.text
-        .split(/(?<=[.!?])\s+/)
-        .at(-1)!
+      const sentence = b.text.split(/(?<=[.!?])\s+/).at(-1)!;
+      const asked = bearerNeeds(sentence, bearer);
+      const opens = (asked?.rest ?? sentence)
         .replace(IN_USE, " ")
         .replace(NO_CONDITION, " ")
         .replace(/\bif you aren['’]t an? [a-z ]+,/i, " ");
       lead = list = on || CONDITION.test(opens);
+      leadNeeds = listNeeds = asked && { needs: asked.needs, ...(asked.deed ? { deed: asked.deed } : {}) };
     }
   }
   for (const [t] of html.matchAll(/<table[\s\S]*?<\/table>/g))
@@ -183,7 +265,10 @@ const SPEED_WORD: Record<string, string> = { fly: "fly(?:ing)?", swim: "swim(?:m
 const ABILITY = ABILITIES.join("|");
 
 /** Whether the item's text gives this flat rule for good. `undefined`: the text does not speak of it, and the data stands. */
-function judged(r: ARule & { kind: "stat" }, text: ItemSentence[]): { keep: boolean; value?: string; equipped?: string } | undefined {
+function judged(
+  r: ARule & { kind: "stat" },
+  text: ItemSentence[],
+): { keep: boolean; value?: string; equipped?: string; needs?: string; deed?: string } | undefined {
   // One whose condition the sheet knows already (Bracers of Defense: no armor and no shield).
   if (r.equipped) return undefined;
   const name = r.name.toLowerCase();
@@ -209,6 +294,16 @@ function judged(r: ARule & { kind: "stat" }, text: ItemSentence[]): { keep: bool
     mention = /\bbonus to (?:your )?speed\b|\bspeed (?:is increased|increases) by\b/i;
   const score = /^(\w+):score:set$/.exec(name);
   if (score) mention = new RegExp(`\\b${score[1]} (?:score|(?:and|or) \\w+ scores?)\\b`, "i");
+  // A caster's bonus is never dropped for how its sentence reads ("you can use it as a focus, and it gives +1"), only
+  // put under what the text asks of the bearer: "if you are a good cleric or paladin, ... you gain a +2 bonus".
+  const casting = /^spellcasting:(attack|dc)$/.exec(name);
+  if (casting) {
+    const about =
+      casting[1] === "attack" ? /\bbonus\b[^.]*\bspell attack\b/i : /\bbonus\b[^.]*\bspell save DCs?\b|\bspell save DCs?\b[^.]*\bincrease/i;
+    const told = text.filter((s) => about.test(s.text));
+    const under = told.some((s) => s.standing) ? undefined : told.find((s) => s.needs);
+    return under && { keep: true, needs: under.needs, deed: under.deed };
+  }
   // "A +5 bonus to Strength (Athletics) checks made to climb or swim" is not one to Athletics.
   const skill = /^([a-z ]+):misc$/.exec(name);
   if (skill && skill[1] in SKILL_ABILITY)
@@ -222,16 +317,17 @@ function judged(r: ARule & { kind: "stat" }, text: ItemSentence[]): { keep: bool
       (word ? word.test(s.text) && mention.test(s.whole) : mention.test(s.text)) && !/\bthat ha(?:s|ve) an? \w+ \w+ speed\b/i.test(s.text),
   );
   if (!said.length) return undefined;
-  for (const s of said) {
-    if (!s.standing) continue;
-    if (!save) return { keep: true };
+  // What holds without more first, then what the bearer may meet.
+  for (const s of [...said.filter((x) => x.standing), ...said.filter((x) => x.needs)]) {
+    const under = s.needs ? { needs: s.needs, deed: s.deed } : {};
+    if (!save) return { keep: true, ...under };
     const m = new RegExp(`\\+(\\d+) bonus (?:to|on) ((?:(?!\\bbonus\\b)[^.])*?)\\b(?:saving throws?|saves)\\b`, "i").exec(s.whole);
-    if (!m) return { keep: true };
+    if (!m) return { keep: true, ...under };
     if (/\bdeath\s*$/i.test(m[2])) continue;
     // "+1 bonus to Dexterity saving throws", "to Strength checks and Strength saving throws": that ability's save only.
     const named = m[2].toLowerCase().match(new RegExp(`\\b(?:${ABILITY})\\b(?! checks)`, "g"));
     if (named && !named.includes(save[1])) return { keep: false };
-    return { keep: true, value: m[1] };
+    return { keep: true, value: m[1], ...under };
   }
   // The off hand is a state of the sheet's own: a second weapon in hand.
   if (said.some((s) => /\bas long as it is used as your off-?hand weapon\b/i.test(s.whole)))
@@ -265,7 +361,9 @@ function given(
   const group = `item ${el.name.replace(/^[+-]\d+\s*/, "").toLowerCase()}`;
   // "If you already have darkvision, the cloak increases its range by 60 feet": on top of the sense of one's own.
   // Where the sense itself is the bearer's: not a dragon queen's servants' only.
-  const seen = text.findIndex((s) => s.standing && /\bdarkvision\b/i.test(s.text) && /\byour?\b/i.test(s.text));
+  const speaks = (s: ItemSentence) => /\bdarkvision\b/i.test(s.text) && /\byour?\b/i.test(s.text);
+  const always = text.findIndex((s) => s.standing && speaks(s));
+  const seen = always >= 0 ? always : text.findIndex((s) => s.needs && speaks(s));
   const all =
     seen < 0
       ? ""
@@ -277,8 +375,30 @@ function given(
     /\bif you already have darkvision\b[^.]*?\bincreases [^.]*?by (\d+) feet/i.exec(all) ??
     /\bthe range of your darkvision increases by (\d+) feet/i.exec(all) ??
     /\bor (?:to )?an additional (\d+) feet(?: of darkvision)? if you already have\b/i.exec(all);
-  if (more) rules.push(stat("darkvision:range:more", more[1], { bonus: group }));
-  for (const { text: s, whole, standing } of text) {
+  /** The deed the item's switch stands for: one for an item, so what waits for another stays text. */
+  let deed: string | undefined;
+  /** Puts what a clause gave, from the rule at `from` on, under what the clause asks of the bearer. */
+  const under = (from: number, { needs, deed: waits }: ItemSentence) => {
+    if (!needs || rules.length === from) return;
+    if (waits && deed && waits !== deed) return void rules.splice(from);
+    deed ??= waits;
+    for (let i = from; i < rules.length; i++) {
+      const own = "requirements" in rules[i] ? rules[i].requirements : undefined;
+      rules[i] = { ...rules[i], requirements: own ? `${needs},${own}` : needs } as ARule;
+    }
+  };
+  if (more) {
+    rules.push(stat("darkvision:range:more", more[1], { bonus: group }));
+    under(0, text[seen]);
+  }
+  for (const one of text) {
+    const from = rules.length;
+    read(one);
+    under(from, one);
+  }
+  return { rules, trained: trained && /^(?:Armor|Weapon)$/.test(el.type), alsoBy, deed };
+
+  function read({ text: s, whole, standing, needs }: ItemSentence): void {
     // An armor formula holds "if you aren't wearing armor", which is its rule's own condition.
     const formula =
       /\b(?:if|while) you (?:aren['’]t|are not) wearing armor\b[^.]*?\b(?:armor class|ac) (?:is|of|equals) (\d+)(?: (?:\+|plus) your dexterity (?:modifier|bonus))?(?: \(maximum of \+(\d+)\))?/i.exec(
@@ -307,7 +427,7 @@ function given(
           }),
         );
       }
-      continue;
+      return;
     }
     // "You are considered proficient with this armor even if you lack proficiency with medium armor."
     // "A magic melee weapon with which you're proficient", "you have proficiency with it".
@@ -323,7 +443,7 @@ function given(
     const either = /^if you are proficient with (\w+)s or (\w+)s, you are proficient with\b/i.exec(whole);
     if (either && el.type === "Weapon")
       for (const w of [either[1], either[2]]) if (known.weapons.has(w.toLowerCase())) alsoBy.push(ids.weapon(w.toLowerCase())!);
-    if (!standing && !/^while cursed\b/i.test(whole)) continue;
+    if (!standing && !needs && !/^while cursed\b/i.test(whole)) return;
     // Proficiencies: a skill, a tool or a kind of weapon, by name.
     const prof = /\b(?:have|gain|grants? you) proficiency (?:with|in) ([^.]+)|\byou are proficient (?:with|in) ([^.]+)/i.exec(s);
     if (prof) {
@@ -418,7 +538,6 @@ function given(
           if (new RegExp(`\\b${c}\\b`).test(what)) grant("Condition", `ID_INTERNAL_CONDITION_CONDITION_IMMUNITY_${c.toUpperCase()}`);
     }
   }
-  return { rules, trained: trained && /^(?:Armor|Weapon)$/.test(el.type), alsoBy };
 }
 
 /** Whether an item's data raises an ability its text does not: Foundry's Ioun Stone of Fortitude raises Strength too. */
@@ -438,6 +557,8 @@ function ownGroup(el: AElement): string {
 }
 
 const key = (r: ARule) => (r.kind === "stat" ? `s ${r.name.toLowerCase()} ${r.bonus ?? ""}` : r.kind === "grant" ? `g ${r.id}` : "");
+/** What a rule asks of the bearer, as part of what it is: one that asks is no repeat of one that does not. */
+const asks = (r: ARule) => ("requirements" in r && r.requirements ? ` if ${r.requirements}` : "");
 
 /** Reads every item's text over its data (see above). Returns how many items it changed. */
 export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: ReadonlyMap<string, ItemDefenses>): number {
@@ -448,13 +569,23 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
     languages: out.filter((e) => e.type === "Language").map((e) => e.name),
   };
   const byId = new Map(out.map((e) => [e.id, e]));
+  const plainName = (e: AElement) => e.name.replace(/\s*\(.*\)$/, "").toLowerCase();
+  const species = new Set(out.filter((e) => e.type === "Race" || e.type === "Sub Race").map(plainName));
+  const classes = new Set(out.filter((e) => e.type === "Class").map(plainName));
+  const bearer: BearerWords = {
+    species: (w) => (species.has(w) ? ids.species(w) : undefined),
+    class: (w) => (classes.has(w) ? `[level:${w}:1]` : undefined),
+  };
   let n = 0;
   for (const el of [...out]) {
     if (el.origin !== "5etools" || !ITEM_TYPES.test(el.type) || !el.description) continue;
     // A deck gives what the drawn card says, a figurine what its creature has: neither is the bearer's.
-    const text = itemSentences(el.description).map((s) => (/^deck of\b/i.test(el.name) ? { ...s, standing: false } : s));
+    const text = itemSentences(el.description, bearer).map((s) =>
+      /^deck of\b/i.test(el.name) ? { text: s.text, whole: s.whole, standing: false } : s,
+    );
     let changed = false;
     const kept: ARule[] = [];
+    let deed: string | undefined;
     for (const r of el.rules) {
       // An item's sense is its Vision entry, at the range it is named with: the statistic is the bearer's own range.
       if (r.kind === "stat" && /^\w+:range$/i.test(r.name) && el.rules.some((x) => x.kind === "grant" && x.type === "Vision")) {
@@ -470,9 +601,19 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
         continue;
       }
       const v = r.kind === "stat" ? judged(r, text) : undefined;
-      if (v?.keep === false || v?.equipped || (v?.value && r.kind === "stat" && v.value !== r.value)) changed = true;
+      if (v?.keep === false || v?.equipped || v?.needs || (v?.value && r.kind === "stat" && v.value !== r.value)) changed = true;
       if (v?.keep === false) continue;
-      kept.push(v ? ({ ...r, ...(v.value ? { value: v.value } : {}), ...(v.equipped ? { equipped: v.equipped } : {}) } as ARule) : r);
+      deed ??= v?.deed;
+      kept.push(
+        v
+          ? ({
+              ...r,
+              ...(v.value ? { value: v.value } : {}),
+              ...(v.equipped ? { equipped: v.equipped } : {}),
+              ...(v.needs ? { requirements: v.needs } : {}),
+            } as ARule)
+          : r,
+      );
     }
     // "... is destroyed instantly, and a ruidium weapon becomes a +2 weapon": until then it has no bonus.
     if (el.setters.attackBonus && /\bbecomes a \+\d weapon\b/i.test(el.description) && !/\+\d bonus to attack/i.test(el.description)) {
@@ -480,16 +621,16 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
       el.setters = rest;
       changed = true;
     }
-    const had = new Set(kept.map(key));
-    const { rules, trained, alsoBy } = given(el, text, ids, defenses.get(el.id) ?? {}, known);
+    const had = new Set(kept.map((r) => key(r) + asks(r)));
+    const { rules, trained, alsoBy, deed: waits } = given(el, text, ids, defenses.get(el.id) ?? {}, known);
     const added = rules.filter((r) => {
       const name = r.kind === "stat" ? r.name.toLowerCase() : "";
       // One armor formula, one speed of a kind: the data's stands where it has one.
       if (/^innate speed:\w+$|^ac:calculation$/.test(name) && kept.some((k) => k.kind === "stat" && k.name.toLowerCase() === name))
         return false;
       if (name === "speed:misc" && kept.some((k) => k.kind === "stat" && /^speed:misc$/i.test(k.name))) return false;
-      if (had.has(key(r))) return false;
-      had.add(key(r));
+      if (had.has(key(r)) || had.has(key(r) + asks(r))) return false;
+      had.add(key(r) + asks(r));
       return true;
     });
     if (trained && !el.setters.trained) {
@@ -499,6 +640,12 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
     const by = el.setters.proficiency?.value.split(",") ?? [];
     if (alsoBy.some((id) => !by.includes(id))) {
       el.setters = { ...el.setters, proficiency: { value: [...new Set([...by, ...alsoBy])].join(","), attrs: {} } };
+      changed = true;
+    }
+    // The switch on the item, where something it gives waits for a deed.
+    deed ??= waits;
+    if (deed && [...kept, ...added].some((r) => asks(r).includes(ITEM_UNLOCKED))) {
+      el.setters = { ...el.setters, unlock: { value: deed, attrs: {} } };
       changed = true;
     }
     if (added.length || changed) {

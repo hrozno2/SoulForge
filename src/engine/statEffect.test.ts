@@ -66,6 +66,10 @@ it.skipIf(!C || process.env.RULES_TIER !== "stateffect")(
       ],
       [/^ranged(:[\w ]+)?:attack$/, "a bonus to ranged attacks, on a character who may carry no ranged weapon (Archery)"],
       [/:spellcasting:ability:\w+$/, "the casting ability a player chose: read by its presence (castingAbility.test.ts)"],
+      [
+        /(?:tools?|supplies|utensils|kit):proficiency$/,
+        'expertise with a tool, read by its presence: the sheet says "(expertise)" and has no number for a tool (toolExpertise.test.ts)',
+      ],
     ];
     const dead = [...seen].filter(([name, s]) => !s.hit && !CONTEXT.some(([re]) => re.test(name))).sort((a, b) => b[1].n - a[1].n);
     const out = [

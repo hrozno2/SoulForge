@@ -116,7 +116,7 @@ export function applySecondLimits(out: AElement[]): number {
         for (const o of out)
           if (o.sheet?.usage && readable(o)) counted.set(o.name.toLowerCase(), [...(counted.get(o.name.toLowerCase()) ?? []), o]);
       }
-      return !!counted.get(heading.toLowerCase())?.some((o) => o !== el && o.source === el.source);
+      return !!counted.get(heading.toLowerCase())?.some((o) => o !== el && o.source === el.source && o.origin === el.origin);
     };
     const limits = limitsOf(el, out, others);
     if (limits.length !== 2) continue;

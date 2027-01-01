@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { buildFillData } from "../sheets/data";
 import { featureOfLine } from "../sheets/dldm";
-import { loadContentSet, type ContentSet } from "../engine/testContent";
+import { loadContentSet, loadTestContent, type ContentSet } from "../engine/testContent";
 import { statKind } from "../engine/statDictionary";
 import { newCharacter } from "./character";
 import { countersOf, usageText } from "./counters";
@@ -125,6 +125,8 @@ describe("what only looks like two limits", () => {
     const push = el("Push", "", { sheet: { display: true, usage: "1/Short Rest", descriptions: [] } });
     expect(limits(el("Power", html), [push])).toBeUndefined();
     expect(limits(el("Power", html))).toHaveLength(4);
+    // Another content set's element is not an option of this feature (Aurora's "Reactive Resistance" beside 5e.tools').
+    expect(limits(el("Power", html), [{ ...push, origin: undefined }])).toHaveLength(4);
   });
 });
 
@@ -171,6 +173,18 @@ const CACHE = process.env.SOULFORGE_RULES;
 describe.skipIf(!CACHE)("the features with two limits in the books", () => {
   const regs = new Map<ContentSet, ARegistry>();
   const load = (set: ContentSet) => regs.get(set) ?? regs.set(set, loadContentSet(`${homedir()}/.soulforge-test`, set)).get(set)!;
+  it("with both sets loaded, each feature keeps the two it has alone", () => {
+    const both = loadTestContent(CACHE!);
+    for (const set of ["5etools", "aurora"] as const)
+      for (const e of load(set)
+        .all()
+        .filter((x) => x.sheet?.more)) {
+        const beside = both.get(e.id);
+        // (Where 5e.tools stands in for Aurora's element, its own is checked.)
+        if (beside && (beside.origin === "5etools") === (set === "5etools"))
+          expect([e.id, beside.sheet?.usageLabel, beside.sheet?.more]).toEqual([e.id, e.sheet!.usageLabel, e.sheet!.more]);
+      }
+  }, 300000);
   it.each(["5etools", "aurora"] as const)("%s: exactly these", (set) => expect(listed(load(set))).toEqual(EXPECTED[set]), 300000);
 
   /** A class's character with the subclass, or a feat added by hand. */

@@ -38,7 +38,8 @@ describe("the free rules name no option by the data's own key", () => {
 });
 
 describe.skipIf(!C)("expertise with thieves' tools on 5e.tools' content", () => {
-  const reg = loadContentSet(C ?? "", "5etools");
+  // (A skipped describe still runs its own body.)
+  const reg = C ? loadContentSet(C, "5etools") : undefined!;
   const withTools = (ch: Character, n: number) => {
     const s = sets(ch, reg)[n];
     return pick(ch, s.key, s.options.find((o) => /_OPTION_2$/.test(o.id))!.id);

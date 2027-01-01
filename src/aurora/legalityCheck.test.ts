@@ -166,10 +166,11 @@ describe("a feat or an increase is taken once", () => {
         classes: [{ classId: "ID_5ET_CLASS_XPHB_FIGHTER", level: 8 }],
         abilityBase: { strength: 15, dexterity: 14, constitution: 13, intelligence: 12, wisdom: 10, charisma: 8 },
       };
-      const slots = resolve(fighter, full).slots.filter((s) => /^Ability Score Improvement or feat/.test(s.rule.name));
+      // (A skipped describe still runs its own body.)
+      const slots = full ? resolve(fighter, full).slots.filter((s) => /^Ability Score Improvement or feat/.test(s.rule.name)) : [];
       const old = (name: string) => `ID_5ET_FEAT_PHB_${name}`;
       const now = (name: string) => `ID_5ET_FEAT_XPHB_${name}`;
-      const none = look(fighter).hp;
+      const none = full ? look(fighter).hp : undefined!;
       it("held by two choices: either can be taken out, and the other stays with its hit points", () => {
         const ch = { ...fighter, selections: { [slots[0].key]: [old("TOUGH")], [slots[1].key]: [now("TOUGH")] } };
         const { twice, r } = look(ch);

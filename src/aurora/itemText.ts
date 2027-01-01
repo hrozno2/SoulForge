@@ -293,6 +293,19 @@ function judged(
   if (/^(?:innate speed:\w+:misc|speed:misc)$/.test(name))
     mention = /\bbonus to (?:your )?speed\b|\bspeed (?:is increased|increases) by\b/i;
   const score = /^(\w+):score:set$/.exec(name);
+  if (score) {
+    // "Your Strength score becomes 25": a later state of a relic copies the data of the one before it, the text says its
+    // own number beside the earlier states'.
+    const sets = new RegExp(`\\byour ${score[1]}(?: score)? (?:becomes|is|changes to) (\\d+)\\b(?! or (?:higher|greater))`, "i");
+    const said = text.filter((s) => s.standing).flatMap((s) => sets.exec(s.text)?.[1] ?? []);
+    if (said.length) return { keep: true, value: String(Math.max(...said.map(Number))) };
+    // "The mastiff has an Intelligence of 8": the figurine's.
+    if (
+      text.some((s) => new RegExp(`\\bhas an? ${score[1]} of \\d`, "i").test(s.text)) &&
+      !text.some((s) => new RegExp(`\\byour ${score[1]}\\b`, "i").test(s.text))
+    )
+      return { keep: false };
+  }
   if (score) mention = new RegExp(`\\b${score[1]} (?:score|(?:and|or) \\w+ scores?)\\b`, "i");
   // A caster's bonus is never dropped for how its sentence reads ("you can use it as a focus, and it gives +1"), only
   // put under what the text asks of the bearer: "if you are a good cleric or paladin, ... you gain a +2 bonus".

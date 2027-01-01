@@ -5,11 +5,12 @@
 import { homedir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { loadContentSet } from "../engine/testContent";
-import { newCharacter } from "./character";
+import { newCharacter, type Character } from "./character";
 import { resolve } from "./engine";
 import { bearerNeeds, itemSentences, type BearerWords } from "./itemText";
 import { buildSheet } from "./sheet";
 
+const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const standing = (html: string) =>
   itemSentences(html)
     .filter((s) => s.standing)
@@ -146,5 +147,38 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("what the text gives beside the nu
   it("an ioun stone of knowledge trains its skill, or adds 1 to it", () => {
     const history = (s: ReturnType<typeof sheet>) => s.skills.find((x) => /history/i.test(x.name))!.bonus;
     expect(history(sheet("LLK_IOUN_STONE_HISTORICAL_KNOWLEDGE"))).toBe(2);
+  });
+
+  const reading = (item: string, abilities: Partial<Character["abilityBase"]>, more: Partial<Character> = {}) => {
+    const ch = {
+      ...newCharacter(),
+      abilityMethod: "manual",
+      abilityBase: { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10, ...abilities },
+      classes: [{ classId: "ID_5ET_CLASS_PHB_FIGHTER", level: 1 }],
+      inventory: [{ uid: "u", id: `ID_5ET_ITEM_${item}`, qty: 1, equipped: true, attuned: true }],
+      ...more,
+    } as Character;
+    const r = resolve(ch, reg);
+    return { r, sheet: buildSheet(r) };
+  };
+  it("each state of the Stormgirdle sets its own Strength", () => {
+    const girdle = (strength: number) =>
+      ["DORMANT", "AWAKENED", "EXALTED"].map((x) => reading(`EGW_STORMGIRDLE_${x}`, { strength }).sheet.abilities[0].score);
+    expect(girdle(10)).toEqual([21, 23, 25]);
+    expect(girdle(24)).toEqual([24, 24, 25]);
+  });
+  it("a score an item sets is the highest its text says is yours, and its figurine's is not", () => {
+    const wrong: string[] = [];
+    for (const el of reg.all())
+      for (const rule of el.rules) {
+        const ability = el.origin === "5etools" && rule.kind === "stat" && /^(\w+):score:set$/.exec(rule.name)?.[1];
+        if (!ability || !/^(?:Magic Item|Item|Armor|Weapon)$/.test(el.type)) continue;
+        const said = [
+          ...words(el.description).matchAll(new RegExp(`\\b(?:your )?${ability}(?: score)? (?:becomes|is|changes to) (\\d+)`, "gi")),
+        ].map((m) => Number(m[1]));
+        if (Number(rule.value) !== Math.max(...said)) wrong.push(`${el.name}: ${rule.value}, text ${said.join()}`);
+      }
+    expect(wrong).toEqual([]);
+    expect(reading("XDMG_FIGURINE_OF_WONDROUS_POWER_ONYX_DOG", { intelligence: 6 }).sheet.abilities[3].score).toBe(6);
   });
 });

@@ -558,6 +558,33 @@ function toolId(name: string, out: AElement[]): string {
   return id;
 }
 
+/** A tool the data names in a list of its own ("thieves' tools", "smith's tools|phb"), not a kind of tool. */
+const isTool = (name: string) =>
+  Object.values(TOOL_KINDS).some((l) => l.includes(plainName(name).toLowerCase())) || EXTRA_INSTRUMENTS.has(plainName(name).toLowerCase());
+
+/**
+ * Expertise with a tool (the 2014 Rogue's "one of your skill proficiencies and your proficiency with thieves' tools"),
+ * made once. Its name maps to the tool-expertise:x concept, which marks the tool on the sheet and in the exports.
+ */
+function toolExpertiseId(name: string, out: AElement[]): string {
+  const n = plainName(name).toLowerCase();
+  const tool = toolId(n, out);
+  const id = tool.replace(/^ID_5ET_TOOL_/, "ID_5ET_EXPERTISE_TOOL_");
+  if (!out.some((o) => o.id === id))
+    out.push(
+      base(id, `Tool Expertise (${cap(n)})`, "Proficiency", "5etools", {
+        compendiumHidden: true,
+        // As a skill's: the proficiency is doubled, so it has to be there.
+        requirements: tool,
+        // The sheet finds expertise by a statistic of this form for the tools named so (statDictionary.ts).
+        rules: /(?:tools?|supplies|utensils|kit)$/.test(n)
+          ? [{ kind: "stat", name: `${n}:proficiency`, value: "proficiency", bonus: "double" }]
+          : [],
+      }),
+    );
+  return id;
+}
+
 /**
  * The weapon a proficiency names: "longsword", "longsword|phb", or 5e.tools' link form "{@item longsword|phb|
  * longswords}" as the 2014 classes list theirs. The link's own words were kept ("{@item longsword"), so the training
@@ -776,6 +803,7 @@ function profRules(e: J, label: string, out: AElement[]): ARule[] {
     for (const [k, v] of Object.entries(entry ?? {})) {
       if (k === "anyProficientSkill") pick(`${label} expertise`, "5et expertise", Number(v) || 1);
       else if (v && SKILLS.includes(k)) grant(`ID_5ET_EXPERTISE_${slug(k)}`);
+      else if (v && isTool(k)) grant(toolExpertiseId(k, out));
     }
   for (const f of ["senses", "bonusSenses"])
     for (const entry of (e[f] as J[]) ?? [])
@@ -803,6 +831,16 @@ function describeSet(entry: J): string {
     else if (k === "anyGamingSet") parts.push(`${n(v)} gaming set${Number(v) > 1 ? "s" : ""}`);
     else if (k === "anyMusicalInstrument") parts.push(`${n(v)} musical instrument${Number(v) > 1 ? "s" : ""}`);
     else if (k === "anyTool") parts.push(`${n(v)} tool${Number(v) > 1 ? "s" : ""}`);
+    else if (k === "anyProficientSkill") parts.push(`${n(v)} of your skill proficiencies`);
+    // Any other kind of thing, in words and not as the data's key ("anySavingThrow": "one saving throw of your choice").
+    else if (/^any[A-Z]/.test(k))
+      parts.push(
+        `${n(v)} ${k
+          .slice(3)
+          .replace(/([A-Z])/g, " $1")
+          .trim()
+          .toLowerCase()} of your choice`,
+      );
     else if (v) parts.push(plainName(k.split("|")[0]));
   }
   const t = parts.join(" and ");

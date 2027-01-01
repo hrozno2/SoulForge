@@ -99,7 +99,8 @@ export function sameOption(a: AElement, b: AElement): boolean {
 /**
  * A named option of one feature under two ids: the 2014 and the 2024 Elemental Adept each have a Fire of their own, and
  * "each time you do so, you must choose a different damage type". The same feat's same choice, by name. Only a feat's:
- * a 2014 Rogue's Expertise at 1st and at 6th level each offer "two skills", and taking that twice is right.
+ * a 2014 Rogue's Expertise at 1st and at 6th level each offer "two skills", and taking that twice is right. Its other
+ * set gives expertise with thieves' tools, which is had once: at 6th level it asks "two more of your proficiencies".
  */
 export function sameTraining(
   a: { rule: { type: string; name: string }; owner: AElement },
@@ -109,6 +110,9 @@ export function sameTraining(
 ): boolean {
   if (!x || !y || x.type !== "Training Option" || y.type !== "Training Option") return false;
   if (x.id === y.id) return true;
+  const toolExpertise = (e: AElement) => e.rules.flatMap((r) => (r.kind === "grant" && /^ID_5ET_EXPERTISE_TOOL_/.test(r.id) ? [r.id] : []));
+  const mine = toolExpertise(x);
+  if (mine.length && toolExpertise(y).some((id) => mine.includes(id))) return true;
   const feats = a.owner.type === "Feat" && b.owner.type === "Feat" && a.owner.id !== b.owner.id && a.owner.name === b.owner.name;
   return feats && x.name === y.name && a.rule.name === b.rule.name;
 }

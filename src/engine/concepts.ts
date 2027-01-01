@@ -96,7 +96,11 @@ export function conceptOf(el: { type: string; id: string; name: string }): strin
   if (el.type !== "Proficiency") {
     const named = /^skill (proficiency|expertise) \((.+)\)$/.exec(plain(name));
     const sk = named ? skillOf(named[2]) : undefined;
-    return sk && /feature|trait/i.test(el.type) ? `${named![1] === "expertise" ? "expertise" : "skill"}:${slugOf(sk)}` : undefined;
+    if (!/feature|trait/i.test(el.type)) return undefined;
+    // Aurora's 2014 Rogue takes "Tool Expertise (Thieves' Tools)" the same way.
+    const tool = /^tool expertise \((.+)\)$/.exec(plain(name));
+    if (tool) return `tool-expertise:${slugOf(tool[1])}`;
+    return sk ? `${named![1] === "expertise" ? "expertise" : "skill"}:${slugOf(sk)}` : undefined;
   }
   const p = plain(name);
   let m = p.match(/^saving throw proficiency \((\w+)\)$/);

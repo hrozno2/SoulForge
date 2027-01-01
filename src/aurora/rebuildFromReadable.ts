@@ -16,7 +16,15 @@ import type { ReadableCharacter } from "./readable";
 import type { ARegistry } from "./registry";
 import type { AElement } from "./types";
 
-const key = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+/** Names an earlier version wrote, and what the same thing is called now (the 2014 Rogue's Expertise, until 0.32). */
+const RENAMED: Record<string, string> = {
+  anyproficientskill: "two of your skill proficiencies",
+  "anyproficientskill and thieves' tools": "one of your skill proficiencies and thieves' tools",
+};
+const key = (s: string) => {
+  const k = s.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  return RENAMED[k] ?? k;
+};
 const ABILITIES: AbilityId[] = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
 
 export interface Rebuilt {

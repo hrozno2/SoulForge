@@ -1101,6 +1101,15 @@ describe("entryData: a feature's fields as Foundry data", () => {
     }).feature.rules.find((r) => r.kind === "select") as { default?: string };
     expect(open.default).toBeUndefined();
   });
+  it("one skill and thieves' tools is expertise with the tools too, and both sets are named in words", () => {
+    const { els, feature } = build("Expertise", { expertise: [{ anyProficientSkill: 2 }, { anyProficientSkill: 1, "thieves' tools": true }] }); // prettier-ignore
+    const sets = (feature.rules.find((r) => r.kind === "select") as { supports: string }).supports.split("|");
+    const [two, one] = sets.map((id) => els.find((e) => e.id === id)!);
+    expect([two.name, one.name]).toEqual(["Two of your skill proficiencies", "One of your skill proficiencies and thieves' tools"]);
+    expect(two.rules.filter((r) => r.kind === "grant")).toEqual([]);
+    const given = one.rules.find((r) => r.kind === "grant") as { id: string };
+    expect(els.find((e) => e.id === given.id)).toMatchObject({ name: "Tool Expertise (Thieves' Tools)", requirements: "ID_5ET_TOOL_THIEVES_TOOLS" }); // prettier-ignore
+  });
 });
 
 describe("choices only worded in prose", () => {

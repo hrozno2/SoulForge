@@ -720,6 +720,19 @@ export function weaponAbilityOf(el: AElement): WeaponAbilityOption[] {
   ];
 }
 
+/**
+ * The ability a weapon's own text lets its bearer use with it alone (Snicker-Snack: "your Charisma modifier instead of
+ * your Strength modifier for attack and damage rolls made with the weapon"). Not weaponAbilityOf's: that one reaches
+ * every weapon the character holds.
+ */
+export function ownWeaponAbility(el: AElement): AbilityId | undefined {
+  const m =
+    /use your (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) modifier instead of your (?:Strength|Dexterity) modifier for (?:the )?attack and damage rolls (?:made )?with (?:the|this) weapon/i.exec(
+      el.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
+    );
+  return m ? (m[1].toLowerCase() as AbilityId) : undefined;
+}
+
 /** Whether another ability a feature allows (weaponAbilityOptions) applies to this weapon; the sheet and the rules check both ask. */
 export function weaponAbilityFits(
   o: { magicOnly: boolean; notTwoHanded: boolean; meleeOrMagic: boolean },
@@ -829,6 +842,10 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     const alt = weaponAbilities
       .filter((o) => weaponAbilityFits(o, { magic: isMagic, ranged, twoHanded: twoHandedTag }))
       .map((o) => o.ability);
+    // Until attuned, a weapon that needs it is a plain one of its kind (DMG 2014 p.136; 2024 alike).
+    const magical = it.attuned || !needsAttunement(el);
+    const own = magical ? ownWeaponAbility(el) : undefined;
+    if (own) alt.push(own);
     const ability: AbilityId = [usual, ...alt].reduce((best, x) => (mods(x) > mods(best) ? x : best), usual);
     // Trained by the id the weapon names, or by the same training under the other provider's id: a 5e.tools magic
     // weapon (Frost Brand Longsword) in the hands of an Aurora Paladin asked for 5e.tools' "martial weapons" element,
@@ -843,8 +860,6 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
         const c = need ? conceptOf(need) : undefined;
         return !!c && trainedConcepts().has(c);
       });
-    // Until attuned, a weapon that needs it is a plain one of its kind (DMG 2014 p.136; 2024 alike).
-    const magical = it.attuned || !needsAttunement(el);
     const magicAtk = (magical ? Number(el.setters.attackBonus?.value) || 0 : 0) + (it.magic ?? 0);
     const magicDmg = (magical ? Number(el.setters.damageBonus?.value) || 0 : 0) + (it.magic ?? 0);
     const kind = ranged ? "ranged" : "melee";

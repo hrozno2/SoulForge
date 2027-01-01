@@ -19,6 +19,7 @@ import {
   idleShield,
   preparePool,
   strayPrepared,
+  ownWeaponAbility,
   weaponAbilityFits,
   finesseGiven,
   weaponAbilityOptions,
@@ -1777,6 +1778,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         }),
       )
       .map((o) => mod(o.ability));
+    // Or the weapon's own text, for who is attuned to it (Snicker-Snack).
+    const own = it?.attuned || !needsAttunement(el) ? ownWeaponAbility(el) : undefined;
+    if (own) alts.push(mod(own));
     // The weapon it is: a Flame Tongue Shortsword is a shortsword.
     const plainName = (el.setters["weapon kind"]?.value || el.name)
       .replace(/^[+-]\d+\s*/, "")

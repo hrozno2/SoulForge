@@ -68,6 +68,7 @@ const load = (set: "5etools" | "aurora") =>
         kas24: "ID_5ET_ITEM_XDMG_SWORD_OF_KAS",
         sentinelShield: "ID_5ET_ITEM_DMG_SENTINEL_SHIELD",
         rodOfAlertness: "ID_5ET_ITEM_DMG_ROD_OF_ALERTNESS",
+        snicker: "ID_5ET_ITEM_WBTW_SNICKER_SNACK",
       })
     : world(loadContentSet(FOLDER, "aurora"), {
         fighter: "ID_WOTC_PHB_CLASS_FIGHTER",
@@ -87,6 +88,7 @@ const load = (set: "5etools" | "aurora") =>
         kas24: "ID_WOTC_DMG24_MAGIC_ITEM_SWORD_OF_KAS",
         sentinelShield: "ID_WOTC_DMG_MAGIC_ITEM_SENTINEL_SHIELD",
         rodOfAlertness: "ID_WOTC_DMG_MAGIC_ITEM_ROD_OF_ALERTNESS",
+        snicker: "ID_WOTC_WBW_MAGIC_ITEM_SNICKER_SNACK",
       });
 
 describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
@@ -108,6 +110,23 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
     it("the Mask of the Dragon Queen has the five masks' Damage Absorption", () => {
       expect(defenses(["queenMask"])).toBe("acid,cold,fire,lightning,poison / ");
       expect(defenses(["queenMask"], "tiefling")).toBe("acid,cold,lightning,poison / fire");
+    });
+  });
+
+  // Aurora's named magic weapons are "Magic Item" elements, which have no attack line of their own.
+  describe.skipIf(set === "aurora")("Snicker-Snack", () => {
+    const swing = (who: Record<string, unknown>, item: Partial<InvItem> = {}) => {
+      const a = look([{ id: "snicker", ...item }], who).sheet.attacks.find((x) => x.name === "Snicker-Snack");
+      return a && `${a.bonus} ${a.damage}`;
+    };
+    it("is swung with Charisma where that is better, by who is attuned to it", () => {
+      expect(swing({ strength: 10, charisma: 18 })).toBe("9 2d6+7");
+      expect(swing({ strength: 18, charisma: 10 })).toBe("9 2d6+7");
+      expect(swing({ strength: 10, charisma: 18 }, { attuned: false })).toBe("2 2d6");
+    });
+    it("lends its Charisma to no other weapon", () => {
+      const { sheet } = look(["snicker", { id: "PHB_GREATSWORD", equipped: false, attuned: false }], { charisma: 18 });
+      expect(sheet.attacksCarried.find((x) => x.name === "Greatsword")).toMatchObject({ bonus: 2, damage: "2d6" });
     });
   });
 

@@ -1,7 +1,8 @@
 import { isModern } from "../aurora/edition";
 import { companionHtml } from "../aurora/companion";
 import { needsAttunement, type Resolved } from "../aurora/engine";
-import { grantSource, headerInfo, preparePool, readySpells, type SheetData, featureTypesOf } from "../aurora/sheet";
+import { grantSource, headerInfo, preparePool, readySpells, type FeatureLine, type SheetData, featureTypesOf } from "../aurora/sheet";
+import { usageText } from "../aurora/counters";
 import { hitDiceLeft, hitDicePools } from "../aurora/rest";
 import { senseRange } from "../aurora/senses";
 import { ABILITY_IDS, ABILITY_LABEL, SKILL_ABILITY, itemLabel, type AbilityId, type InvItem } from "../aurora/character";
@@ -283,8 +284,8 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     return !!el && el.type === "Background Feature" && el.rules.some((x) => x.kind === "select" && x.type === "Feat");
   };
   const feat = (types: string[]) => sh.features.filter((f) => types.includes(f.type) && !onlyOffersFeat(f.id));
-  const line = (f: { name: string; usage?: string; text: string }, max: number) =>
-    `${f.name}${f.usage ? ` (${f.usage})` : ""}${f.text ? `: ${sentence(f.text, max)}` : ""}`;
+  const line = (f: FeatureLine, max: number) =>
+    `${f.name}${f.usage ? ` (${usageText(f)})` : ""}${f.text ? `: ${sentence(f.text, max)}` : ""}`;
 
   // Spells: cantrips first, then by level. Prepare casters list what is prepared plus what is always prepared
   // (or everything they know when nothing is prepared yet); `spellbook` has every known spell, prepared or not,
@@ -586,7 +587,7 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
           ["Feats", featureTypesOf("Feats", "Background")],
         ] as [string, string[]][]
       ).flatMap(([group, types]) =>
-        feat(types).map((f) => ({ group, name: f.name, usage: f.usage ?? "", text: f.text.replace(/\s+/g, " ").trim() })),
+        feat(types).map((f) => ({ group, name: f.name, usage: usageText(f), text: f.text.replace(/\s+/g, " ").trim() })),
       ),
     ),
   };
@@ -609,8 +610,8 @@ function mergeSameName(list: { group: string; name: string; usage: string; text:
     }
     const into = out[i];
     if (f.text && !into.text.includes(f.text)) into.text = into.text ? `${into.text} ${f.text}` : f.text;
-    // Two classes' features of one name are counted apart (Harness Divine Power of a Cleric and of a Paladin): where the
-    // counts differ, both are printed.
+    // Two classes' features of one name are counted apart (Harness Divine Power of a Cleric and of a Paladin): both are
+    // printed, each with its class (sheet.ts, countPoolsOnce).
     if (f.usage && !into.usage.split(" and ").includes(f.usage)) into.usage = into.usage ? `${into.usage} and ${f.usage}` : f.usage;
   }
   return out;

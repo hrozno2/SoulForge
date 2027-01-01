@@ -1177,8 +1177,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
 
   // Uses of a counted feature at its class level, from the class table itself (engine plan W5): the sheet's own number
   // is never the source. Rages, Ki or Focus Points, Sorcery Points, Channel Divinity, Wild Shape, Second Wind and the
-  // 2024 Ranger's Favored Enemy. A feature two classes give (Channel Divinity from Cleric and Paladin) is left alone:
-  // how multiclass uses combine is the class text's, not the table's.
+  // 2024 Ranger's Favored Enemy. A feature two classes give is left alone: how multiclass uses combine is the class
+  // text's, not the table's. But for Channel Divinity: the two 2024 tables that have its column count "this class's
+  // Channel Divinity" (PHB 2024, Cleric and Paladin), so each class's own line is held against its own table.
   const USES: [RegExp, RegExp][] = [
     [/^rages$/, /^rage$/],
     [/^(?:ki|focus) points$/, /^(?:ki|monk's focus|focus points?)$/],
@@ -1194,9 +1195,11 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   ];
   /** The columns above whose number is shown beside the feature and not counted down. */
   const SHOWN = /^(?:sneak attack|infused items|magic items)$/;
-  const usesOf = (name: RegExp) =>
+  const CHANNEL = /^channel divinity$/;
+  const givenBy = (id: string, classId: string) => r.active.some((a) => a.el.id === id && a.root === `class:${classId}`);
+  const usesOf = (name: RegExp, classId?: string) =>
     sh.features
-      .filter((f) => name.test(norm(f.name).trim()))
+      .filter((f) => name.test(norm(f.name).trim()) && (!classId || givenBy(f.id, classId)))
       .map((f) => Number(/^(\d+)(?:\s*\/|\s+[a-z])/i.exec(f.usage ?? "")?.[1] ?? NaN));
   const fromClasses = new Map<RegExp, number>();
   for (const x of refs)
@@ -1214,7 +1217,8 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         typeof cell === "number" && pair
           ? cell + itemsHeld.filter((h) => pair[1].test(h.feature)).reduce((sum, h) => sum + h.more, 0)
           : cell;
-      if (!pair || (fromClasses.get(pair[1]) ?? 0) > 1) continue;
+      const channel = !!pair?.[0].test("channel divinity");
+      if (!pair || (!channel && (fromClasses.get(pair[1]) ?? 0) > 1)) continue;
       // A cell in words or dice: "Unlimited" (the 2014 Barbarian's Rages at level 20: PHB 2014, the Barbarian table)
       // must show as no count; dice ("6d6", the Sneak Attack column) must be the dice the sheet shows.
       if (typeof want === "string") {
@@ -1231,7 +1235,7 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         continue;
       }
       if (typeof want !== "number" || want <= 0) continue;
-      const have = usesOf(pair[1]);
+      const have = usesOf(pair[1], channel ? x.c.classId : undefined);
       if (!have.length) continue;
       // A number shown, not counted: right too where the feature's text carries it (content that words it there).
       if (SHOWN.test(lc(label)) && sh.features.some((f) => pair[1].test(norm(f.name).trim()) && new RegExp(`\\b${want}\\b`).test(f.text)))
@@ -1281,6 +1285,25 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
       if (want && have.length && !have.includes(want))
         add("Feature uses by level", `${x.el.name} ${x.c.level}: ${label} ${have.join(" / ")} (the rules give ${want})`);
     }
+  }
+
+  // The 2014 Channel Divinity, which the class table does not count: the Cleric's once, twice from level 6, three times
+  // from 18 (PHB 2014 p.59), the Paladin's once from level 3 (p.85). Of both classes it is one pool with the higher
+  // number, because the second gives no more uses (p.164): the sheet counts it once.
+  const channelers = refs.flatMap((x) => {
+    if (!x.ref || isModern(x.el) || isPlaytest(x.el)) return [];
+    const steps = { cleric: [2, 6, 18], paladin: [3] }[lc(x.el.name)];
+    const uses = steps?.filter((lv) => lv <= x.c.level).length ?? 0;
+    return uses ? [{ classId: x.c.classId, name: `${x.el.name} ${x.c.level}`, uses }] : [];
+  });
+  if (channelers.length) {
+    const want = Math.max(...channelers.map((x) => x.uses));
+    const have = channelers.flatMap((x) => usesOf(CHANNEL, x.classId)).filter((n) => !Number.isNaN(n));
+    if (have.length && (have.length > 1 || have[0] !== want))
+      add(
+        "Feature uses by level",
+        `${channelers.map((x) => x.name).join(" / ")}: Channel Divinity ${have.join(" / ")} (the rules give one pool of ${want})`,
+      );
   }
 
   // Psionic Energy dice (Psi Warrior, Soulknife), which no class table holds: twice the proficiency bonus (Tasha's

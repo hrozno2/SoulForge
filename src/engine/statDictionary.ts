@@ -41,6 +41,11 @@ export const STAT_DICTIONARY: StatKind[] = [
     pattern: /^infusions:vanish$/,
     readBy: "sheet.ts featureValues (Infuse Item: infusions last N days after your death)",
   },
+  {
+    kind: "a feature's second count",
+    pattern: /^id_[a-z0-9_]+:uses:2$/,
+    readBy: "sheet.ts, the feature's second counter (src/aurora/secondLimits.ts: Manifest Mind, Perfected Armor)",
+  },
   { kind: "feature DC", pattern: /^[a-z][a-z' ()-]*(?::[a-z ]+)?:dc$/, readBy: "feature values on the sheet (Psionic Power: DC 14)" },
   {
     kind: "ability",

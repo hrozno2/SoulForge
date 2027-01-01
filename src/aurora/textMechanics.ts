@@ -44,7 +44,7 @@ function noteDiffers(reader: string, el: { name: string; type: string; source?: 
   if (textTally.on) textTally.differs.push(`${reader} | ${el.name} (${el.type}, ${el.source ?? "?"}) | text: ${text} | data: ${data}`);
 }
 /** What a usage line says about getting uses back, reduced to its kind, so two wordings of one rule agree. */
-function restKind(usage: string): string {
+export function restKind(usage: string): string {
   const u = usage.toLowerCase();
   if (/one on a short rest/.test(u)) return "long, one on a short";
   if (/short or long|short rest or long|short\/long/.test(u)) return "short";
@@ -81,7 +81,7 @@ const OWN_TEXT = new WeakMap<AElement, string>();
 export function readWithout(el: AElement, html: string): void {
   OWN_TEXT.set(el, html);
 }
-const textOf = (el: AElement): string => OWN_TEXT.get(el) ?? el.description ?? "";
+export const textOf = (el: AElement): string => OWN_TEXT.get(el) ?? el.description ?? "";
 
 /**
  * An option made from a list in a feature's text (2024 Aspect of the Wilds: Owl, Panther, Salmon). What its text gives
@@ -89,7 +89,7 @@ const textOf = (el: AElement): string => OWN_TEXT.get(el) ?? el.description ?? "
  * at once while the option taken gave nothing (audit 2026-12-25).
  */
 const isListedOption = (el: AElement) => el.type === "Training Option" && /_CHOICE_/.test(el.id);
-const readable = (el: AElement) => USES_TYPES.has(el.type) || (isListedOption(el) && !!el.description);
+export const readable = (el: AElement) => USES_TYPES.has(el.type) || (isListedOption(el) && !!el.description);
 let optionsOf: { of: AElement[]; count: number; by: Map<string, AElement[]> } | undefined;
 /** A feature's text without that of the options listed in it. */
 function ownTextOf(el: AElement, out: AElement[]): string {
@@ -106,7 +106,7 @@ function ownTextOf(el: AElement, out: AElement[]): string {
   return (optionsOf.by.get(el.id) ?? []).reduce((t, o) => t.replace(plain(textOf(o)).trim(), " "), text);
 }
 
-const plain = (html: string) =>
+export const plain = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
@@ -663,7 +663,7 @@ const USES_TYPES = new Set([
 ]);
 
 /** True when the element's spells, or those of the spell sets it offers, carry their own casts without a slot. */
-function spellsCarryUses(el: AElement, out: AElement[]): boolean {
+export function spellsCarryUses(el: AElement, out: AElement[]): boolean {
   const own = (e: AElement) => e.rules.some((r) => (r.kind === "grant" || r.kind === "select") && r.type === "Spell" && !!r.uses);
   if (own(el)) return true;
   const sets = el.rules.flatMap((r) => (r.kind === "select" && r.type === "Spell Set" ? [r.supports] : []));
@@ -733,7 +733,7 @@ export function castRestsFromText(out: AElement[]): number {
 }
 
 /** The text lets a spell be cast without a slot, or once, until a rest. */
-const FREE_CAST =
+export const FREE_CAST =
   /without (?:expending |using )?a spell slot|requiring no spell slot|\bcast\b[^.]*\bonce\b|before you can cast (?:it|them)|\bcast\b[^.]*\b(?:can't cast|can't do so again|must finish|regain the ability)\b/i;
 /**
  * Each of several spells has its own cast: "Once you cast either of these spells with this trait, you can't cast that
@@ -955,9 +955,8 @@ export function applyTextUses(out: AElement[]): number {
 /**
  * One name, two classes: Tasha's gives the Cleric and the Paladin a Harness Divine Power each, counted by "the level
  * you've reached in this class". Under one shared statistic a Cleric 6/Paladin 3 had 3 uses on both, for 2 and 1. Each
- * then counts under a name of its own. Channel Divinity stays shared: "you gain the additional effects ... but ...
- * don't give you additional uses of it" (PHB p.164, Multiclassing). Run last, once every pass that knows the
- * shared name is done. Returns how many it renamed.
+ * then counts under a name of its own. Channel Divinity is not one of these: see `ownChannelDivinity`. Run last, once
+ * every pass that knows the shared name is done. Returns how many it renamed.
  */
 export function separateClassUses(out: AElement[]): number {
   const classOf = (el: AElement) => el.id.split(`_${el.name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}`)[0];
@@ -978,6 +977,32 @@ export function separateClassUses(out: AElement[]): number {
       el.sheet = { ...el.sheet!, usage: el.sheet!.usage!.replace(`{{${was}}}`, `{{${name}}}`) };
       n++;
     }
+  }
+  return n;
+}
+
+/**
+ * True for a Channel Divinity that is its class's own: "You can use this class's Channel Divinity twice" (the 2024 Cleric
+ * and Paladin). The 2014 ones are one pool: the second class adds its effects and no more uses (PHB 2014 p.164).
+ */
+export const ownsChannelDivinity = (el: AElement | undefined): boolean =>
+  !!el && /\bthis class['\u2019]s channel divinity\b/i.test(el.description ?? "");
+
+/**
+ * Counts each 2024 Channel Divinity under a name of its own. By name they shared a statistic, in 5e.tools' content the
+ * two classes of 2024 and in Aurora's the 2024 Cleric and the 2014 classes, so a Cleric 6/Paladin 3 had 3 uses on both
+ * lines, for 3 and 2. Returns how many it renamed.
+ */
+export function ownChannelDivinity(out: Iterable<AElement>): number {
+  let n = 0;
+  for (const el of out) {
+    if (!/\bchannel divinity$/i.test(el.name) || !ownsChannelDivinity(el)) continue;
+    const was = /^\{\{(channel divinity:\w+)\}\}/i.exec(el.sheet?.usage ?? "")?.[1];
+    if (!was) continue;
+    const name = `${el.id.toLowerCase()}:uses`;
+    el.rules = el.rules.map((r) => (r.kind === "stat" && r.name.toLowerCase() === was.toLowerCase() ? { ...r, name } : r));
+    el.sheet = { ...el.sheet!, usage: el.sheet!.usage!.replace(`{{${was}}}`, `{{${name}}}`) };
+    n++;
   }
   return n;
 }

@@ -12,6 +12,7 @@ import type { AElement } from "./types";
 import type { ARegistry } from "./registry";
 import { isIncrease } from "../engine/timeline";
 import { attunedItems, hitDieOf, needsAttunement, resolve, stillToChoose } from "./engine";
+import { parseUsage } from "./counters";
 import { buildSheet, preparePool } from "./sheet";
 import { ItemIndex, resolveChosenTools } from "./startingEquipment";
 import { isModern, isPlaytest } from "./edition";
@@ -1818,22 +1819,32 @@ class Importer {
     const uses = { ...play.featureUses };
     const usesTook: string[] = [];
     const noCount: string[] = [];
-    const most = (usage: string | undefined) => Number(/^(\d+)\s*\//.exec(usage ?? "")?.[1]) || 0;
+    const most = (usage: string | undefined) => parseUsage(usage)?.max ?? 0;
+    const counted = new Set<string>();
     for (const u of f.uses ?? []) {
       const own = normalize(u.name.replace(/^level \d+:\s*/i, ""));
       const spell = sheet.casting
         .flatMap((l) => [...l.granted, ...l.spells, ...l.cantripsKnown])
         .find((p) => most(p.uses) && (p.id === u.id || normalize(this.reg.get(p.id)?.name ?? "") === own));
-      const feature =
-        sheet.features.find((x) => x.id === u.id) ??
-        sheet.features.find((x) => most(x.usage) && normalize(x.name.replace(/^level \d+:\s*/i, "")) === own);
+      // By its id; or by name, where two classes' features have one name (the 2024 Channel Divinity) each in turn. Of a
+      // pool they share, the line that keeps the count.
+      const named = sheet.features.filter((x) => most(x.usage) && normalize(x.name.replace(/^level \d+:\s*/i, "")) === own);
+      const line = sheet.features.find((x) => x.id === u.id) ?? named.find((x) => !counted.has(x.id)) ?? named[0];
+      const feature = line?.sharesUses ? sheet.features.find((x) => x.id === line.sharesUses!.id) : line;
       const max = u.kind === "spell" ? most(spell?.uses) : u.kind === "feature" ? most(feature?.usage) : 0;
+      // A file may count a shared pool on each class's feature, as Soul Forge did: both are spent of the one pool.
+      let before = 0;
+      if (u.kind === "feature" && feature) {
+        if (feature.sharedKeys && counted.has(feature.id)) before = uses[feature.id] ?? 0;
+        for (const k of feature.sharedKeys ?? []) delete uses[k];
+        counted.add(feature.id);
+      }
       const key = u.kind === "spell" ? (spell ? freeCastKey(spell.id) : "") : (feature?.id ?? "");
       if (!max || !key) {
         if (u.spent) noCount.push(`${u.name} (${u.spent})`);
         continue;
       }
-      const used = Math.min(max, u.spent ?? Math.max(0, max - (u.left ?? max)));
+      const used = Math.min(max, before + (u.spent ?? Math.max(0, max - (u.left ?? max))));
       if (used) {
         uses[key] = used;
         usesTook.push(`${u.name} ${used} of ${max}`);

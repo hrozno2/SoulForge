@@ -2884,6 +2884,15 @@ em.kind-other {
   gap: 8px;
   white-space: normal;
 }
+/* A feature with two limits: a counter under the other, each with its name. */
+.uses-all {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.uses-label {
+  font-weight: 600;
+}
 .uses-pips {
   display: inline-flex;
   gap: 3px;

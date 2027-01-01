@@ -4,6 +4,8 @@ import { senseLines, senseRange } from "./senses";
 import { canonicalName, effectsOfKind, tableEffects } from "../engine/effects";
 import { conceptOf, conceptOfMarker } from "../engine/concepts";
 import type { AElement } from "./types";
+import { parseUsage } from "./counters";
+import { ownsChannelDivinity } from "./textMechanics";
 import { evalFormula } from "./stats";
 import {
   FULL_CASTER_SLOTS,
@@ -97,6 +99,14 @@ export interface FeatureLine {
   source: string;
   text: string;
   usage?: string;
+  /** What `usage` is the limit of, where the feature's text states a second one (`more`). */
+  usageLabel?: string;
+  /** Its other limits, each counted apart (counters.ts): "Recover Vitality", "10/Long Rest". */
+  more?: { label: string; usage: string }[];
+  /** A pool two classes share (the 2014 Channel Divinity): the features whose uses it counts, this one first. */
+  sharedKeys?: string[];
+  /** The feature that keeps the count of a pool this one shares. */
+  sharesUses?: { id: string; name: string };
   action?: string;
   /** Maximum uses if the element has a `:usage` style stat, else 0. */
   level: number;
@@ -193,6 +203,12 @@ export const stripHtml = (s: string): string =>
     .replace(/&#39;/g, "'")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+
+/** The name of a feature's main limit and its second one, where its text states two (secondLimits.ts). */
+function moreUses(a: ActiveElement, r: Resolved): Pick<FeatureLine, "usageLabel" | "more"> {
+  const { usageLabel, more } = a.el.sheet ?? {};
+  return more?.length ? { usageLabel, more: more.map((m) => ({ ...m, usage: fillTemplate(m.usage, r) })) } : {};
+}
 
 function sheetText(a: ActiveElement, r: Resolved): { text: string; usage?: string; action?: string } {
   const sh = a.el.sheet;
@@ -1137,6 +1153,51 @@ function carryingCapacity(r: Resolved, size: string | undefined): number {
   return Math.round(r.stats.get("strength") * 15 * 2 ** (steps + Math.max(0, r.stats.get("carrying capacity:doublings"))) * 10) / 10;
 }
 
+/** A feature's name without the level Aurora's 2024 content puts before it. */
+const plainFeature = (name: string) =>
+  name
+    .replace(/^level \d+:\s*/i, "")
+    .trim()
+    .toLowerCase();
+const rootOf = (r: Resolved, id: string) => r.active.find((a) => a.el.id === id)?.root;
+
+/**
+ * Two classes' features of one name, each counted once. The Channel Divinity of the 2014 Cleric and Paladin is one pool
+ * (PHB 2014 p.164: the second class adds its effects and no more uses): the first line keeps the count and the other
+ * says whose uses it shares. Two boxes for one pool let a Cleric 6/Paladin 3 spend it twice. Where each class has uses
+ * of its own (the 2024 Channel Divinity, Harness Divine Power), each count names its class.
+ */
+function countPoolsOnce(features: FeatureLine[], r: Resolved): void {
+  const className = (f: FeatureLine) => {
+    const root = rootOf(r, f.id);
+    return root?.startsWith("class:") ? r.reg.get(root.slice(6))?.name : undefined;
+  };
+  const shared = features.filter(
+    (f) =>
+      f.type === "Class Feature" &&
+      plainFeature(f.name) === "channel divinity" &&
+      parseUsage(f.usage) &&
+      !ownsChannelDivinity(r.reg.get(f.id)),
+  );
+  if (shared.length > 1) {
+    const [first, ...rest] = shared;
+    // Their counts are one statistic; where a content's are not, the pool has the higher number.
+    first.usage = [...shared].sort((a, b) => parseUsage(b.usage)!.max - parseUsage(a.usage)!.max)[0].usage;
+    first.sharedKeys = shared.map((f) => f.id);
+    for (const f of rest) {
+      delete f.usage;
+      f.sharesUses = { id: first.id, name: className(first) ?? first.name };
+    }
+  }
+  const named = new Map<string, FeatureLine[]>();
+  for (const f of features)
+    if (parseUsage(f.usage) && className(f)) named.set(plainFeature(f.name), [...(named.get(plainFeature(f.name)) ?? []), f]);
+  for (const list of named.values()) {
+    if (new Set(list.map(className)).size < 2) continue;
+    for (const f of list) f.usageLabel = f.usageLabel ? `${className(f)}: ${f.usageLabel}` : className(f);
+  }
+}
+
 export function buildSheet(r: Resolved): SheetData {
   const s = r.stats;
   const prof = s.get("proficiency");
@@ -1185,7 +1246,16 @@ export function buildSheet(r: Resolved): SheetData {
       const t = sheetText(a, r);
       const parent = r.reg.get(a.el.id.slice(0, a.el.id.lastIndexOf("_CHOICE_")));
       const type = parent && SHEET_TYPES.includes(parent.type) ? parent.type : "Class Feature Option";
-      features.push({ id: a.el.id, name: a.el.name, type, source: a.el.source, text: t.text, usage: t.usage, level: a.ownerLevel });
+      features.push({
+        id: a.el.id,
+        name: a.el.name,
+        type,
+        source: a.el.source,
+        text: t.text,
+        usage: t.usage,
+        ...moreUses(a, r),
+        level: a.ownerLevel,
+      });
       continue;
     }
     if (!SHEET_TYPES.includes(a.el.type) || isOptionList(a.el)) continue;
@@ -1230,6 +1300,7 @@ export function buildSheet(r: Resolved): SheetData {
       source: a.el.source,
       text: values && !t.text.includes(values) ? `${t.text}${t.text ? " " : ""}(${values})` : t.text,
       usage: t.usage,
+      ...moreUses(a, r),
       action: t.action,
       level: a.ownerLevel,
     });
@@ -1259,6 +1330,8 @@ export function buildSheet(r: Resolved): SheetData {
     if (pool && n > 0) f.usage = `${n}/${pool[2]}`;
   }
 
+  countPoolsOnce(features, r);
+
   // A feature that spends another's uses: the content says so ("consumes", from 5e.tools), or its name does ("Channel
   // Divinity: Turn Undead" spends Channel Divinity, Aurora's way). Linked to the pool when the sheet has one with uses.
   for (const f of features) {
@@ -1271,7 +1344,11 @@ export function buildSheet(r: Resolved): SheetData {
       /^([^:]{3,40}):\s*\S/.exec(f.name)?.[1] ??
       /^([^:]{3,40}):\s*\S/.exec(el?.name ?? "")?.[1];
     if (!named) continue;
-    const pool = features.find((p) => p !== f && p.usage && p.name.toLowerCase() === named.trim().toLowerCase());
+    // Of two classes' pools of one name (the 2024 Channel Divinity), the one of the class that gives this feature: a
+    // Paladin's Abjure Foes spends the Paladin's. A pool two classes share is the one that holds its count.
+    const pools = features.filter((p) => p !== f && (p.usage || p.sharesUses) && plainFeature(p.name) === plainFeature(named));
+    const near = pools.find((p) => rootOf(r, p.id) === rootOf(r, f.id)) ?? pools[0];
+    const pool = near?.sharesUses ? features.find((p) => p.id === near.sharesUses!.id) : near;
     if (pool) f.consumes = { id: pool.id, name: pool.name, amount: Number(el?.setters.consumes?.attrs?.amount) || 1 };
   }
 

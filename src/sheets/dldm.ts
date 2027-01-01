@@ -938,9 +938,12 @@ export async function fillDldm(template: Uint8Array | ArrayBuffer, data: FillDat
  * Score Improvement: Feat"): the longest is the line's.
  */
 export function featureOfLine(list: FillData["featureList"], line: string): FillData["featureList"][number] | undefined {
-  return list
-    .filter((x) => line.startsWith(`${x.name}:`) || line.startsWith(`${x.name} (${x.usage}):`) || line === x.name)
-    .sort((a, b) => b.name.length - a.name.length)[0];
+  return (
+    list
+      // The uses in a line are one feature's, in the list those of every feature of that name.
+      .filter((x) => line.startsWith(`${x.name}:`) || (x.usage && line.startsWith(`${x.name} (`)) || line === x.name)
+      .sort((a, b) => b.name.length - a.name.length)[0]
+  );
 }
 
 /** Which pages a loaded PDF offers, for the picker. */

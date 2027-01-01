@@ -1,5 +1,6 @@
 import type { Resolved } from "../aurora/engine";
 import type { SheetData } from "../aurora/sheet";
+import { countersOf, usageText } from "../aurora/counters";
 
 export interface TipGroup {
   title: string;
@@ -114,8 +115,8 @@ export function playTips(r: Resolved, sh: SheetData): TipGroup[] {
       "Casting a spell as a bonus action limits your other spells that turn to cantrips. Plan which one you want.",
     );
   }
-  const limited = sh.features.filter((f) => f.usage && /\/\s*(short|long)/i.test(f.usage)).slice(0, 6);
-  if (limited.length) mine.push(`Features to track: ${limited.map((f) => `${f.name} (${f.usage})`).join("; ")}.`);
+  const limited = sh.features.filter((f) => countersOf(f).some((c) => /^(short|long)/i.test(c.when))).slice(0, 6);
+  if (limited.length) mine.push(`Features to track: ${limited.map((f) => `${f.name} (${usageText(f)})`).join("; ")}.`);
   const ac = sh.ac.value;
   mine.push(`Your armor class is ${ac}. Attacks that roll lower than that miss you.`);
   if (mine.length) out.push({ title: "For this character", items: mine });

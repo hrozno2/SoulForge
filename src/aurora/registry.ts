@@ -1,6 +1,8 @@
 import { soundElements } from "./elementShape";
 import { giantsBane } from "./giantsBane";
 import type { AAppend, AElement, ParsedFile } from "./types";
+import { applySecondLimits } from "./secondLimits";
+import { ownChannelDivinity } from "./textMechanics";
 import { markComingSoon } from "./comingSoon";
 import { background2024Choices } from "../engine/backgroundOptions";
 import { soulForgeAdditions } from "./additions";
@@ -310,6 +312,9 @@ export class ARegistry {
     for (const el of improvementOptions([...this.byId.values()])) if (!this.byId.has(el.id)) this.byId.set(el.id, el);
     for (const el of classAsiChoices([...this.byId.values()])) if (!this.byId.has(el.id)) this.byId.set(el.id, el);
     for (const el of plusTwoChoices([...this.byId.values()])) if (!this.byId.has(el.id)) this.byId.set(el.id, el);
+    // Here and not in the converter, so both content sets, the bundled rules and a character's kept content are read alike.
+    ownChannelDivinity(this.byId.values());
+    applySecondLimits([...this.byId.values()]);
     for (const el of this.byId.values()) {
       const key = el.type.toLowerCase();
       (this.byType.get(key) ?? this.byType.set(key, []).get(key)!).push(el);

@@ -7,10 +7,14 @@ import { logEvent } from "../logbook";
 import { ABILITY_IDS, itemLabel, type AbilityId } from "./character";
 import type { Resolved, SpellPick } from "./engine";
 import type { AElement } from "./types";
-import { buildSheet, type CastingLine } from "./sheet";
+import { countersOf, spentOf, useKeyId } from "./counters";
+import { buildSheet, type CastingLine, type FeatureLine } from "./sheet";
 import { foundryLanguageKey, foundryToolKey } from "./foundryKeys";
 import { buildRecord } from "./exportRecord";
 import { hitDicePools, hitDiceSpent } from "./rest";
+
+/** The count dnd5e can hold: a feature's main limit, where a rest brings it back. */
+const mainUses = (f: FeatureLine | undefined) => f && countersOf(f).find((u) => u.keys.includes(f.id) && /^(?:short|long)\b/i.test(u.when));
 
 const ABBR: Record<AbilityId, string> = {
   strength: "str",
@@ -277,14 +281,14 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     return chosenFor.has(id) ? `${chosenFor.get(id)}: ${base}` : base;
   };
   // The uses of a feature or feat ("3/Long Rest"), and how many are spent.
-  const usesIn = (id: string, usage?: string) => {
-    const u = /(\d+)\s*\/\s*(short|long)/i.exec(usage ?? "");
+  const usesIn = (f: FeatureLine | undefined) => {
+    const u = mainUses(f);
     return u
       ? {
           uses: {
-            max: u[1],
-            spent: Math.min(Number(u[1]), c.play.featureUses[id] ?? 0),
-            recovery: [{ period: u[2].toLowerCase() === "short" ? "sr" : "lr", type: "recoverAll" }],
+            max: String(u.max),
+            spent: spentOf(c.play, u),
+            recovery: [{ period: /^short/i.test(u.when) ? "sr" : "lr", type: "recoverAll" }],
           },
         }
       : {};
@@ -293,7 +297,7 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     add(
       "feat",
       foundryName(f.name, f.id),
-      { description: { value: html(stripTags(f.text)) }, type: { value: "feat" }, ...usesIn(f.id, f.usage) },
+      { description: { value: html(stripTags(f.text)) }, type: { value: "feat" }, ...usesIn(f) },
       f.id ? { id: f.id, choices: choicesUnder(f.id) } : {},
     );
   const listed = new Set<string>();
@@ -306,7 +310,7 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     add(
       "feat",
       name,
-      { description: { value: f ? html(stripTags(f.text)) : a.el.description }, type: { value: kind }, ...usesIn(a.el.id, f?.usage) },
+      { description: { value: f ? html(stripTags(f.text)) : a.el.description }, type: { value: kind }, ...usesIn(f) },
       { id: a.el.id },
     );
   }
@@ -522,8 +526,17 @@ export function exportNotes(r: Resolved, format: "Foundry" | "Roll20"): string[]
   say(c.play.wildShape, `the form taken: ${c.play.wildShape?.name}`);
   const spent = Object.entries(c.play.featureUses).filter(([, n]) => n > 0);
   // Foundry shows the uses its features carry (exportFoundryActor); a spell's casts without a slot it does not.
-  const shown = new Set(sheet.features.filter((f) => /\d+\s*\/\s*(short|long)/i.test(f.usage ?? "")).map((f) => f.id));
-  const unseen = spent.filter(([id]) => roll20 || !shown.has(id)).map(([id]) => r.reg.get(id.replace(/^spell:/, ""))?.name ?? id);
+  const shown = new Set(sheet.features.flatMap((f) => mainUses(f)?.keys ?? []));
+  // A second limit has no place beside the first in dnd5e's one count: it is named with what it is a limit of.
+  const labels = new Map(
+    sheet.features.flatMap((f) => countersOf(f).flatMap((u) => (f.more && u.label ? [[u.key, u.label] as const] : []))),
+  );
+  const unseen = spent
+    .filter(([key]) => roll20 || !shown.has(key))
+    .map(([key]) => {
+      const name = r.reg.get(useKeyId(key))?.name ?? key;
+      return labels.has(key) ? `${name} (${labels.get(key)})` : name;
+    });
   say(unseen.length, `uses spent: ${names(unseen)}`);
   return out;
 }

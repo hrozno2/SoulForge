@@ -22,6 +22,10 @@ export interface SheetInfo {
   alt?: string;
   action?: string;
   usage?: string;
+  /** What `usage` is the limit of, where the text states a second one (secondLimits.ts). */
+  usageLabel?: string;
+  /** A second limit the text states beside `usage`. */
+  more?: { label: string; usage: string }[];
   descriptions: SheetDescription[];
 }
 

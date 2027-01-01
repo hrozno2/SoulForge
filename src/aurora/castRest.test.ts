@@ -142,6 +142,6 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("on the full content", () => {
     for (const s of slots) ch = { ...ch, selections: { ...ch.selections, [s.key]: [s.options.find((o) => /Harness/.test(o.name))!.id] } };
     const r = resolve(ch, reg());
     const row = buildFillData(r, buildSheet(r)).featureList.filter((f) => /Harness/.test(f.name));
-    expect(row.map((f) => f.usage)).toEqual(["2/Long Rest and 1/Long Rest"]);
+    expect(row.map((f) => f.usage)).toEqual(["Cleric 2/Long Rest and Paladin 1/Long Rest"]);
   });
 });

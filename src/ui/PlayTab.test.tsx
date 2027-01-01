@@ -107,3 +107,21 @@ it("assuming a Wild Shape spends a use and shows the druid's limit; a potion is 
   expect(p.ch().play.wildShape?.name).toBe("Giant Eagle");
   expect(Object.values(p.ch().play.featureUses)).toEqual([1]);
 });
+
+it("a 2014 Cleric and Paladin have one Channel Divinity counter, and using an effect spends it", async () => {
+  const reg = loadContentSet("", "srd-5.1");
+  const ch = one(reg, "Cleric", 6);
+  const paladin = reg.ofType("Class").find((c) => c.name === "Paladin")!.id;
+  const p = await play(reg, { ...ch, classes: [...ch.classes, { classId: paladin, level: 3 }] });
+  await p.click(p.button(/^Features & Traits$/));
+  const rows = [...p.el.querySelectorAll(".feature-row")].filter(
+    (x) => x.querySelector(".feature-head b")?.textContent === "Channel Divinity",
+  );
+  expect(rows.flatMap((x) => [...x.querySelectorAll(".pip")])).toHaveLength(2);
+  expect(rows.some((x) => /Shares its uses with Cleric/.test(x.textContent ?? ""))).toBe(true);
+  const turn = [...p.el.querySelectorAll(".feature-row")].find((x) =>
+    /Turn Undead/.test(x.querySelector(".feature-head b")?.textContent ?? ""),
+  )!;
+  await p.click(p.button(/^Use/, turn));
+  expect(Object.values(p.ch().play.featureUses)).toEqual([1]);
+});

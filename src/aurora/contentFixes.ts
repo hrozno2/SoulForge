@@ -4,6 +4,7 @@
  * on any new finding that is neither fixed here nor accepted in LINT_ACCEPTED.
  */
 import { ITEM_UNLOCKED } from "./bearer";
+import { giantsBane } from "./giantsBane";
 import type { AElement, ARule } from "./types";
 
 /** IDs written wrongly where a requirement names them: the wrong ID never matches, so the rule silently fails. */
@@ -56,6 +57,8 @@ const AURA_OF_PROTECTION = ["strength", "dexterity", "constitution", "intelligen
   value: "aura of protection:save bonus",
 }));
 export const STATS_ADD: Record<string, { name: string; value: string; bonus?: string }[]> = {
+  // "The shard can't raise your Strength score above 22": past 20, as Aurora's own entry has it.
+  ID_5ET_ITEM_KFTGV_SHARD_OF_XELUAN: [{ name: "strength:max:extra", value: "2" }],
   // "You add a d10 to your initiative" (2014), "1d10 to your Initiative rolls" (2024): the content has the text only.
   ID_WOTC_DMG_MAGIC_ITEM_SWORD_OF_KAS: [{ name: "initiative:d10", value: "1" }],
   ID_WOTC_DMG24_MAGIC_ITEM_SWORD_OF_KAS: [{ name: "initiative:d10", value: "1" }],
@@ -236,6 +239,7 @@ export function applyContentFixes(el: AElement): void {
   }
   for (const g of own(GRANTS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "grant" && r.id === g.id)) el.rules = [...el.rules, { kind: "grant", ...g }];
+  if (/^(?:Magic Item|Weapon)$/.test(el.type)) el.rules = giantsBane(el.description, el.rules);
   const add = own(SPELL_LIST_ADD, el.id);
   if (add) el.supports = [...el.supports, ...add.filter((c) => !el.supports.includes(c))];
   el.rules = el.rules.map((r) => ("requirements" in r && r.requirements ? { ...r, requirements: fixReq(r.requirements) } : r));

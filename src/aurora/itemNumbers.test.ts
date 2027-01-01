@@ -76,6 +76,15 @@ const load = (set: "5etools" | "aurora") =>
         loop: "ID_5ET_ITEM_AI_DIMENSIONAL_LOOP",
         monk: "ID_5ET_CLASS_PHB_MONK",
         monk24: "ID_5ET_CLASS_XPHB_MONK",
+        gauntlets: "ID_5ET_ITEM_DMG_GAUNTLETS_OF_OGRE_POWER",
+        gauntlets24: "ID_5ET_ITEM_XDMG_GAUNTLETS_OF_OGRE_POWER",
+        hill: "ID_5ET_ITEM_DMG_BELT_OF_HILL_GIANT_STRENGTH",
+        hill24: "ID_5ET_ITEM_XDMG_BELT_OF_HILL_GIANT_STRENGTH",
+        cloud24: "ID_5ET_ITEM_XDMG_BELT_OF_CLOUD_GIANT_STRENGTH",
+        storm: "ID_5ET_ITEM_DMG_BELT_OF_STORM_GIANT_STRENGTH",
+        storm24: "ID_5ET_ITEM_XDMG_BELT_OF_STORM_GIANT_STRENGTH",
+        hammer: "ID_5ET_ITEM_DMG_HAMMER_OF_THUNDERBOLTS",
+        hammer24: "ID_5ET_ITEM_XDMG_WARHAMMER_OF_THUNDERBOLTS",
         snicker: "ID_5ET_ITEM_WBTW_SNICKER_SNACK",
       })
     : world(loadContentSet(FOLDER, "aurora"), {
@@ -104,6 +113,15 @@ const load = (set: "5etools" | "aurora") =>
         loop: "ID_WOTC_ACQINC_MAGIC_ITEM_DIMENSIONAL_LOOP",
         monk: "ID_WOTC_PHB_CLASS_MONK",
         monk24: "ID_WOTC_PHB24_CLASS_MONK",
+        gauntlets: "ID_WOTC_DMG_MAGIC_ITEM_GAUNTLETS_OF_OGRE_POWER",
+        gauntlets24: "ID_WOTC_DMG24_MAGIC_ITEM_GAUNTLETS_OF_OGRE_POWER",
+        hill: "ID_WOTC_DMG_MAGIC_ITEM_BELT_OF_HILL_GIANT_STRENGTH",
+        hill24: "ID_WOTC_DMG24_MAGIC_ITEM_BELT_OF_HILL_GIANT_STRENGTH",
+        cloud24: "ID_WOTC_DMG24_MAGIC_ITEM_BELT_OF_CLOUD_GIANT_STRENGTH",
+        storm: "ID_WOTC_DMG_MAGIC_ITEM_BELT_OF_STORM_GIANT_STRENGTH",
+        storm24: "ID_WOTC_DMG24_MAGIC_ITEM_BELT_OF_STORM_GIANT_STRENGTH",
+        hammer: "ID_WOTC_DMG_MAGIC_ITEM_HAMMER_OF_THUNDERBOLTS",
+        hammer24: "ID_WOTC_DMG24_MAGIC_ITEM_HAMMER_OF_THUNDERBOLTS",
         snicker: "ID_WOTC_WBW_MAGIC_ITEM_SNICKER_SNACK",
       });
 
@@ -144,6 +162,36 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
       const { sheet } = look(["snicker", { id: "PHB_GREATSWORD", equipped: false, attuned: false }], { charisma: 18 });
       expect(sheet.attacksCarried.find((x) => x.name === "Greatsword")).toMatchObject({ bonus: 2, damage: "2d6" });
     });
+  });
+
+  describe("the Hammer of Thunderbolts", () => {
+    const strength = (items: Item[], own = 16) => look(items, { strength: own }).sheet.abilities.find((a) => a.id === "strength")!.score;
+    it("2014: +4 with a belt of giant strength and gauntlets of ogre power, past 20 and up to 30", () => {
+      expect(strength(["hammer"])).toBe(16);
+      expect(strength(["hammer", "hill"])).toBe(21);
+      expect(strength(["hammer", "gauntlets"])).toBe(19);
+      expect(strength(["hammer", "hill", "gauntlets"])).toBe(25);
+      expect(strength(["hammer", "storm", "gauntlets"])).toBe(30);
+      expect(strength(["hammer", { id: "hill", attuned: false }, "gauntlets"])).toBe(19);
+      expect(strength(["hammer", "hill24", "gauntlets24"]), "the other edition's").toBe(25);
+    });
+    it("2024: the belt or the gauntlets give 4 more, up to 30, and nothing on the bearer's own score", () => {
+      expect(strength(["hammer24"])).toBe(16);
+      expect(strength(["hammer24", "gauntlets24"])).toBe(23);
+      expect(strength(["hammer24", "gauntlets24"], 20)).toBe(23);
+      expect(strength(["hammer24", "hill24"])).toBe(25);
+      expect(strength(["hammer24", "cloud24"])).toBe(30);
+      expect(strength(["hammer24", "storm24", "gauntlets24"])).toBe(30);
+      expect(strength(["hammer24", "hill"]), "the other edition's").toBe(25);
+      expect(strength([{ id: "hammer24", attuned: false }, "hill24"])).toBe(21);
+      if (set === "5etools") expect(strength(["XDMG_MAUL_OF_THUNDERBOLTS", "hill24"])).toBe(25);
+    });
+  });
+
+  it("the Shard of Xeluan raises Strength by 4, to no more than 22", () => {
+    const shard = set === "aurora" ? "ID_WOTC_KFTGV_MAGIC_ITEM_SHARD_OF_XELUAN" : "KFTGV_SHARD_OF_XELUAN";
+    const strength = (own: number) => look([shard], { strength: own }).sheet.abilities.find((a) => a.id === "strength")!.score;
+    expect([14, 17, 20].map(strength)).toEqual([18, 21, 22]);
   });
 
   describe("a death saving throw", () => {

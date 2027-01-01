@@ -174,6 +174,8 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("what the text gives beside the nu
       for (const rule of el.rules) {
         const ability = el.origin === "5etools" && rule.kind === "stat" && /^(\w+):score:set$/.exec(rule.name)?.[1];
         if (!ability || !/^(?:Magic Item|Item|Armor|Weapon)$/.test(el.type)) continue;
+        // 4 more than a belt's or the gauntlets' own score (src/aurora/giantsBane.ts).
+        if (/ of Thunderbolts$/.test(el.name)) continue;
         const said = [
           ...words(el.description).matchAll(new RegExp(`\\b(?:your )?${ability}(?: score)? (?:becomes|is|changes to) (\\d+)`, "gi")),
         ].map((m) => Number(m[1]));

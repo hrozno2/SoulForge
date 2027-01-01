@@ -32,6 +32,14 @@ describe("which clauses of an item's text last", () => {
     "<p>If you have slain a giant, you gain the following benefits:</p><ul><li>You have a +1 bonus to AC.</li></ul>",
     "<table><tr><td>1</td><td>You have a +1 bonus to AC.</td></tr></table>",
   ])("%s does not", (html) => expect(standing(html)).not.toMatch(/\+1 bonus to AC/));
+
+  it("a property named after one that costs charges stands on its own, one that lasts a while does not", () => {
+    expect(standing("<p>You can expend 2 charges to call a hat. In addition, you have a cap. You can also speak Hattish.</p>")).toBe(
+      "In addition / you have a cap. / You can also speak Hattish.",
+    );
+    expect(standing("<p>As an action, you wake the hat for 1 minute. In addition, you have a cap.</p>")).toBe("");
+    expect(standing("<p>You can expend 2 charges to grow. You have a cap.</p>")).toBe("");
+  });
 });
 
 describe.skipIf(!process.env.SOULFORGE_RULES)("what the text gives beside the numbers", () => {

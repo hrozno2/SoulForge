@@ -70,6 +70,12 @@ const NO_CONDITION = new RegExp(
 const CONDITION =
   /\b(?:when|whenever|until|if|while|unless|during|once|first time|next|against|made to|each of your turns|each turn|every (?:two|other)|within \d+|allies|ally|creatures?|riders?|mount|target|must|centered on|(?:in|while underwater|while in) (?:an area of |that )?(?:dim light|bright light|darkness|sunlight)|becomes? (?:an? )?\+\d|for (?:the duration|(?:up to )?(?:\d+|one|ten) (?:minute|hour|round)s?)|as an? (?:bonus |magic |free )?action|can (?:use|expend|choose))\b/i;
 
+/** A property that lasts only for a while once it is on, which a sentence after it still may speak of. */
+const FOR_A_WHILE =
+  /\b(?:for (?:the duration|(?:up to )?(?:\d+|one|ten|an?|1d\d+) (?:minute|hour|round|day|turn)s?)|until|while|lasts?|end of|ends)\b/i;
+/** A sentence that goes on to another property of the item: "In addition, you have ...", "You can also speak ...". */
+const ANOTHER = /^(?:(?:in addition|additionally),(?! you can\b)|you can also\b)/i;
+
 const words = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
@@ -136,14 +142,19 @@ export function itemSentences(html: string): ItemSentence[] {
     }
     if (!b.text) continue;
     last = b;
-    let on: boolean = passages || (b.item ? list : transferred);
+    const before: boolean = passages || (b.item ? list : transferred);
+    let on: boolean = before;
+    let whileOn: boolean = false;
     if (!b.item) list = false;
     for (const whole of b.text.split(/(?<=[.!?:])\s+/)) {
+      // "You can expend 2 charges to .... In addition, you have resistance to fire damage": a property of its own.
+      if (on && !before && !whileOn && ANOTHER.test(whole)) on = false;
       // "If you help slay ..., you gain ..., and you ...": the opening condition is every clause's.
       let opening = false;
       for (const s of whole.split(CLAUSE)) {
         // Taking an ioun stone off its orbit turns nothing on.
         if (TURNED_ON.test(s) && !/\bseize and stow\b/i.test(s)) on = true;
+        if (on && FOR_A_WHILE.test(s.replace(IN_USE, " "))) whileOn = true;
         if (/\btransfer\b/i.test(s)) transferred = true;
         const rest = s.replace(IN_USE, " ").replace(NO_CONDITION, " ");
         const condition = CONDITION.test(rest);

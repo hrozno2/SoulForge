@@ -1502,10 +1502,6 @@ export function defensesOf(r: Resolved): SheetData["defenses"] {
 }
 
 /** The unarmed strike as the character makes it, from the content's stats (Martial Arts die, Unarmed Fighting). */
-/**
- * Attacks features give (the mechanics table): natural weapons use the unarmed strike's ability and bonuses; a
- * weapon of the feature's own (Psychic Blades) is finesse, so the better of Strength and Dexterity.
- */
 /** The line of an attack an item gives (src/aurora/itemAttacks.ts). `die` is a monk's where that is larger. */
 function itemAttackLine(r: Resolved, el: AElement, at: NonNullable<AElement["attacks"]>[number], die: string): AttackLine {
   const s = r.stats;
@@ -1525,14 +1521,20 @@ function itemAttackLine(r: Resolved, el: AElement, at: NonNullable<AElement["att
   const kind = at.ranged ? "ranged" : "melee";
   const named = canonicalName(at.name);
   const extra = mod + s.get(`${kind}:damage`) + s.get("damage") + s.get(`${named}:damage`);
+  // Archery is for "ranged weapons" (both Player's Handbooks): a shield that is thrown is none.
+  const ofKind = s.parts(`${kind}:attack`).reduce((n, p) => n + (/\barchery$/i.test(p.from) ? 0 : p.value), 0);
   return {
     ...line,
-    bonus: mod + (trained ? s.get("proficiency") : 0) + s.get(`${kind}:attack`) + s.get("attack") + s.get(`${named}:attack`),
+    bonus: mod + (trained ? s.get("proficiency") : 0) + ofKind + s.get("attack") + s.get(`${named}:attack`),
     damage: `${die}${extra ? signed(extra) : ""}`,
     notes: [trained ? "" : "not proficient", at.notes].filter(Boolean).join("; "),
   };
 }
 
+/**
+ * Attacks features give (the mechanics table): natural weapons use the unarmed strike's ability and bonuses; a
+ * weapon of the feature's own (Psychic Blades) is finesse, so the better of Strength and Dexterity.
+ */
 function featureAttacks(r: Resolved): AttackLine[] {
   const s = r.stats;
   // Attacks the content states as data (5e.tools' Foundry activities): ability as given; none means Strength or

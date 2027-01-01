@@ -246,6 +246,17 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
       expect(attack("boomerang", { dexterity: 16 })).toEqual(["5 | 1d6+3 | slashing | range 20/60 | "]);
       expect(attack("sharp", { dexterity: 16 })).toEqual(["5 | 1d8 | force | range 120 | "]);
     });
+    it("the Archery fighting style, which is for ranged weapons, does not help a thrown shield", () => {
+      const styles =
+        set === "aurora"
+          ? ["ID_WOTC_PHB_CLASS_FEATURE_FIGHTINGSTYLE_ARCHERY", "ID_WOTC_PHB24_FEAT_ARCHERY"]
+          : ["ID_5ET_OPT_PHB_ARCHERY", "ID_5ET_FEAT_XPHB_ARCHERY"];
+      for (const style of styles) {
+        const r = resolve({ ...person(["boomerang"], { dexterity: 16 }), extras: [style] }, reg);
+        expect(r.stats.get("ranged:attack"), style).toBe(2);
+        expect(buildSheet(r).attacks.find((a) => a.name === "Boomerang Shield")!.bonus, style).toBe(5);
+      }
+    });
     it("is not proficient for who has no training with shields", () => {
       const ch = person(["boomerang"], { cls: "wizard", dexterity: 16 });
       const line = buildSheet(resolve(ch, reg)).attacks.find((a) => a.name === "Boomerang Shield");

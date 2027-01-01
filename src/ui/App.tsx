@@ -28,6 +28,7 @@ import { StartTab, missingContent } from "./StartTab";
 import { LaunchIntro, launchReady } from "./LaunchIntro";
 import { outdatedFiveTools } from "../aurora/content";
 import { DetailPanel } from "./DetailPanel";
+import { RestUndoProvider } from "./RestUndo";
 import { UpdateBanner } from "./UpdateBanner";
 import { DicePanel, setRollContext } from "./Dice";
 import { characterRules } from "../aurora/edition";
@@ -1033,32 +1034,34 @@ export function App() {
                   )}
                 </div>
               )}
-              <ErrorBoundary key={`${tab}:${id}`} scope={TABS.find(([k]) => k === tab)?.[1] ?? "This screen"}>
-                <Suspense fallback={<p className="muted">Loading...</p>}>
-                  {tab === "start" && (
-                    <StartTab
-                      currentId={id}
-                      onOpen={open}
-                      onReplaced={(nid, ch) => {
-                        open(nid, ch, true);
-                        setTab("start");
-                      }}
-                      onNew={() => open(uid(), { ...newCharacter(), checkedWith: APP_VERSION })}
-                      onRandom={random}
-                      contentReady={content.ready}
-                      sourceCount={content.sources.length}
-                      goContent={() => setTab("content")}
-                      onImportForeign={importForeign}
-                      reg={content.reg}
-                    />
-                  )}
-                  {tab === "build" && <BuildBoard r={r} ch={character} set={set} />}
-                  {tab === "manage" && <ManageTab r={r} ch={character} set={set} onDetail={setDetail} />}
-                  {tab === "play" && <PlayTab r={r} ch={character} set={set} />}
-                  {tab === "sheet" && <SheetTab r={r} ch={character} set={set} />}
-                  {tab === "content" && <ContentTab content={content} onDetail={setDetail} r={r} set={set} />}
-                </Suspense>
-              </ErrorBoundary>
+              <RestUndoProvider id={id} ch={character} set={set} held={!!heldElsewhere} onRest={() => setNotesHint("")}>
+                <ErrorBoundary key={`${tab}:${id}`} scope={TABS.find(([k]) => k === tab)?.[1] ?? "This screen"}>
+                  <Suspense fallback={<p className="muted">Loading...</p>}>
+                    {tab === "start" && (
+                      <StartTab
+                        currentId={id}
+                        onOpen={open}
+                        onReplaced={(nid, ch) => {
+                          open(nid, ch, true);
+                          setTab("start");
+                        }}
+                        onNew={() => open(uid(), { ...newCharacter(), checkedWith: APP_VERSION })}
+                        onRandom={random}
+                        contentReady={content.ready}
+                        sourceCount={content.sources.length}
+                        goContent={() => setTab("content")}
+                        onImportForeign={importForeign}
+                        reg={content.reg}
+                      />
+                    )}
+                    {tab === "build" && <BuildBoard r={r} ch={character} set={set} />}
+                    {tab === "manage" && <ManageTab r={r} ch={character} set={set} onDetail={setDetail} />}
+                    {tab === "play" && <PlayTab r={r} ch={character} set={set} />}
+                    {tab === "sheet" && <SheetTab r={r} ch={character} set={set} />}
+                    {tab === "content" && <ContentTab content={content} onDetail={setDetail} r={r} set={set} />}
+                  </Suspense>
+                </ErrorBoundary>
+              </RestUndoProvider>
             </div>
             {showDetail && <DetailPanel el={detail} />}
           </main>

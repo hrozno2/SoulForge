@@ -58,6 +58,7 @@ import { RollChips, spellRolls } from "./RollChips";
 import type { DcContext } from "./rollInfo";
 import { isAvailable, usedAfterClick } from "./pips";
 import { CompanionCard } from "./ManageTab";
+import { RestNotice, useTakeRest } from "./RestUndo";
 import { formStats } from "../aurora/forms";
 import type { SetCharacter } from "./Slots";
 import { skillName } from "../aurora/skillName";
@@ -496,8 +497,9 @@ function useRests(r: Resolved, ch: Character, sheet: SheetData, set: SetCharacte
       });
     });
   };
-  const shortRest = () => set((c) => restShort(c, sheet));
-  const longRest = () => set((c) => restLong(c, sheet, rules));
+  const takeRest = useTakeRest(set);
+  const shortRest = () => takeRest("short", (c) => restShort(c, sheet));
+  const longRest = () => takeRest("long", (c) => restLong(c, sheet, rules));
   return { spendHitDie, shortRest, longRest, left, dieSize, hp, hpMax, dice };
 }
 
@@ -1686,6 +1688,8 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
           </button>
         </div>
       </header>
+      {/* Outside the header: a filter there (calm colours) would hold a fixed message inside it. */}
+      <RestNotice />
       {/* Experience and hit points (moved here from Manage, C2): XP set or added, and the hit point dialog. */}
       {xpOpen && (
         <div className="row xp-edit">

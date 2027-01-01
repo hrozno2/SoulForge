@@ -5,6 +5,7 @@
  */
 import { ITEM_UNLOCKED } from "./bearer";
 import { giantsBane } from "./giantsBane";
+import { itemAttacks } from "./itemAttacks";
 import type { AElement, ARule } from "./types";
 
 /** IDs written wrongly where a requirement names them: the wrong ID never matches, so the rule silently fails. */
@@ -240,6 +241,10 @@ export function applyContentFixes(el: AElement): void {
   for (const g of own(GRANTS_ADD, el.id) ?? [])
     if (!el.rules.some((r) => r.kind === "grant" && r.id === g.id)) el.rules = [...el.rules, { kind: "grant", ...g }];
   if (/^(?:Magic Item|Weapon)$/.test(el.type)) el.rules = giantsBane(el.description, el.rules);
+  if (!el.attacks?.length) {
+    const attacks = itemAttacks(el);
+    if (attacks.length) el.attacks = attacks;
+  }
   const add = own(SPELL_LIST_ADD, el.id);
   if (add) el.supports = [...el.supports, ...add.filter((c) => !el.supports.includes(c))];
   el.rules = el.rules.map((r) => ("requirements" in r && r.requirements ? { ...r, requirements: fixReq(r.requirements) } : r));

@@ -156,6 +156,13 @@ export interface AElement {
     orAbility?: string;
     /** The ability of the damage roll where it is not the attack roll's (the 2025 Dhampir's bite: an Unarmed Strike with Constitution damage). */
     damageAbility?: string;
+    /** An item's own attack bonus (Ring of the Ram, +7): nothing of the bearer's is added to it, nor to the damage. */
+    bonus?: number;
+    /** A spell attack: no modifier on the damage, and no bonus to weapon attacks. */
+    spell?: boolean;
+    /** The training it takes to be proficient with an item's attack ("weapon:simple", "armor:shield": engine/concepts.ts); absent: everyone is. */
+    needs?: string;
+    notes?: string;
     /** What the text says of the weapon, for the line's properties: "simple, range 90/300", "simple, reach". */
     properties?: string;
   }[];

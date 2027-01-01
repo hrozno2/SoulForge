@@ -1506,6 +1506,33 @@ export function defensesOf(r: Resolved): SheetData["defenses"] {
  * Attacks features give (the mechanics table): natural weapons use the unarmed strike's ability and bonuses; a
  * weapon of the feature's own (Psychic Blades) is finesse, so the better of Strength and Dexterity.
  */
+/** The line of an attack an item gives (src/aurora/itemAttacks.ts). `die` is a monk's where that is larger. */
+function itemAttackLine(r: Resolved, el: AElement, at: NonNullable<AElement["attacks"]>[number], die: string): AttackLine {
+  const s = r.stats;
+  const modifier = (a: string) => s.get(`${a === "dex" ? "dexterity" : "strength"}:modifier`);
+  const line = {
+    id: `data-${el.id}-${at.name}`,
+    auto: true,
+    name: at.name,
+    damageType: at.damageType,
+    properties: at.properties ?? "",
+  };
+  if (at.bonus !== undefined) return { ...line, bonus: at.bonus, damage: die, notes: at.notes ?? "" };
+  const mod = at.ability && !at.orAbility ? modifier(at.ability) : Math.max(modifier("str"), modifier("dex"));
+  if (at.spell)
+    return { ...line, bonus: mod + s.get("proficiency") + s.spellBonus("attack", "dexterity"), damage: die, notes: at.notes ?? "" };
+  const trained = !at.needs || r.active.some((a) => conceptOf(a.el) === at.needs);
+  const kind = at.ranged ? "ranged" : "melee";
+  const named = canonicalName(at.name);
+  const extra = mod + s.get(`${kind}:damage`) + s.get("damage") + s.get(`${named}:damage`);
+  return {
+    ...line,
+    bonus: mod + (trained ? s.get("proficiency") : 0) + s.get(`${kind}:attack`) + s.get("attack") + s.get(`${named}:attack`),
+    damage: `${die}${extra ? signed(extra) : ""}`,
+    notes: [trained ? "" : "not proficient", at.notes].filter(Boolean).join("; "),
+  };
+}
+
 function featureAttacks(r: Resolved): AttackLine[] {
   const s = r.stats;
   // Attacks the content states as data (5e.tools' Foundry activities): ability as given; none means Strength or
@@ -1539,6 +1566,10 @@ function featureAttacks(r: Resolved): AttackLine[] {
       if (seenAttacks.has(same)) continue;
       seenAttacks.add(same);
       seenNames.add(at.name.toLowerCase());
+      if (/^(?:Magic Item|Item|Armor)$/.test(a.el.type)) {
+        fromData.push(itemAttackLine(r, a.el, at, at.properties?.startsWith("simple") && !at.ranged ? monkDie(at.die) : at.die));
+        continue;
+      }
       const scale = at.dieFormula?.faces ?? "";
       const strike = !at.ranged && at.ability !== "spellcasting" && /\bunarmed strikes?\b/i.test(a.el.description.replace(/<[^>]+>/g, " "));
       // The unarmed strikes of a Monk's feature (Flurry of Blows, Empowered Strikes, Elemental Attunement) are the

@@ -85,6 +85,15 @@ const load = (set: "5etools" | "aurora") =>
         storm24: "ID_5ET_ITEM_XDMG_BELT_OF_STORM_GIANT_STRENGTH",
         hammer: "ID_5ET_ITEM_DMG_HAMMER_OF_THUNDERBOLTS",
         hammer24: "ID_5ET_ITEM_XDMG_WARHAMMER_OF_THUNDERBOLTS",
+        ram: "ID_5ET_ITEM_DMG_RING_OF_THE_RAM",
+        ram24: "ID_5ET_ITEM_XDMG_RING_OF_THE_RAM",
+        arm: "ID_5ET_ITEM_ERLW_ARCANE_PROPULSION_ARM",
+        claws: "ID_5ET_ITEM_POTA_CLAWS_OF_THE_UMBER_HULK",
+        delver: "ID_5ET_ITEM_BGG_DELVER_S_CLAWS",
+        boomerang: "ID_5ET_ITEM_BMT_BOOMERANG_SHIELD",
+        sharp: "ID_5ET_ITEM_BMT_CARD_SHARP_S_DECK",
+        tentacles: "ID_5ET_ITEM_DMG_TENTACLE_ROD",
+        wizard: "ID_5ET_CLASS_PHB_WIZARD",
         snicker: "ID_5ET_ITEM_WBTW_SNICKER_SNACK",
       })
     : world(loadContentSet(FOLDER, "aurora"), {
@@ -122,12 +131,21 @@ const load = (set: "5etools" | "aurora") =>
         storm24: "ID_WOTC_DMG24_MAGIC_ITEM_BELT_OF_STORM_GIANT_STRENGTH",
         hammer: "ID_WOTC_DMG_MAGIC_ITEM_HAMMER_OF_THUNDERBOLTS",
         hammer24: "ID_WOTC_DMG24_MAGIC_ITEM_HAMMER_OF_THUNDERBOLTS",
+        ram: "ID_WOTC_DMG_MAGIC_ITEM_RING_OF_THE_RAM",
+        ram24: "ID_WOTC_DMG24_MAGIC_ITEM_RING_OF_THE_RAM",
+        arm: "ID_WOTC_ERLW_MAGIC_ITEM_ARCANE_PROPULSION_ARM",
+        claws: "ID_WOTC_POTA_MAGIC_ITEM_CLAWS_OF_THE_UMBER_HULK",
+        delver: "ID_WOTC_GOTG_MAGIC_ITEM_DELVERS_CLAWS",
+        boomerang: "ID_WOTC_BOMT_MAGIC_ITEM_BOOMERANG_SHIELD",
+        sharp: "ID_WOTC_BOMT_MAGIC_ITEM_CARD_SHARPS_DECK",
+        tentacles: "ID_WOTC_DMG_MAGIC_ITEM_TENTACLE_ROD",
+        wizard: "ID_WOTC_PHB_CLASS_WIZARD",
         snicker: "ID_WOTC_WBW_MAGIC_ITEM_SNICKER_SNACK",
       });
 
 describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
   if (!C) return;
-  const { look, reg } = load(set);
+  const { look, person, reg } = load(set);
 
   describe("a dragon mask", () => {
     const defenses = (items: Item[], race = "human") => {
@@ -192,6 +210,61 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
     const shard = set === "aurora" ? "ID_WOTC_KFTGV_MAGIC_ITEM_SHARD_OF_XELUAN" : "KFTGV_SHARD_OF_XELUAN";
     const strength = (own: number) => look([shard], { strength: own }).sheet.abilities.find((a) => a.id === "strength")!.score;
     expect([14, 17, 20].map(strength)).toEqual([18, 21, 22]);
+  });
+
+  describe("an attack an item gives", () => {
+    const attack = (item: Item, who: Record<string, unknown> = { strength: 16, dexterity: 12 }) =>
+      look([item], who)
+        .sheet.attacks.filter((a) => a.name !== "Unarmed Strike")
+        .map((a) => [a.bonus, a.damage, a.damageType.toLowerCase(), a.properties, a.notes].join(" | "));
+    it("the Ring of the Ram's is +7, whoever wears it", () => {
+      const line = "7 | 2d10 | force | range 60 | 1 to 3 charges: the damage and a push of 5 feet for each";
+      for (const ring of ["ram", "ram24"]) {
+        expect(attack(ring), ring).toEqual([line]);
+        expect(attack(ring, { strength: 20, dexterity: 20, level: 20 }), ring).toEqual([line]);
+        expect(attack({ id: ring, attuned: false }), ring).toEqual([]);
+      }
+      expect(attack("tentacles")).toEqual(["9 | 1d6 | bludgeoning | reach 15 | three tentacles, an attack with each"]);
+    });
+    it("a weapon that is worn is swung with Strength, or Dexterity where it has finesse", () => {
+      expect(attack("arm")).toEqual(["5 | 1d8+3 | force | thrown (20/60) | "]);
+      expect(attack("claws")).toEqual(["5 | 1d8+3 | slashing |  | "]);
+      expect(attack("delver")).toEqual(["5 | 1d4+3 | slashing | simple, finesse, light | "]);
+      expect(attack("delver", { strength: 8, dexterity: 16 })).toEqual(["5 | 1d4+3 | slashing | simple, finesse, light | "]);
+    });
+    it("a shield and a card that are thrown", () => {
+      expect(attack("boomerang")).toEqual(["5 | 1d6+3 | slashing | range 20/60 | "]);
+      expect(attack("boomerang", { dexterity: 16 })).toEqual(["5 | 1d6+3 | slashing | range 20/60 | "]);
+      expect(attack("sharp", { dexterity: 16 })).toEqual(["5 | 1d8 | force | range 120 | "]);
+    });
+    it("is not proficient for who has no training with shields", () => {
+      const ch = person(["boomerang"], { cls: "wizard", dexterity: 16 });
+      const line = buildSheet(resolve(ch, reg)).attacks.find((a) => a.name === "Boomerang Shield");
+      expect(line).toMatchObject({ bonus: 3, notes: "not proficient" });
+    });
+    /** A new name here is an item to read against its text. */
+    it("the reviewed list of items that give one is whole", () => {
+      const items = reg
+        .all()
+        .filter((e) => /^(?:Magic Item|Item|Armor)$/.test(e.type))
+        .flatMap((e) => (e.attacks ?? []).map((a) => `${e.name}: ${a.bonus ?? (a.ability || "finesse")} ${a.die} ${a.damageType}`));
+      const both = [
+        "Arcane Propulsion Arm: str 1d8 force",
+        "Boomerang Shield: str 1d6 slashing",
+        "Card Sharp's Deck: dex 1d8 force",
+        "Claws of the Umber Hulk: str 1d8 slashing",
+        "Deck of Wild Cards: dex 1d4 slashing",
+        "Delver's Claws: finesse 1d4 slashing",
+        "Ring of the Ram: 7 2d10 force",
+        "Tentacle Rod: 9 1d6 bludgeoning",
+        "Tentacle Rod: 9 1d6 psychic",
+      ];
+      const more =
+        set === "aurora"
+          ? ["Arcane Propulsion Armor: str 1d8 force", "Quaal’s Feather Token (Whip): 9 1d6+5 force"]
+          : ["Quaal's Feather Token, Whip: 9 1d6+5 force"];
+      expect([...new Set(items)].sort()).toEqual([...both, ...more].sort());
+    });
   });
 
   describe("a death saving throw", () => {

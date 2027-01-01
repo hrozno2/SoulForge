@@ -455,7 +455,10 @@ export async function purgeTrashed(id: string): Promise<void> {
   );
   // Deleted for good: what was kept to read it goes with it. Unless a character of this id is in the library (one a
   // restore put back while its deleted copy was still here, the audit of 2026-12-24): what is kept is that one's.
-  if (!(await wrap(tx.objectStore("characters").count(id)))) meta.delete(KEPT + id);
+  if (!(await wrap(tx.objectStore("characters").count(id)))) {
+    meta.delete(KEPT + id);
+    meta.delete(KEPT_TOLD + id);
+  }
   await finished;
 }
 
@@ -611,6 +614,7 @@ export const keptStore = {
       const db = await openDb();
       const tx = db.transaction("meta", "readwrite");
       tx.objectStore("meta").delete(KEPT + id);
+      tx.objectStore("meta").delete(KEPT_TOLD + id);
       await done(tx);
     } catch {
       /* nothing kept, or storage unavailable */

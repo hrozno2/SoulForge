@@ -147,6 +147,15 @@ describe("damage the player was told of and dismissed", () => {
     expect(await open()).toBe(note);
   });
 
+  it("is forgotten with a character deleted for good", async () => {
+    await saveCharacterRecord(rec("Bo"));
+    await metaStore.put("kept:Bo", broken);
+    await keptStore.dismissed("Bo", note);
+    await trashCharacter("Bo");
+    await purgeTrashed("Bo");
+    expect([await metaStore.get("kept:Bo"), await metaStore.get("told-kept:Bo")]).toEqual([undefined, undefined]);
+  });
+
   it("a dismissed report that does not speak of it leaves it to be named", async () => {
     await metaStore.put("kept:Bo", broken);
     await keptStore.dismissed("Bo", "Strength was missing");

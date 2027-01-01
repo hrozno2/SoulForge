@@ -112,5 +112,10 @@ describe.skipIf(!C)("Eldritch Adept on Aurora's content", () => {
       expect(ask(back).chosen).toEqual([sight.id]);
       expect(noPlaceKeys(back, resolve(back, reg))).toEqual([]);
     }
+    // One the player emptied stays empty through the export: the other form's pick does not come back.
+    const emptied: Character = { ...more, selections: { ...more.selections, [now.key]: [] } };
+    expect(ask(emptied).chosen).toEqual([]);
+    const again = importForeignCharacter(JSON.parse(JSON.stringify(exportFoundry(resolve(emptied, reg)))), reg)!.character;
+    expect(ask(again).chosen).toEqual([]);
   });
 });

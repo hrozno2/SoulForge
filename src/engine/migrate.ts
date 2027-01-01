@@ -14,6 +14,7 @@ import { resolve, type SelectSlot } from "../aurora/engine";
 import { ABILITY_IDS } from "../aurora/character";
 import { buildSheet, stripHtml } from "../aurora/sheet";
 import { itemWeight } from "../aurora/engine";
+import { mapUseKey } from "../aurora/counters";
 import type { ARegistry } from "../aurora/registry";
 import type { AElement } from "../aurora/types";
 import { conceptOf, nameKey } from "./concepts";
@@ -362,7 +363,10 @@ export function migrateToFiveTools(ch: Character, from: ARegistry, to: ARegistry
     favorites: (ch.favorites ?? []).map((f) => (from.get(f.ref) ? { ...f, ref: map(f.ref, false)! } : f)),
     play: {
       ...ch.play,
-      featureUses: Object.fromEntries(Object.entries(ch.play?.featureUses ?? {}).map(([k, v]) => [from.get(k) ? map(k, false)! : k, v])),
+      // A second limit ("ID#2") and a spell's free casts ("spell:ID") follow their element too: they were left behind.
+      featureUses: Object.fromEntries(
+        Object.entries(ch.play?.featureUses ?? {}).map(([k, v]) => [mapUseKey(k, (id) => (from.get(id) ? map(id, false)! : id)), v]),
+      ),
       ...(ch.play?.companionHp
         ? { companionHp: Object.fromEntries(Object.entries(ch.play.companionHp).map(([k, v]) => [from.get(k) ? map(k, false)! : k, v])) }
         : {}),

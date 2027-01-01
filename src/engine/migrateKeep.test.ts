@@ -58,3 +58,28 @@ describe("content 5e.tools has no version of", () => {
     expect(m.textKept).toEqual([{ name: "Find Vehicle", type: "Spell", text: "Find Vehicle text." }]);
   });
 });
+
+describe("uses spent", () => {
+  it("follow their feature or spell to its 5e.tools id, a second limit and a free cast too", () => {
+    const from = new ARegistry();
+    const to = new ARegistry();
+    const book = { source: "Player's Handbook" };
+    const five = [
+      el("ID_5ET_FEAT_PHB_LUCKY", "Lucky", "Feat", { ...book, origin: "5etools" }),
+      el("ID_5ET_SPELL_PHB_SLEEP", "Sleep", "Spell", { ...book, origin: "5etools" }),
+    ];
+    // The app reads the old side with both content sets loaded.
+    from.addElements([el("ID_WOTC_PHB_FEAT_LUCKY", "Lucky", "Feat", book), el("ID_WOTC_PHB_SPELL_SLEEP", "Sleep", "Spell", book), ...five]);
+    to.addElements(five);
+    from.build();
+    to.build();
+    const ch = newCharacter();
+    const featureUses = { ID_WOTC_PHB_FEAT_LUCKY: 1, "ID_WOTC_PHB_FEAT_LUCKY#2": 2, "spell:ID_WOTC_PHB_SPELL_SLEEP": 1, ID_OF_NOTHING: 1 };
+    expect(migrateToFiveTools({ ...ch, play: { ...ch.play, featureUses } }, from, to).ch.play.featureUses).toEqual({
+      ID_5ET_FEAT_PHB_LUCKY: 1,
+      "ID_5ET_FEAT_PHB_LUCKY#2": 2,
+      "spell:ID_5ET_SPELL_PHB_SLEEP": 1,
+      ID_OF_NOTHING: 1,
+    });
+  });
+});

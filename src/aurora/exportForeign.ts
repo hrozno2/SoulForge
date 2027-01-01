@@ -491,6 +491,10 @@ export function exportNotes(r: Resolved, format: "Foundry" | "Roll20"): string[]
     c.inventory.some((it) => it.twoHanded),
     `the two-handed grip: ${items((it) => it.twoHanded)}`,
   );
+  say(
+    c.inventory.some((it) => it.unlocked),
+    `what an item has unlocked: ${items((it) => it.unlocked)}`,
+  );
   say(roll20 && c.inventory.some((it) => it.container), `what items are kept in: ${items((it) => it.container)}`);
   say(roll20 && c.inventory.some((it) => it.attuned), `attunement: ${items((it) => it.attuned)}`);
   say(

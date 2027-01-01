@@ -271,6 +271,7 @@ function shapeFaults(c: Character): string[] {
     flag(x.equipped, `${at}.equipped`);
     flag(x.attuned, `${at}.attuned`);
     opt(flag)(x.twoHanded, `${at}.twoHanded`);
+    opt(flag)(x.unlocked, `${at}.unlocked`);
     for (const k of ["container", "label", "pending", "notes"]) opt(text)(x[k], `${at}.${k}`);
     opt(number)(x.magic, `${at}.magic`);
     opt((v, what) =>

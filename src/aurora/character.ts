@@ -59,6 +59,8 @@ export interface InvItem {
   attuned: boolean;
   /** Wielded with two hands, which uses the versatile damage of a weapon that has one. */
   twoHanded?: boolean;
+  /** Its bearer did the deed its text waits for ("if you help slay an air elemental ..."): what comes after counts. */
+  unlocked?: boolean;
   /** Uid of the container (storage) holding it. */
   container?: string;
   /** The item's own name when it differs from the base item, for example "Requital" for a +2 longsword. */
@@ -882,6 +884,8 @@ export function sanitizeCharacter(
       container: rest.container,
       magic: rest.magic,
       twoHanded: it.twoHanded === undefined ? undefined : yes(it.twoHanded, "inventory", `${name}: whether it is held in two hands`),
+      // Written only for an item whose switch was used: an entry without it stays without it.
+      ...(it.unlocked === undefined ? {} : { unlocked: yes(it.unlocked, "inventory", `${name}: whether its later benefits are unlocked`) }),
       custom: customOf(it.custom, name),
     };
   }) as InvItem[];

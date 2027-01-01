@@ -44,9 +44,10 @@ function tokenize(src: string): string[] {
     } else if (c === "&" && src[i + 1] === "&") {
       out.push(",");
       i += 2;
-    } else if (c === "|" && src[i + 1] === "|") {
+    } else if (c === "|") {
+      // One bar means the same: a handful of Aurora's requirements are written so, and only their first id was read.
       out.push("||");
-      i += 2;
+      i += src[i + 1] === "|" ? 2 : 1;
     } else if ("(),!".includes(c)) {
       out.push(c);
       i++;

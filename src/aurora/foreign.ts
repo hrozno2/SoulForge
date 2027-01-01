@@ -691,8 +691,8 @@ class Importer {
   ownRest(uidIn: unknown): Partial<InvItem> {
     const was = typeof uidIn === "string" ? this.own?.inventory.find((x) => x.uid === uidIn) : undefined;
     if (!was) return {};
-    const { twoHanded, container, pending, notes } = was;
-    return JSON.parse(JSON.stringify({ uid: this.freeUid(was.uid), twoHanded, container, pending, notes })) as Partial<InvItem>;
+    const { twoHanded, unlocked, container, pending, notes } = was;
+    return JSON.parse(JSON.stringify({ uid: this.freeUid(was.uid), twoHanded, unlocked, container, pending, notes })) as Partial<InvItem>;
   }
   /** An entry number no item has yet: an item copied in the other program carries the same one twice. */
   private freeUid(want: string): string {

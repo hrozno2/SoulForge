@@ -155,6 +155,7 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
       qty: Math.max(1, Math.round(Number(g.quantity)) || 1),
       equipped: !!g.equipped,
       attuned: !!g.attuned,
+      ...(g.unlocked ? { unlocked: true } : {}),
       ...(el ? {} : { custom: { name: g.name, description: typeof g.text === "string" ? g.text : "" } }),
     });
   }

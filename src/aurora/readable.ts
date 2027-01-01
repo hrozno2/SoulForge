@@ -49,7 +49,7 @@ export interface ReadableCharacter {
     spells: { name: string; book: string; level: number; prepared: boolean; always: boolean; text: string }[];
   }[];
   features: { name: string; kind: string; source: string; text: string }[];
-  gear: { name: string; book: string; quantity: number; equipped: boolean; attuned: boolean; text: string }[];
+  gear: { name: string; book: string; quantity: number; equipped: boolean; attuned: boolean; unlocked?: true; text: string }[];
   notes: string;
   /** Hit points: "average" or "roll", and the roll made at each level from 2 up. */
   hitPointMethod: string;
@@ -151,6 +151,7 @@ export function readableCharacter(r: Resolved): ReadableCharacter {
         quantity: i.qty,
         equipped: i.equipped,
         attuned: i.attuned,
+        ...(i.unlocked ? { unlocked: true as const } : {}),
         text: text(i.custom?.description ?? el?.description),
       };
     }),

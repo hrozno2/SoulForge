@@ -202,3 +202,59 @@ test("Agonizing Blast is on Eldritch Blast's damage in Play, and on no other can
   await expect(page.getByText(/1d10\s*\+\s*3/).first()).toBeVisible();
   await expect(page.getByText(/1d8\s*\+\s*3/)).toHaveCount(0);
 });
+
+test("a rest taken by mistake is undone from its message, in Play and on Export", async ({ page }) => {
+  const fresh = newCharacter();
+  const ch: Character = {
+    ...fresh,
+    name: "Too Early",
+    abilityMethod: "manual",
+    abilityBase: { strength: 8, dexterity: 14, constitution: 14, intelligence: 10, wisdom: 10, charisma: 16 },
+    hpMode: "average",
+    classes: [{ classId: pick(bundle("5.1"), "Class", "Warlock"), level: 2 }],
+    play: { ...fresh.play, hp: 3, pactUsed: 1, exhaustion: 1 },
+  };
+  const play = () =>
+    page.evaluate(() => {
+      const { hp, pactUsed, exhaustion } = (JSON.parse(localStorage.getItem("charforge.current.v2")!) as { ch: Character }).ch.play;
+      return { hp, pactUsed, exhaustion };
+    });
+  const tired = { hp: 3, pactUsed: 1, exhaustion: 1 };
+  const rested = { hp: 17, pactUsed: 0, exhaustion: 0 };
+  // Undo is called "Undo: Long rest", so the rest's own button is asked for by its whole name.
+  const rest = page.getByRole("button", { name: "Long rest", exact: true });
+  const undo = page.getByRole("button", { name: "Undo: Long rest", exact: true });
+  await page.goto("/");
+  await reloadWithCurrent(page, JSON.stringify({ id: "rest-test", ch }));
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+
+  await tab(page, "Play");
+  await rest.click();
+  await expect(page.locator(".rest-notice")).toContainText("Long rest taken.");
+  await expect.poll(play).toEqual(rested);
+  await undo.click();
+  await expect(page.locator(".rest-notice")).toContainText("Long rest undone.");
+  await expect(undo).toHaveCount(0);
+  await expect.poll(play).toEqual(tired);
+
+  // What was put back is what is kept.
+  await page.reload();
+  await expect(page.getByRole("button", { name: /random character/i })).toBeEnabled({ timeout: 60_000 });
+  await expect.poll(play).toEqual(tired);
+
+  // The same on Export, and the offer made there is still there in Play.
+  await tab(page, "Export");
+  await rest.click();
+  await expect(page.getByLabel("Current hit points")).toHaveValue("17");
+  await undo.click();
+  await expect(page.getByLabel("Current hit points")).toHaveValue("3");
+  await rest.click();
+  await tab(page, "Play");
+  await expect(undo).toBeVisible();
+
+  // Damage after the rest: taking the rest back would lose it, so that is no longer offered.
+  await page.locator(".vitals input[type=number]").first().fill("2");
+  await page.locator(".vitals").getByRole("button", { name: "Damage", exact: true }).click();
+  await expect(undo).toHaveCount(0);
+  await expect.poll(play).toEqual({ ...rested, hp: 15 });
+});

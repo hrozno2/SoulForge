@@ -60,7 +60,7 @@ export const STAT_DICTIONARY: StatKind[] = [
     readBy: "sheet.ts buildAc",
   },
   { kind: "hp", pattern: /^hp(?::max|:misc|:temp)?$/, readBy: "stats.ts, sheet.ts" },
-  { kind: "initiative", pattern: /^initiative(?::misc)?$/, readBy: "stats.ts, sheet.ts" },
+  { kind: "initiative", pattern: /^initiative(?::misc|:d\d+)?$/, readBy: "stats.ts, sheet.ts" },
   {
     kind: "speed",
     pattern: /^(?:innate speed(?::(?:walk|fly|swim|climb|burrow))?(?::misc)?|speed(?::(?:walk|fly|swim|climb|burrow))?(?::misc)?)$/,

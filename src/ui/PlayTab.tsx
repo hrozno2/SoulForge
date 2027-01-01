@@ -36,7 +36,7 @@ import {
 } from "../aurora/character";
 import type { AElement } from "../aurora/types";
 import { Html } from "./Html";
-import { requestRoll, RollModeSwitch, type RollOptions } from "./Dice";
+import { requestRoll, rollInitiative, RollModeSwitch, type RollOptions } from "./Dice";
 import { ConditionsPanel } from "./ConditionsPanel";
 import { characterRules } from "../aurora/edition";
 import { afterDeathSave, applyDamage, applyHealing, hitDieHeal, savesAfterDamage } from "./hpModel";
@@ -1607,13 +1607,10 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
               ))}
             </div>
             <div className="ab-col">
-              <button
-                className="ab-box init"
-                onClick={() => roll("Initiative", sheet.initiative, { kind: "check", ability: "dexterity" })}
-                title="Roll initiative"
-              >
+              <button className="ab-box init" onClick={() => rollInitiative(sheet)} title="Roll initiative">
                 <small>Init</small>
                 <b>{sign(sheet.initiative)}</b>
+                {sheet.initiativeDice && <small>+{sheet.initiativeDice}</small>}
                 <span className="ab-score">PB {sign(sheet.proficiency)}</span>
               </button>
               <span className="ab-save static">Saves</span>

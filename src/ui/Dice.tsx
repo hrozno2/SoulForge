@@ -79,6 +79,19 @@ export function rollExpression(expr: string, label = "", rng: () => number = Mat
   return { label, expr, rolls, total, terms: shown, detail: bits.join(" ").replace(/ \+/g, " + ").replace(/ -/g, " - ") };
 }
 
+/** A d20 roll, with flat bonuses and dice rolled beside it ("1d20+1d10+2"): what advantage and exhaustion are for. */
+export const isD20Roll = (expr: string): boolean => /^1d20([+-](?:\d*d)?\d+)*$/i.test(expr.replace(/\s+/g, ""));
+
+/** The second d20 of advantage or disadvantage: the dice rolled beside the first stay as they fell. */
+export function rerollD20(r: RollResult, rng: () => number = Math.random): RollResult | null {
+  const sides = r.terms.flatMap((t) => t.rolls.map(() => t.sides));
+  let i = 0;
+  return rollExpression(r.expr, r.label, () => {
+    const at = i++;
+    return at === 0 ? rng() : (r.rolls[at] - 0.5) / sides[at];
+  });
+}
+
 /** Rebuilds a dice expression from its terms: dice by size, then the flat bonus. */
 function build(terms: { sign: 1 | -1; count: number; sides: number; flat: number }[]): string {
   const dice = new Map<string, number>();
@@ -138,6 +151,13 @@ export interface RollOptions {
 export function requestRoll(label: string, expr: string, done?: (r: RollResult) => void, opts?: RollOptions): void {
   window.dispatchEvent(new CustomEvent("cf-roll", { detail: { label, expr, done, opts } }));
 }
+
+const signed = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
+/** What the sheet rolls for initiative: the d20, any dice beside it, the number. */
+export const initiativeRoll = (sheet: { initiative: number; initiativeDice?: string }): string =>
+  `1d20${sheet.initiativeDice ? `+${sheet.initiativeDice}` : ""}${signed(sheet.initiative)}`;
+export const rollInitiative = (sheet: { initiative: number; initiativeDice?: string }): void =>
+  requestRoll("Initiative", initiativeRoll(sheet), undefined, { kind: "check", ability: "dexterity" });
 
 /** The character's current conditions, kept here so every roll can see them. Set by the app. */
 let rollContext: { conditions: string[]; exhaustion: number; rules?: RulesEdition } = { conditions: [], exhaustion: 0 };
@@ -272,7 +292,7 @@ export function DicePanel() {
   const push = (r: RollResult) => setHistory((h) => [r, ...h].slice(0, 30));
   const roll = (e: string, label = "", opts: RollOptions = {}) => {
     const clean = e.replace(/\s+/g, "");
-    const isD20 = /^1d20([+-]\d+)*$/i.test(clean);
+    const isD20 = isD20Roll(clean);
     const fx =
       isD20 && opts.kind ? effectsFor(opts.kind, opts.ability, rollContext.conditions, rollContext.exhaustion, rollContext.rules) : null;
     const expression = fx && fx.penalty ? `${clean}${fx.penalty}` : e;
@@ -288,7 +308,7 @@ export function DicePanel() {
     if (!r) return null;
     let out: RollResult = r;
     if (isD20 && finalMode !== "none") {
-      const r2 = rollExpression(expression, label);
+      const r2 = rerollD20(r);
       if (r2) {
         const keep = finalMode === "adv" ? (r2.total > r.total ? r2 : r) : r2.total < r.total ? r2 : r;
         out = {

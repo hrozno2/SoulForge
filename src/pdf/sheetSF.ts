@@ -259,7 +259,9 @@ function drawFlow(sh: Sheet, lines: Flow[], x: number, top: number, w: number, b
 function abilityBlock(sh: Sheet, d: FillData, a: (typeof ABILITIES)[number], x: number, top: number, w: number): number {
   const ab = d.abilities[a.id as keyof FillData["abilities"]];
   const rows: [string, string, boolean, boolean, boolean][] = [["Saving throw", ab.save, ab.saveProf, false, true]];
-  if (a.id === "dexterity") rows.push(["Initiative", d.initiative, false, false, true]);
+  // "+2+1d10" (the Sword of Kas): the number in its column, the die at the row's end.
+  const [, flat, dice] = /^([+-]?\d+)(.*)$/.exec(d.initiative) ?? ["", d.initiative, ""];
+  if (a.id === "dexterity") rows.push(["Initiative", flat, false, false, true]);
   for (const s of a.skills) {
     const k = d.skills[s] ?? { bonus: "+0", prof: false, expert: false };
     rows.push([title(s), k.bonus, k.prof, k.expert, false]);
@@ -284,6 +286,7 @@ function abilityBlock(sh: Sheet, d: FillData, a: (typeof ABILITIES)[number], x: 
     sh.dot(x + 9, ry + 5.6, 2.6, prof, expert);
     sh.text(bonus, x + 26, ry + 8.2, { size: 7.6, bold: true, align: "right" });
     sh.text(label, x + 30, ry + 8.2, { size: 7.2, bold, maxW: w - 34 });
+    if (dice && label === "Initiative") sh.text(dice, x + w - 5, ry + 8.2, { size: 7.2, bold, align: "right" });
     ry += rh;
   }
   return top + h;

@@ -128,6 +128,8 @@ const NO_CONDITION = new RegExp(
     "\\bwhile this [^.]*? orbits your head\\b",
     "\\bif you already have that sense\\b",
     "\\bresistance against (?=\\w+ damage\\b)",
+    // Nobody rolls initiative while incapacitated.
+    "\\b(?:if|as long as|while) (?:you|the (?:bearer|wearer)) ?(?:['’]re not|(?:are|is)(?: not|n['’]t)) incapacitated\\b",
   ].join("|"),
   "gi",
 );
@@ -509,6 +511,19 @@ function given(
         }
       }
     }
+    // Initiative: "a +5 bonus to initiative", "you add a d10 to your initiative"; a die is rolled beside the number.
+    const first = /\+(\d+) bonus to (?:your )?initiative\b/i.exec(s);
+    if (first) rules.push(stat("initiative", first[1], { bonus: group }));
+    const die = /\byou add (?:an? |(\d+))d(\d+) to your initiative\b/i.exec(s);
+    if (die) rules.push(stat(`initiative:d${die[2]}`, die[1] ?? "1", { bonus: group }));
+    // "You gain advantage on initiative rolls, and you add your Charisma and Dexterity modifiers to the roll."
+    const beside = new RegExp(`\\byou add your (${ABILITY}) and dexterity modifiers to the roll\\b`, "i").exec(s);
+    if (beside && /\binitiative rolls, and you add\b/i.test(whole))
+      rules.push(stat("initiative", `${beside[1].toLowerCase()}:modifier`, { bonus: group }));
+    // "A +1 bonus to ability checks and saving throws": every skill, and initiative.
+    const checks = /\+(\d+) bonus to (?:all )?(?:your )?ability checks\b/i.exec(s);
+    if (checks) for (const x of Object.keys(SKILL_ABILITY)) rules.push(stat(`${x}:misc`, checks[1], { bonus: group }));
+    if (checks) rules.push(stat("initiative", checks[1], { bonus: group }));
     // Speeds.
     for (const kind of Object.keys(SPEED_WORD)) {
       const m = new RegExp(
@@ -535,7 +550,8 @@ function given(
     const never = /\byou can['’]t be ([^.]+)/i.exec(s);
     if (never)
       for (const c of names(data.conditionImmune))
-        if (new RegExp(`\\b${c}\\b`, "i").test(never[1])) grant("Condition", `ID_INTERNAL_CONDITION_CONDITION_IMMUNITY_${c.toUpperCase()}`);
+        if (new RegExp(`\\b${c}\\b`, "i").test(never[1].replace(NO_CONDITION, " ")))
+          grant("Condition", `ID_INTERNAL_CONDITION_CONDITION_IMMUNITY_${c.toUpperCase()}`);
     // Languages: "You can speak, read, and write Abyssal and Infernal", "You know Dwarvish". A dialect of
     // Primordial becomes that language with every other grant of one (resolveLooseRefs).
     const tongue =
@@ -581,7 +597,7 @@ function wrongAbility(r: ARule, text: ItemSentence[]): boolean {
 }
 
 /** The bonuses of an item that add to a number: two of the same item, or it from two books, give them once. */
-const ADDS = new RegExp(`^(?:${ABILITY}|hp|initiative|[a-z][a-z' -]*:(?:misc|attack|damage))$`);
+const ADDS = new RegExp(`^(?:${ABILITY}|hp|initiative(?::d\\d+)?|[a-z][a-z' -]*:(?:misc|attack|damage))$`);
 /** The group a bonus of this item counts in once: its name without its +N and its weapon kind (a Luck Blade is one item). */
 function ownGroup(el: AElement): string {
   const plain = el.name.replace(/^[+-]\d+\s*/, "").toLowerCase();
@@ -682,6 +698,7 @@ export function applyItemText(out: AElement[], ids: ItemTextIds, defenses: Reado
       // One armor formula, one speed of a kind: the data's stands where it has one.
       if (/^innate speed:\w+$|^ac:calculation$/.test(name) && kept.some((k) => k.kind === "stat" && k.name.toLowerCase() === name))
         return false;
+      if (/^initiative/.test(name) && kept.some((k) => k.kind === "stat" && k.name.toLowerCase() === name)) return false;
       if (name === "speed:misc" && kept.some((k) => k.kind === "stat" && /^speed:misc$/i.test(k.name))) return false;
       if (had.has(key(r)) || had.has(key(r) + asks(r))) return false;
       had.add(key(r) + asks(r));

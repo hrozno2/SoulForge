@@ -5,6 +5,7 @@ import { characterRules } from "../aurora/edition";
 import { hpAtTable } from "../aurora/rest";
 import { buildSheet } from "../aurora/sheet";
 import type { CharacterRecord } from "../aurora/storage";
+import { initiativeRoll, rollExpression } from "./Dice";
 
 const KEY = "charforge.party";
 const load = (): string[] => {
@@ -25,6 +26,7 @@ interface Row {
   temp: number;
   ac: number;
   initiative: number;
+  initiativeDice?: string;
   perception: number;
   speed: number;
   conditions: string[];
@@ -62,6 +64,7 @@ export function PartyView({ list, reg, onOpen }: { list: CharacterRecord[]; reg:
           temp: play.tempHp,
           ac: sheet.ac.value,
           initiative: sheet.initiative,
+          initiativeDice: sheet.initiativeDice,
           perception: sheet.passivePerception,
           speed: sheet.speed,
           conditions: play.conditions,
@@ -71,7 +74,7 @@ export function PartyView({ list, reg, onOpen }: { list: CharacterRecord[]; reg:
       });
   }, [list, members, reg]);
   const rollInitiative = () =>
-    setOrder(rows.map((r) => ({ id: r.id, roll: 1 + Math.floor(Math.random() * 20) + r.initiative })).sort((a, b) => b.roll - a.roll));
+    setOrder(rows.map((r) => ({ id: r.id, roll: rollExpression(initiativeRoll(r))!.total })).sort((a, b) => b.roll - a.roll));
   const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
   return (
     <section className="card party">
@@ -116,7 +119,10 @@ export function PartyView({ list, reg, onOpen }: { list: CharacterRecord[]; reg:
                       {r.temp > 0 ? ` (+${r.temp})` : ""}
                     </td>
                     <td>{r.ac}</td>
-                    <td>{sign(r.initiative)}</td>
+                    <td>
+                      {sign(r.initiative)}
+                      {r.initiativeDice && `+${r.initiativeDice}`}
+                    </td>
                     <td>{r.perception}</td>
                     <td>{r.speed} ft.</td>
                     <td>

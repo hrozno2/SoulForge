@@ -11,7 +11,7 @@ import { exportFoundry, exportNotes, exportRoll20 } from "../aurora/exportForeig
 import { DEFAULT_PDF_OPTIONS, buildPdf, cardCounts, type PdfOptions } from "../pdf/exportPdf";
 import type { SetCharacter } from "./Slots";
 import { CompanionCard, CONDITIONS } from "./ManageTab";
-import { requestRoll, type RollOptions } from "./Dice";
+import { requestRoll, rollInitiative, type RollOptions } from "./Dice";
 import { isAvailable, usedAfterClick } from "./pips";
 import { getSettings, useSettings } from "./Settings";
 import { SpellScope, spellScopeOf } from "./SpellScope";
@@ -340,12 +340,9 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
           </div>
           <div className="box">
             <small>Initiative</small>
-            <b
-              className="roll"
-              title="Roll"
-              onClick={() => rollBtn("Initiative", sheet.initiative, { kind: "check", ability: "dexterity" })}
-            >
+            <b className="roll" title="Roll" onClick={() => rollInitiative(sheet)}>
               {sign(sheet.initiative)}
+              {sheet.initiativeDice && `+${sheet.initiativeDice}`}
             </b>
           </div>
           <div className="box">

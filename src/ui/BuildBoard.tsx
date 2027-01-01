@@ -1582,7 +1582,7 @@ function StatsPanel({
   const tiles: [string, string][] = [
     ["HP", String(sh.hp)],
     ["AC", String(sh.ac.value)],
-    ["Init", signed(sh.initiative)],
+    ["Init", signed(sh.initiative) + (sh.initiativeDice ? `+${sh.initiativeDice}` : "")],
     ["Speed", `${sh.speed} ft`],
     ["Prof", signed(sh.proficiency)],
   ];

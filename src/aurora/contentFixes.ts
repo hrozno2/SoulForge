@@ -56,6 +56,9 @@ const AURA_OF_PROTECTION = ["strength", "dexterity", "constitution", "intelligen
   value: "aura of protection:save bonus",
 }));
 export const STATS_ADD: Record<string, { name: string; value: string; bonus?: string }[]> = {
+  // "You add a d10 to your initiative" (2014), "1d10 to your Initiative rolls" (2024): the content has the text only.
+  ID_WOTC_DMG_MAGIC_ITEM_SWORD_OF_KAS: [{ name: "initiative:d10", value: "1" }],
+  ID_WOTC_DMG24_MAGIC_ITEM_SWORD_OF_KAS: [{ name: "initiative:d10", value: "1" }],
   // "+3 bonus to any spell attack rolls and spell saving throw DCs that use Charisma": the content has the text only.
   ID_WOTC_BOMT_MAGIC_ITEM_JESTERS_MASK: ["attack", "dc"].map((x) => ({ name: `spellcasting:${x}:charisma`, value: "3" })),
   ID_WOTC_TCOE_ARCHETYPE_FEATURE_OATH_OF_THE_WATCHERS_AURA_OF_THE_SENTINEL: [{ name: "initiative", value: "proficiency" }],

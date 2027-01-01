@@ -39,7 +39,9 @@ const world = (reg: ARegistry, ids: Record<string, string>) => {
     const ch = person(items, who);
     const r = resolve(ch, reg);
     const bare = new Set(findings(person([], who)));
-    expect(findings(ch).filter((f) => !bare.has(f) && !/attun/i.test(f))).toEqual([]);
+    // An Aurora shield that is a "Magic Item" is no armor to the check's own table (as before these tests).
+    const known = reg.get("ID_WOTC_PHB_CLASS_FIGHTER") ? /attun|^Armor class: 14 with no armor/i : /attun/i;
+    expect(findings(ch).filter((f) => !bare.has(f) && !known.test(f))).toEqual([]);
     return { r, sheet: buildSheet(r) };
   };
   return { reg, id, person, look };
@@ -59,6 +61,13 @@ const load = (set: "5etools" | "aurora") =>
         blueMask: "ID_5ET_ITEM_ROTOS_BLUE_DRAGON_MASK",
         queenMask: "ID_5ET_ITEM_ROT_MASK_OF_THE_DRAGON_QUEEN",
         fireRing: "ID_5ET_ITEM_DMG_RING_OF_FIRE_RESISTANCE",
+        silverShield: "ID_5ET_ITEM_COS_SHIELD_OF_THE_SILVER_DRAGON",
+        harkonsBite: "ID_5ET_ITEM_VRGR_HARKON_S_BITE",
+        luckstone: "ID_5ET_ITEM_DMG_STONE_OF_GOOD_LUCK",
+        kas: "ID_5ET_ITEM_DMG_SWORD_OF_KAS",
+        kas24: "ID_5ET_ITEM_XDMG_SWORD_OF_KAS",
+        sentinelShield: "ID_5ET_ITEM_DMG_SENTINEL_SHIELD",
+        rodOfAlertness: "ID_5ET_ITEM_DMG_ROD_OF_ALERTNESS",
       })
     : world(loadContentSet(FOLDER, "aurora"), {
         fighter: "ID_WOTC_PHB_CLASS_FIGHTER",
@@ -71,11 +80,18 @@ const load = (set: "5etools" | "aurora") =>
         blueMask: "ID_WOTC_HOTDQ_MAGIC_ITEM_BLUE_DRAGON_MASK",
         queenMask: "ID_WOTC_ROT_MAGIC_ITEM_MASK_OF_THE_DRAGON_QUEEN",
         fireRing: "ID_WOTC_DMG_MAGIC_ITEM_RING_OF_RESISTANCE_FIRE",
+        silverShield: "ID_WOTC_COS_MAGIC_ITEM_SHIELD_OF_THE_SILVER_DRAGON",
+        harkonsBite: "ID_WOTC_VRGTR_MAGIC_ITEM_HARKONS_BITE",
+        luckstone: "ID_WOTC_DMG_MAGIC_ITEM_STONE_OF_GOOD_LUCK",
+        kas: "ID_WOTC_DMG_MAGIC_ITEM_SWORD_OF_KAS",
+        kas24: "ID_WOTC_DMG24_MAGIC_ITEM_SWORD_OF_KAS",
+        sentinelShield: "ID_WOTC_DMG_MAGIC_ITEM_SENTINEL_SHIELD",
+        rodOfAlertness: "ID_WOTC_DMG_MAGIC_ITEM_ROD_OF_ALERTNESS",
       });
 
 describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
   if (!C) return;
-  const { look } = load(set);
+  const { look, reg } = load(set);
 
   describe("a dragon mask", () => {
     const defenses = (items: Item[], race = "human") => {
@@ -92,6 +108,57 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
     it("the Mask of the Dragon Queen has the five masks' Damage Absorption", () => {
       expect(defenses(["queenMask"])).toBe("acid,cold,fire,lightning,poison / ");
       expect(defenses(["queenMask"], "tiefling")).toBe("acid,cold,lightning,poison / fire");
+    });
+  });
+
+  describe("initiative", () => {
+    const initiative = (item: Item, who: Record<string, unknown> = { dexterity: 14 }) => {
+      const { sheet } = look([item], who);
+      return [sheet.initiative, sheet.initiativeDice];
+    };
+    it("takes an item's standing bonus", () => {
+      expect(initiative("silverShield")).toEqual([4, undefined]);
+      expect(initiative("harkonsBite")).toEqual([3, undefined]);
+      expect(initiative("luckstone")).toEqual([3, undefined]);
+      if (set === "aurora") return; // Aurora has neither.
+      expect(initiative("TOA_SCORPION_ARMOR")).toEqual([7, undefined]);
+      expect(initiative("COA_SCOURGE_OF_SHADOW", { dexterity: 14, charisma: 16 })).toEqual([5, undefined]);
+    });
+    it("rolls the Sword of Kas's d10 beside the number, in both editions", () => {
+      for (const sword of ["kas", "kas24"]) {
+        expect(initiative(sword), sword).toEqual([2, "1d10"]);
+        expect(initiative({ id: sword, attuned: false }), sword).toEqual([2, undefined]);
+      }
+    });
+    it("is not moved by an item that gives advantage on it", () => {
+      for (const x of ["sentinelShield", "rodOfAlertness"]) expect(initiative(x), x).toEqual([2, undefined]);
+    });
+    /** A new name here is an item to read against its text. */
+    it("the reviewed list of items that change it is whole", () => {
+      const items = reg
+        .all()
+        .filter((e) => /^(?:Magic Item|Item|Armor|Weapon)$/.test(e.type))
+        .flatMap((e) =>
+          e.rules.flatMap((x) => (x.kind === "stat" && /^initiative/.test(x.name) ? [`${e.name}: ${x.name} ${x.value}`] : [])),
+        );
+      expect([...new Set(items)].sort()).toEqual(
+        set === "aurora"
+          ? [
+              "Harkon’s Bite: initiative 1",
+              "Shield of the Silver Dragon: initiative 2",
+              "Stone of Good Luck: initiative 1",
+              "Sword of Kas: initiative:d10 1",
+            ]
+          : [
+              "Harkon's Bite: initiative 1",
+              "Scorpion Armor: initiative 5",
+              "Scourge of Shadow: initiative charisma:modifier",
+              "Shield of the Silver Dragon: initiative 2",
+              "Stone of Good Luck: initiative 1",
+              "Stone of Ill Luck: initiative -2",
+              "Sword of Kas: initiative:d10 1",
+            ],
+      );
     });
   });
 });

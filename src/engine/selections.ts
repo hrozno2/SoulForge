@@ -60,6 +60,61 @@ function moved(ch: Character, reg: ARegistry, el: AElement, rule: SelectRule, id
   return found.length === 1 ? ch.selections[found[0]] : undefined;
 }
 
+/** "!(A|B)", "!A" and "A||B" down to what they ask and whether they deny it; nothing for a requirement of several parts. */
+function plainRequirement(req: string | undefined): { asks: string; not: boolean } | undefined {
+  let q = (req ?? "").replace(/\s+/g, "").replace(/\|\|/g, "|");
+  const not = q.startsWith("!");
+  if (not) q = q.slice(1);
+  if (/^\([^()]*\)$/.test(q)) q = q.slice(1, -1);
+  else if (not && q.includes("|")) return undefined;
+  return /^[A-Z0-9_]+(?:\|[A-Z0-9_]+)*$/i.test(q) ? { asks: q.split("|").sort().join("|"), not } : undefined;
+}
+
+const TWIN_RULES = new WeakMap<SelectRule, { rule: SelectRule; idx: number } | null>();
+/**
+ * The other form of a choice written twice: the same element asks the same kind of thing under the same name, number
+ * and level, once of a character that has something and once of one that has not (Aurora's Eldritch Adept, for a Warlock
+ * and for anyone else). Two choices with names of their own are two choices, whatever they ask for.
+ */
+export function otherForm(el: AElement, rule: SelectRule): { rule: SelectRule; idx: number } | undefined {
+  let found = TWIN_RULES.get(rule);
+  if (found === undefined) {
+    found = null;
+    const mine = rule.type === "List" ? undefined : plainRequirement(rule.requirements);
+    if (mine)
+      el.rules.forEach((r, idx) => {
+        if (found || r === rule || r.kind !== "select" || r.type !== rule.type || r.number !== rule.number || r.level !== rule.level)
+          return;
+        if (r.name.trim().toLowerCase() !== rule.name.trim().toLowerCase()) return;
+        const theirs = plainRequirement(r.requirements);
+        if (theirs && theirs.asks === mine.asks && theirs.not !== mine.not) found = { rule: r, idx };
+      });
+    TWIN_RULES.set(rule, found);
+  }
+  return found ?? undefined;
+}
+
+/**
+ * The picks made in a choice's other form, when this form has none of its own (not even an emptied one) and offers every
+ * one of them: a feat's invocation stays when its character takes a first level of Warlock. Read, never moved: the picks
+ * stay saved where they were made, so taking the level back gives them back.
+ */
+export function picksOfOtherForm(
+  ch: Character,
+  reg: ARegistry,
+  rule: SelectRule,
+  other: { rule: SelectRule; key: string },
+  /** Whether the character meets what an option asks. */
+  allowed: (e: AElement) => boolean,
+): string[] | undefined {
+  const ids = ch.selections[other.key];
+  if (!ids?.length) return undefined;
+  // A list that depends on the character is only known to hold them when both forms have the same one.
+  if (rule.supports !== other.rule.supports && (!rule.supports || rule.supports.includes("$(") || !offers(reg, rule, ids)))
+    return undefined;
+  return ids.every((id) => !!reg.get(id) && allowed(reg.get(id)!)) ? ids : undefined;
+}
+
 /** The picks a choice reads from the character's old position keys; undefined when it has its own, or none fits. */
 function fromPosition(ch: Character, reg: ARegistry, el: AElement, rule: SelectRule, idx: number): string[] | undefined {
   if (ch.selections[choiceKey(el, rule, idx)] !== undefined) return undefined;

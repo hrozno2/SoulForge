@@ -59,9 +59,11 @@ export function buildRecord(r: Resolved, attuned: string[] = [], rows: Record<st
   delete own.importReport;
   const picks: Record<string, string[]> = {};
   // The picks as the character keeps them, of the choices it has now: a default nobody chose is not a pick.
+  // Under the key they are saved by: a choice may read them from its other form (selections.ts, picksOfOtherForm).
   for (const s of r.slots) {
-    const own = c.selections[s.key];
-    if (own?.length) picks[s.key] = [...own];
+    const key = s.savedAs ?? s.key;
+    const own = c.selections[key];
+    if (own?.length) picks[key] = [...own];
   }
   const prepared: Record<string, string[]> = {};
   for (const [line, ids] of Object.entries(c.prepared)) if (ids.length) prepared[line] = [...ids];

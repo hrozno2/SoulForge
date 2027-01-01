@@ -48,7 +48,7 @@ import { MoveDialog } from "./MoveDialog";
 import { SheetGlance } from "./SheetGlance";
 import { cardFacts } from "../aurora/cardFacts";
 import { idbFileCache, keptStore, trashCharacter } from "../aurora/storage";
-import { keptAsSource, keptContentOf, keptDamageNote, keptMatters, lacking, withGone, type KeptContent } from "../aurora/keptContent";
+import { keptAsSource, keptContentOf, withDamageNote, keptMatters, lacking, withGone, type KeptContent } from "../aurora/keptContent";
 import { updatedRecord } from "./moveAll";
 import { moveOffered, standsOnUnreadAurora } from "../aurora/auroraLeft";
 import { holdsAurora } from "../aurora/sourceFamily";
@@ -278,15 +278,15 @@ export function App() {
     let live = true;
     const reg = content.reg;
     if (goneIds)
-      void keptStore.read(id).then(({ kept, damage }) => {
+      void keptStore.read(id).then(({ kept, damage, told }) => {
         if (!live) return;
         setKeptRead({ id, gone: goneIds, reg, kept });
         // What cannot be read of it is named to the player once, in the repair report: some of what the character
-        // stands on may have no text or numbers until its book is loaded again.
+        // stands on may have no text or numbers until its book is loaded again. Not again once they dismissed it.
         if (damage)
           setCharacter((c) => {
-            const note = keptDamageNote(damage);
-            return c.repairReport?.includes(note) ? c : { ...c, repairReport: [note, c.repairReport].filter(Boolean).join("\n\n") };
+            const report = withDamageNote(c.repairReport, damage, told);
+            return report === c.repairReport ? c : { ...c, repairReport: report };
           });
       });
     return () => {
@@ -818,6 +818,7 @@ export function App() {
               }}
               onClose={() => setReportOpen(false)}
               onDismiss={() => {
+                void keptStore.dismissed(id, character.repairReport ?? "").catch(() => undefined);
                 set((c) => {
                   const { repairReport: _gone, ...rest } = c;
                   return rest as Character;

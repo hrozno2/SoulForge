@@ -11,6 +11,7 @@ import { isModern } from "./edition";
 import { buildSheet } from "./sheet";
 import { checkCharacter } from "./rulesCheck";
 import { applyFix } from "./findingFix";
+import { planLegal } from "./makeLegal";
 import { autoFill } from "./autofill";
 import { loadContentSet } from "../engine/testContent";
 
@@ -149,6 +150,68 @@ describe("a feat or an increase is taken once", () => {
     expect(fixed.selections[feats[0].key]).toEqual([grappler.id]);
     expect(fixed.selections[feats[1].key] ?? []).toEqual([]);
   });
+  // Not on the free rules: the 2014 SRD has one feat.
+  describe.skipIf(!process.env.SOULFORGE_RULES)(
+    "one feat from both editions (the picker closes it; an old or imported file can hold it)",
+    () => {
+      const full = process.env.SOULFORGE_RULES ? loadContentSet(process.env.SOULFORGE_RULES, "5etools") : undefined!;
+      const look = (ch: Character) => {
+        const r = resolve(ch, full);
+        const sheet = buildSheet(r);
+        const twice = checkCharacter(r, sheet, []).filter((f) => f.rule === "Same feat twice");
+        return { r, hp: sheet.hp, twice };
+      };
+      const fighter: Character = {
+        ...newCharacter(),
+        classes: [{ classId: "ID_5ET_CLASS_XPHB_FIGHTER", level: 8 }],
+        abilityBase: { strength: 15, dexterity: 14, constitution: 13, intelligence: 12, wisdom: 10, charisma: 8 },
+      };
+      const slots = resolve(fighter, full).slots.filter((s) => /^Ability Score Improvement or feat/.test(s.rule.name));
+      const old = (name: string) => `ID_5ET_FEAT_PHB_${name}`;
+      const now = (name: string) => `ID_5ET_FEAT_XPHB_${name}`;
+      const none = look(fighter).hp;
+      it("held by two choices: either can be taken out, and the other stays with its hit points", () => {
+        const ch = { ...fighter, selections: { [slots[0].key]: [old("TOUGH")], [slots[1].key]: [now("TOUGH")] } };
+        const { twice, r } = look(ch);
+        // The words stay: a table ruling is remembered by them.
+        expect(twice.map((f) => f.detail)).toEqual(["Tough"]);
+        expect(r.ids.has(old("TOUGH")) && r.ids.has(now("TOUGH"))).toBe(true);
+        const fixes = [twice[0].fix!, ...(twice[0].otherFixes ?? [])];
+        expect(fixes.map((f) => [f.slot, f.remove])).toEqual([
+          [slots[1].key, [now("TOUGH")]],
+          [slots[0].key, [old("TOUGH")]],
+        ]);
+        expect(new Set(fixes.map((f) => f.label)).size).toBe(2);
+        for (const [i, left] of [old("TOUGH"), now("TOUGH")].entries()) {
+          const after = look(applyFix(ch, fixes[i]));
+          expect(after.twice).toEqual([]);
+          expect([after.r.ids.has(left), after.hp]).toEqual([true, none + 16]);
+        }
+        // Which one goes is the player's to say: never done for them, and both are offered.
+        const plan = planLegal(r, twice);
+        expect(plan.auto).toEqual([]);
+        expect(plan.calls[0].options.map((o) => o.label)).toEqual([...fixes.map((f) => f.label), "Keep it, as a table ruling"]);
+      });
+      it("one added by hand is the one taken out first", () => {
+        const ch = { ...fighter, selections: { [slots[0].key]: [old("ALERT")] }, extras: [now("ALERT"), now("LUCKY")] };
+        const { twice } = look(ch);
+        expect(twice).toHaveLength(1);
+        const fixed = applyFix(ch, twice[0].fix!);
+        expect(fixed.extras).toEqual([now("LUCKY")]);
+        expect(fixed.selections).toEqual(ch.selections);
+        expect(look(fixed).twice).toEqual([]);
+      });
+      it("a feat that may be taken again gives no finding", () => {
+        for (const [a, b] of [
+          [now("ELEMENTAL_ADEPT"), `${now("ELEMENTAL_ADEPT")}_2`],
+          [now("SKILLED"), `${now("SKILLED")}_2`],
+        ]) {
+          const { twice, r } = look({ ...fighter, selections: { [slots[0].key]: [a], [slots[1].key]: [b] } });
+          expect([r.ids.has(a), r.ids.has(b), twice], a).toEqual([true, true, []]);
+        }
+      });
+    },
+  );
   it("a Half-Elf's two +1s on one score are reported; on two scores they are not", () => {
     const half = reg.all().find((e) => e.type === "Race" && e.name === "Half-Elf")!;
     const ch = autoFill({ ...make("Fighter", false, 1), race: half.id }, reg);

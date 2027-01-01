@@ -1198,6 +1198,48 @@ function countPoolsOnce(features: FeatureLine[], r: Resolved): void {
   }
 }
 
+/**
+ * What was chosen in a feature, named at the start of its text: a Ranger's favored enemies and terrains, the Hunter's
+ * Prey taken, the mastered weapons. The text offers the whole list and the choice was nowhere on the sheet. First in
+ * the text, because a small box cuts its end. Only choices that are no more than a name: an option with uses, an
+ * effect or a text of its own is listed or counted by itself, and a dragon the breath weapon names is named there.
+ */
+function nameChoices(r: Resolved, features: FeatureLine[], saidElsewhere: string | undefined): void {
+  const byId = new Map(features.map((f) => [f.id, f]));
+  const plainName = (n: string) => n.replace(/^Level \d+:\s*/i, "").replace(/[’‘]/g, "'");
+  // The feature a choice belongs to: the one its options are made from, the one that asks it, or, where the class or
+  // subclass asks ("Weapon Mastery (Fighter 4)"), its feature of that name.
+  const featureOf = (s: Resolved["slots"][number], option: string): FeatureLine | undefined => {
+    const made = option.lastIndexOf("_CHOICE_");
+    const own = (made > 0 ? byId.get(option.slice(0, made)) : undefined) ?? byId.get(s.owner.id);
+    if (own) return own;
+    const asked = plainName(s.rule.name.replace(/\s*(?:\(|:).*$/, ""));
+    return r.active.flatMap((a) => (a.from === s.owner.id && plainName(a.el.name) === asked ? (byId.get(a.el.id) ?? []) : []))[0];
+  };
+  // The picks of one choice (the same list, asked at several levels) are named together or not at all: with only the
+  // options that are a mere name, an Artificer's infusions or a Ranger's enemies read as fewer than were chosen.
+  const chosen = new Map<FeatureLine, Map<string, { names: Set<string>; say: boolean }>>();
+  for (const s of r.slots)
+    for (const id of s.chosen) {
+      const o = r.reg.get(id);
+      if (!o || !r.ids.has(id) || id === saidElsewhere) continue;
+      const training = o.type === "Training Option" && /_CHOICE_/.test(id);
+      if (!training && !/Feature$/.test(o.type)) continue;
+      const f = featureOf(s, id);
+      if (!f || f.id === id) continue;
+      const lists = chosen.get(f) ?? new Map<string, { names: Set<string>; say: boolean }>();
+      const list = lists.get(s.rule.supports ?? "") ?? { names: new Set<string>(), say: false };
+      list.names.add(plainName(o.name));
+      // (Aurora marks some of these "not on the sheet", the Ranger's Humanoids.)
+      if (training ? !o.sheet?.usage : !o.sheet?.display && !o.rules.length) list.say = true;
+      chosen.set(f, lists.set(s.rule.supports ?? "", list));
+    }
+  for (const [f, lists] of chosen) {
+    const names = new Set([...lists.values()].flatMap((l) => (l.say ? [...l.names] : [])));
+    if (names.size) f.text = `Chosen: ${[...names].join(", ")}.${f.text ? `\n${f.text}` : ""}`;
+  }
+}
+
 export function buildSheet(r: Resolved): SheetData {
   const s = r.stats;
   const prof = s.get("proficiency");
@@ -1314,6 +1356,7 @@ export function buildSheet(r: Resolved): SheetData {
     breath.text = `${dragon.name}: ${stripHtml(dragon.description)
       .replace(/^Breath Weapon: /, "")
       .trim()}\n${breath.text}`;
+  nameChoices(r, features, breath ? dragon?.id : undefined);
 
   // Aurora states some pools as a statistic, not as the feature's uses (Ki: "ki:points"; Monk's Focus: "monks
   // focus:points"; Font of Magic: "sorcery-points"): shown as the feature's uses, so Play counts them. Found 2026-11-17

@@ -38,8 +38,15 @@ const playChanged = (o: RestOffer): (keyof PlayState)[] =>
   );
 const countersChanged = (o: RestOffer) => !same(o.before.resources, o.after.resources);
 
-/** The rest brought something back (a short rest with nothing spent does not). */
-export const restChanged = (o: RestOffer): boolean => playChanged(o).length > 0 || countersChanged(o);
+/** Nothing spent, however it is written: no field, 0, or a list of such. */
+const nothing = (v: unknown): boolean => !v || (typeof v === "object" && Object.values(v).every(nothing));
+
+/**
+ * The rest brought something back. A short rest with nothing spent does not, also where it writes out a count the
+ * character did not have yet (a new Warlock's Pact Magic slots: 0 spent).
+ */
+export const restChanged = (o: RestOffer): boolean =>
+  playChanged(o).some((k) => !(nothing(o.before.play[k]) && nothing(o.after.play[k]))) || countersChanged(o);
 
 /** Everything the rest changed still stands as the rest left it, on the same character. */
 export const canUndoRest = (c: Character, id: string, o: RestOffer): boolean =>

@@ -170,7 +170,7 @@ describe("a rest and its Undo", () => {
 
   it("a short rest with nothing spent says so without Undo, and the message goes by itself", async () => {
     vi.useFakeTimers();
-    const p = await show(warlock({ pactUsed: 0 }));
+    const p = await show(warlock({}));
     await p.press("Short rest");
     expect(p.said()).toBe("Short rest taken.");
     expect(p.named("Undo: Short rest")).toBeUndefined();

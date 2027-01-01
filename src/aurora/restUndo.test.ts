@@ -163,4 +163,15 @@ describe("taking back a rest", () => {
   it("a rest with nothing to bring back changed nothing", () => {
     expect(restChanged(take(withPlay({ pactUsed: 0 }), "short").offer)).toBe(false);
   });
+
+  it("a nought the rest only writes out brought nothing back", () => {
+    // A new Warlock has no count of Pact Magic slots yet, and a use ticked and cleared again is kept as 0.
+    for (const play of [{}, { featureUses: { wind: 0 } }]) {
+      const { after, offer } = take(withPlay(play), "short");
+      expect(after.play.pactUsed).toBe(0);
+      expect(restChanged(offer)).toBe(false);
+    }
+    // An older save's pact slot, counted under its spell level, did come back.
+    expect(restChanged(take(withPlay({ slotsUsed: { "2": 1 } }), "short").offer)).toBe(true);
+  });
 });

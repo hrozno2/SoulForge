@@ -231,4 +231,14 @@ describe.skipIf(!C)("on the full content", () => {
         .map((o) => o.id),
     ).toEqual([]);
   });
+  it("a plan's text is its item's, the +1 and +2 Shield too, under the ids they always had", () => {
+    const reg = loadContentSet(homedir() + "/.soulforge-test", "5etools");
+    const plans = reg.ofType("Optional Feature").filter((o) => o.id.startsWith("ID_5ET_PLAN_"));
+    expect(plans.filter((o) => /, made with [^.]*\.<\/p>$/.test(o.description)).map((o) => o.id)).toEqual([]);
+    for (const n of [1, 2]) {
+      const plan = reg.get(`ID_5ET_PLAN_REPLICATE_MAGIC_ITEM_B_XDMG_${n}_SHIELD`)!;
+      expect(plan.name).toBe(`+${n} Shield`);
+      expect(plan.description).toMatch(new RegExp(`\\+${n} bonus to Armor Class`));
+    }
+  });
 });

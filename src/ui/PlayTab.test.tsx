@@ -107,3 +107,38 @@ it("assuming a Wild Shape spends a use and shows the druid's limit; a potion is 
   expect(p.ch().play.wildShape?.name).toBe("Giant Eagle");
   expect(Object.values(p.ch().play.featureUses)).toEqual([1]);
 });
+
+it("an item that waits for a deed has a switch, off until the player says it is done, and only once attuned", async () => {
+  const reg = loadContentSet("", "srd-5.1");
+  const some = reg.all().find((e) => e.id === "ID_5ET_ITEM_DMG_CLOAK_OF_PROTECTION")!;
+  const save = { kind: "stat", name: "wisdom:save:misc", value: "2", bonus: "item x" } as const;
+  reg.addElements([
+    {
+      ...some,
+      id: "ID_TEST_DEED",
+      name: "Deed Ring",
+      description: "",
+      rules: [
+        { ...save, requirements: "ID_INTERNAL_ITEM_UNLOCKED" },
+        { ...save, bonus: "item y", requirements: "ID_INTERNAL_ALIGNMENT_GOOD" },
+      ],
+      setters: { ...some.setters, unlock: { value: "Did it", attrs: {} } },
+    },
+  ]);
+  reg.build();
+  const ring = { uid: "r", id: "ID_TEST_DEED", qty: 1, equipped: true, attuned: false };
+  const ui = await play(reg, { ...one(reg, "Fighter", 1), inventory: [ring] });
+  await ui.click(ui.button(/^Inventory/));
+  const box = (text: RegExp) =>
+    [...ui.el.querySelectorAll<HTMLLabelElement>("label.check")].find((l) => text.test(l.textContent ?? ""))!.querySelector("input")!;
+  expect([box(/Did it/).checked, box(/Did it/).disabled]).toEqual([false, true]);
+  expect(ui.el.textContent).not.toMatch(/do not count/);
+  await ui.click(box(/attuned/));
+  expect(box(/Did it/).disabled).toBe(false);
+  expect(ui.el.textContent).toMatch(/needs good alignment; your alignment is not set/);
+  await ui.click(box(/Did it/));
+  expect(ui.ch().inventory[0].unlocked).toBe(true);
+  expect(resolve(ui.ch(), reg).stats.get("wisdom:save:misc")).toBe(2);
+  await ui.click(box(/Did it/));
+  expect(JSON.parse(JSON.stringify(ui.ch().inventory[0]))).toEqual({ ...ring, attuned: true });
+});

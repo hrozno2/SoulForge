@@ -47,6 +47,7 @@ export const STAT_DICTIONARY: StatKind[] = [
     pattern: new RegExp(`^${AB}(?::(?:score:set|max|max:extra|modifier|score))?$`),
     readBy: "stats.ts (scores, caps, set scores)",
   },
+  { kind: "death save", pattern: /^death:save:misc$/, readBy: "deathSave.ts" },
   { kind: "save", pattern: new RegExp(`^(?:${AB}:save(?::misc|:proficiency)?|saves?(?::misc)?)$`), readBy: "stats.ts, sheet.ts" },
   {
     kind: "skill",
@@ -60,7 +61,7 @@ export const STAT_DICTIONARY: StatKind[] = [
     readBy: "sheet.ts buildAc",
   },
   { kind: "hp", pattern: /^hp(?::max|:misc|:temp)?$/, readBy: "stats.ts, sheet.ts" },
-  { kind: "initiative", pattern: /^initiative(?::misc)?$/, readBy: "stats.ts, sheet.ts" },
+  { kind: "initiative", pattern: /^initiative(?::misc|:d\d+)?$/, readBy: "stats.ts, sheet.ts" },
   {
     kind: "speed",
     pattern: /^(?:innate speed(?::(?:walk|fly|swim|climb|burrow))?(?::misc)?|speed(?::(?:walk|fly|swim|climb|burrow))?(?::misc)?)$/,
@@ -71,6 +72,11 @@ export const STAT_DICTIONARY: StatKind[] = [
     kind: "spellcasting",
     pattern: /^(?:[a-z][a-z' ()-]*:)?spellcasting:(?:slots:\d|slots:count|slot|level|prepare|dc|attack|ability|known|cantrips)$/,
     readBy: "sheet.ts casting, engine.ts multiclass",
+  },
+  {
+    kind: "spellcasting of one ability",
+    pattern: new RegExp(`^spellcasting:(?:dc|attack):${AB}$`),
+    readBy: "stats.ts spellBonus (Jester's Mask: +3 to spells cast with Charisma)",
   },
   {
     kind: "chosen spellcasting ability",

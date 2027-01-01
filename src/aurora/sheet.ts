@@ -1,3 +1,4 @@
+import { deathSaveOf } from "./deathSave";
 import { ownerTitle } from "./titles";
 import { senseLines, senseRange } from "./senses";
 import { canonicalName, effectsOfKind, tableEffects } from "../engine/effects";
@@ -114,6 +115,10 @@ export interface SheetData {
   speed: number;
   otherSpeeds: { kind: string; value: number }[];
   initiative: number;
+  /** Dice rolled beside the d20 and the number for initiative ("1d10", the Sword of Kas); absent without any. */
+  initiativeDice?: string;
+  /** What is added to a death saving throw, and by what (src/aurora/deathSave.ts); absent when nothing is. */
+  deathSave?: { bonus: number; parts: { from: string; value: number }[] };
   passivePerception: number;
   hitDice: { die: number; count: number; classId: string; name: string }[];
   casting: CastingLine[];
@@ -262,14 +267,14 @@ function proficiencyGroups(r: Resolved) {
   const toolExpertise = new Set<string>();
   for (const a of r.active) {
     const { el } = a;
-    // Individual weapon/armor proficiencies granted by a category (for example "Martial weapons") are implied by it.
-    if (el.type === "Proficiency" && byId.get(a.from)?.type === "Proficiency") continue;
     if (el.type !== "Language" && el.type !== "Proficiency") continue;
     const k = conceptOf(el);
     if (k?.startsWith("tool-expertise:")) {
       toolExpertise.add(k.slice(15));
       continue;
     }
+    // Individual weapon/armor proficiencies granted by a category (for example "Martial weapons") are implied by it.
+    if (el.type === "Proficiency" && byId.get(a.from)?.type === "Proficiency") continue;
     if (k && /^(skill|expertise|save|size|sense):/.test(k)) continue;
     if (!k && (/_SKILL_|_SAVINGTHROW_|_SAVE_/.test(el.id) || /^ID_INTERNAL_PROFICIENCY/.test(el.id))) continue;
     // By concept; content outside the vocabulary by its id, as before.
@@ -461,8 +466,9 @@ function buildCasting(r: Resolved): CastingLine[] {
     return {
       name,
       ability,
-      dc: 8 + prof + mod,
-      attack: prof + mod,
+      // An item's bonus to all its bearer's spells is for these too; one to a class's spells is not.
+      dc: 8 + prof + mod + r.stats.spellBonus("dc", ability),
+      attack: prof + mod + r.stats.spellBonus("attack", ability),
       prepare: false,
       prepareMax: 0,
       slots: [],
@@ -717,6 +723,19 @@ export function weaponAbilityOf(el: AElement): WeaponAbilityOption[] {
   ];
 }
 
+/**
+ * The ability a weapon's own text lets its bearer use with it alone (Snicker-Snack: "your Charisma modifier instead of
+ * your Strength modifier for attack and damage rolls made with the weapon"). Not weaponAbilityOf's: that one reaches
+ * every weapon the character holds.
+ */
+export function ownWeaponAbility(el: AElement): AbilityId | undefined {
+  const m =
+    /use your (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) modifier instead of your (?:Strength|Dexterity) modifier for (?:the )?attack and damage rolls (?:made )?with (?:the|this) weapon/i.exec(
+      el.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
+    );
+  return m ? (m[1].toLowerCase() as AbilityId) : undefined;
+}
+
 /** Whether another ability a feature allows (weaponAbilityOptions) applies to this weapon; the sheet and the rules check both ask. */
 export function weaponAbilityFits(
   o: { magicOnly: boolean; notTwoHanded: boolean; meleeOrMagic: boolean },
@@ -826,6 +845,10 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
     const alt = weaponAbilities
       .filter((o) => weaponAbilityFits(o, { magic: isMagic, ranged, twoHanded: twoHandedTag }))
       .map((o) => o.ability);
+    // Until attuned, a weapon that needs it is a plain one of its kind (DMG 2014 p.136; 2024 alike).
+    const magical = it.attuned || !needsAttunement(el);
+    const own = magical ? ownWeaponAbility(el) : undefined;
+    if (own) alt.push(own);
     const ability: AbilityId = [usual, ...alt].reduce((best, x) => (mods(x) > mods(best) ? x : best), usual);
     // Trained by the id the weapon names, or by the same training under the other provider's id: a 5e.tools magic
     // weapon (Frost Brand Longsword) in the hands of an Aurora Paladin asked for 5e.tools' "martial weapons" element,
@@ -840,8 +863,6 @@ function buildAttacks(r: Resolved, carried = false): AttackLine[] {
         const c = need ? conceptOf(need) : undefined;
         return !!c && trainedConcepts().has(c);
       });
-    // Until attuned, a weapon that needs it is a plain one of its kind (DMG 2014 p.136; 2024 alike).
-    const magical = it.attuned || !needsAttunement(el);
     const magicAtk = (magical ? Number(el.setters.attackBonus?.value) || 0 : 0) + (it.magic ?? 0);
     const magicDmg = (magical ? Number(el.setters.damageBonus?.value) || 0 : 0) + (it.magic ?? 0);
     const kind = ranged ? "ranged" : "melee";
@@ -1273,6 +1294,12 @@ export function buildSheet(r: Resolved): SheetData {
 
   const sizeEl = r.active.find((a) => /^(ID_INTERNAL_RACIAL_TRAIT|ID_5ET_SIZE)_(SMALL|MEDIUM|LARGE|TINY)$/.test(a.el.id));
 
+  const deathSave = deathSaveOf(r);
+  const initiativeDice = s
+    .names()
+    .flatMap((n) => (/^initiative:d\d+$/.test(n) && s.get(n) > 0 ? [`${s.get(n)}${n.slice("initiative:".length)}`] : []))
+    .join("+");
+
   return {
     name: r.character.name,
     abilities,
@@ -1284,6 +1311,8 @@ export function buildSheet(r: Resolved): SheetData {
     speed: innate > 0 ? s.get("speed") : 30 + s.get("speed:misc"),
     otherSpeeds,
     initiative: s.get("initiative"),
+    ...(initiativeDice ? { initiativeDice } : {}),
+    ...(deathSave.parts.length ? { deathSave } : {}),
     passivePerception: s.get("perception:passive"),
     hitDice,
     casting: buildCasting(r),
@@ -1461,9 +1490,11 @@ export function defensesOf(r: Resolved): SheetData["defenses"] {
           .filter((x): x is string => !!x),
       ),
     ].sort();
+  const immune = of("DAMAGE_IMMUNITY");
   return {
-    resistances: of("DAMAGE_RESISTANCE"),
-    immunities: of("DAMAGE_IMMUNITY"),
+    // Immune to it, nothing is left to resist.
+    resistances: of("DAMAGE_RESISTANCE").filter((x) => !immune.includes(x)),
+    immunities: immune,
     vulnerabilities: of("DAMAGE_VULNERABILITY"),
     // The conditions it cannot have (the 2024 Nature's Ward: Poisoned), which showed nowhere.
     conditions: [...new Set(of("CONDITION_IMMUNITY").map((x) => (x === "disease" ? "diseased" : x)))],
@@ -1471,6 +1502,35 @@ export function defensesOf(r: Resolved): SheetData["defenses"] {
 }
 
 /** The unarmed strike as the character makes it, from the content's stats (Martial Arts die, Unarmed Fighting). */
+/** The line of an attack an item gives (src/aurora/itemAttacks.ts). `die` is a monk's where that is larger. */
+function itemAttackLine(r: Resolved, el: AElement, at: NonNullable<AElement["attacks"]>[number], die: string): AttackLine {
+  const s = r.stats;
+  const modifier = (a: string) => s.get(`${a === "dex" ? "dexterity" : "strength"}:modifier`);
+  const line = {
+    id: `data-${el.id}-${at.name}`,
+    auto: true,
+    name: at.name,
+    damageType: at.damageType,
+    properties: at.properties ?? "",
+  };
+  if (at.bonus !== undefined) return { ...line, bonus: at.bonus, damage: die, notes: at.notes ?? "" };
+  const mod = at.ability && !at.orAbility ? modifier(at.ability) : Math.max(modifier("str"), modifier("dex"));
+  if (at.spell)
+    return { ...line, bonus: mod + s.get("proficiency") + s.spellBonus("attack", "dexterity"), damage: die, notes: at.notes ?? "" };
+  const trained = !at.needs || r.active.some((a) => conceptOf(a.el) === at.needs);
+  const kind = at.ranged ? "ranged" : "melee";
+  const named = canonicalName(at.name);
+  const extra = mod + s.get(`${kind}:damage`) + s.get("damage") + s.get(`${named}:damage`);
+  // Archery is for "ranged weapons" (both Player's Handbooks): a shield that is thrown is none.
+  const ofKind = s.parts(`${kind}:attack`).reduce((n, p) => n + (/\barchery$/i.test(p.from) ? 0 : p.value), 0);
+  return {
+    ...line,
+    bonus: mod + (trained ? s.get("proficiency") : 0) + ofKind + s.get("attack") + s.get(`${named}:attack`),
+    damage: `${die}${extra ? signed(extra) : ""}`,
+    notes: [trained ? "" : "not proficient", at.notes].filter(Boolean).join("; "),
+  };
+}
+
 /**
  * Attacks features give (the mechanics table): natural weapons use the unarmed strike's ability and bonuses; a
  * weapon of the feature's own (Psychic Blades) is finesse, so the better of Strength and Dexterity.
@@ -1508,6 +1568,10 @@ function featureAttacks(r: Resolved): AttackLine[] {
       if (seenAttacks.has(same)) continue;
       seenAttacks.add(same);
       seenNames.add(at.name.toLowerCase());
+      if (/^(?:Magic Item|Item|Armor)$/.test(a.el.type)) {
+        fromData.push(itemAttackLine(r, a.el, at, at.properties?.startsWith("simple") && !at.ranged ? monkDie(at.die) : at.die));
+        continue;
+      }
       const scale = at.dieFormula?.faces ?? "";
       const strike = !at.ranged && at.ability !== "spellcasting" && /\bunarmed strikes?\b/i.test(a.el.description.replace(/<[^>]+>/g, " "));
       // The unarmed strikes of a Monk's feature (Flurry of Blows, Empowered Strikes, Elemental Attunement) are the

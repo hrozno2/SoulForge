@@ -99,6 +99,7 @@ export function withEveryPart(ch: Character): Character {
         equipped: false,
         attuned: false,
         twoHanded: false,
+        unlocked: false,
         container: first,
         label: "Lucky coin",
         magic: 1,

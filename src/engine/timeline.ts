@@ -20,6 +20,7 @@ import { HAD_ONCE, ONCE_EACH, replaceable } from "./replace";
 import { byEdition, choiceEdition, defaultIn, sameOption, sameTraining } from "./editionPolicy";
 import { sameFeat } from "./featVersions";
 import { bookKey } from "../aurora/books";
+import { bearerKey } from "../aurora/bearer";
 
 export interface LevelState {
   /** Character level after this step (0 for a character without a class). */
@@ -90,9 +91,11 @@ export function clearTimelineCache(reg: ARegistry): void {
   CACHE.delete(reg);
 }
 
+// The character's details are no part of the key (editing a backstory resolves nothing anew) but for the alignment and
+// the faith, as far as an item's bonus can ask for them (bearer.ts).
 function settleCached(chN: Character, reg: ARegistry, seed: Pass | null, findings: string[], level: number): Pass {
   const byKey = CACHE.get(reg) ?? CACHE.set(reg, new Map()).get(reg)!;
-  const key = `${JSON.stringify({ ...chN, selections: undefined, play: undefined, info: undefined, notes: undefined, portrait: undefined })}\u0000${seed?.signature ?? ""}`;
+  const key = `${JSON.stringify({ ...chN, selections: undefined, play: undefined, info: undefined, notes: undefined, portrait: undefined })}\u0000${JSON.stringify(bearerKey(chN))}\u0000${seed?.signature ?? ""}`;
   const sel = (k: string) => JSON.stringify(chN.selections[k] ?? null);
   const hit = byKey.get(key)?.find((c) => c.used.every(([k, v]) => sel(k) === v));
   if (hit) {

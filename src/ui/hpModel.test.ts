@@ -63,6 +63,8 @@ describe("death saves", () => {
   const none = { success: 0, fail: 0 };
   it("10 or higher is a success, lower a failure, a 1 two failures, a 20 one hit point back", () => {
     expect(afterDeathSave(none, 10, 10)).toEqual({ success: 1, fail: 0 });
+    expect(afterDeathSave(none, 9, 10)).toEqual({ success: 1, fail: 0 }); // with a Ring of Protection
+    expect(afterDeathSave(none, 1, 3)).toEqual({ success: 0, fail: 2 });
     expect(afterDeathSave({ success: 1, fail: 1 }, 9, 9)).toEqual({ success: 1, fail: 2 });
     expect(afterDeathSave({ success: 0, fail: 2 }, 1, 1)).toEqual({ success: 0, fail: 3 });
     expect(afterDeathSave({ success: 2, fail: 2 }, 20, 20)).toEqual({ success: 0, fail: 0, hp: 1 });

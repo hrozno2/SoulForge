@@ -284,6 +284,8 @@ function changeRules(key: string, mode: string, value: unknown, out: AElement[])
     // in a species' data and in a feature's is not added up.
     if (set) return [stat(mode1 === "walk" ? "innate speed" : `innate speed:${mode1}`, val, "base")];
   }
+  // "1d10" (the Sword of Kas): a die is rolled beside the number.
+  if (key === "system.attributes.init.bonus" && (m = /^(\d*)d(\d+)$/.exec(val ?? ""))) return [stat(`initiative:d${m[2]}`, m[1] || "1")];
   if (key === "system.attributes.init.bonus" && val) return [stat("initiative", val)];
   if (key === "flags.dnd5e.initiativeAlert") return "display";
   if (key === "system.attributes.hp.bonuses.overall" && val) return [stat("hp", val)];

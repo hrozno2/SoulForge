@@ -1260,6 +1260,60 @@ function applyTextSkillChoices(out: AElement[]): void {
 }
 
 /**
+ * A proficiency an item lets its bearer pick, stated in its text alone: "you gain one of the following proficiencies
+ * (your choice when you attune to the gloves): Sleight of Hand, Thieves' tools, One kind of artisan's tools ..." (Living
+ * Gloves, which double the proficiency bonus with it) and "proficiency in one of the following skills of your choice:
+ * Arcana, History, Nature, or Religion" (Arcanist's Bestiary). One choice, named as Aurora names its own.
+ */
+function applyItemChoices(out: AElement[]): void {
+  const have = new Set(out.map((e) => e.id));
+  const added: AElement[] = [];
+  const add = (id: string, name: string, rules: ARule[] = []) => {
+    if (!have.has(id)) added.push(base(id, name, "Proficiency", "5etools", { compendiumHidden: true, rules }));
+    have.add(id);
+    return id;
+  };
+  const grants = (...ids: string[]) => ids.map((id): ARule => ({ kind: "grant", type: "Proficiency", id }));
+  for (const el of out) {
+    if (!/^(?:Magic Item|Item|Armor|Weapon)$/.test(el.type) || !/\bone of the following\b/i.test(el.description)) continue;
+    const text = stripTags(el.description.replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .replace(/’/g, "'");
+    const m = /\byou gain (?:proficiency (?:in|with) )?one of the following (?:proficiencies|skills|tools)\b[^:.]*: ([^.]+)\./i.exec(text);
+    if (!m) continue;
+    const list = m[1].toLowerCase();
+    const named = (x: string) => new RegExp(`\\b${x}\\b`).test(list);
+    const skills = SKILLS.filter(named);
+    const tools = [
+      ...Object.values(TOOL_KINDS).flat().filter(named),
+      ...(named("kind of artisan's tools?") ? TOOL_KINDS.artisan : []),
+      ...(named("kind of musical instrument") ? [...TOOL_KINDS.instrument, ...EXTRA_INSTRUMENTS] : []),
+    ];
+    if (skills.length + tools.length < 2) continue;
+    const doubled = /\bchosen proficiency, you add double your proficiency bonus\b/i.test(text);
+    const ids = [
+      ...skills.map((x) =>
+        doubled ? add(`${el.id}_SKILL_${slug(x)}`, cap(x), grants(skillIdOf(x), `ID_5ET_EXPERTISE_${slug(x)}`)) : skillIdOf(x),
+      ),
+      ...[...new Set(tools)].map((x) =>
+        doubled
+          ? add(
+              `${el.id}_TOOL_${slug(x)}`,
+              `Tool Proficiency (${cap(x)})`,
+              grants(toolId(x, out), add(`ID_5ET_TOOL_EXPERTISE_${slug(x)}`, `Tool Expertise (${cap(x)})`)),
+            )
+          : toolId(x, out),
+      ),
+    ];
+    el.rules = [
+      ...el.rules,
+      { kind: "select", type: "Proficiency", name: `Proficiency, ${el.name}`, supports: ids.join("|"), number: 1 } as ARule,
+    ];
+  }
+  out.push(...added);
+}
+
+/**
  * The 2014 Ranger's lasting picks, written only in prose: "Choose a type of favored enemy: aberrations, beasts, …, or
  * undead. Alternatively, you can select two races of humanoid" and "Choose one type of favored terrain: arctic, coast,
  * …, or the Underdark", with more at the levels the text names ("at 6th and 14th level"). Each is a choice of those
@@ -2376,14 +2430,13 @@ function resolvePrerequisites(out: AElement[]): void {
           }),
         );
     }
-  for (const e of out) {
-    if (!e.requirements?.includes("@")) continue;
+  const resolved = (asked: string, e: AElement): string => {
     // What must not be had: every other of the kind, never the element itself; nothing of the kind, nothing asked.
-    e.requirements = e.requirements.replace(/!@(featcat|dragonmark):([A-Z0-9_:]+)/g, (_, kind: string, key: string) => {
+    const req = asked.replace(/!@(featcat|dragonmark):([A-Z0-9_:]+)/g, (_, kind: string, key: string) => {
       const ids = [...new Set(byKind.get(kind)?.get(key) ?? [])].filter((x) => x !== e.id);
       return ids.length ? `!(${ids.join("||")})` : "[level:0]";
     });
-    e.requirements = e.requirements.replace(
+    return req.replace(
       /@(featopt|feat|race|background|feature|option|spell|cantrip|featcat|curse|classfeature|weaponof):([A-Z0-9_:]+)/g,
       (_, kind: string, key: string) => {
         let ids = byKind.get(kind)?.get(key);
@@ -2422,6 +2475,14 @@ function resolvePrerequisites(out: AElement[]): void {
         return unique.length ? (unique.length > 1 ? `(${unique.join("||")})` : unique[0]) : `ID_5ET_UNMET_${key.replace(/:/g, "_")}`;
       },
     );
+  };
+  for (const e of out) {
+    if (e.requirements?.includes("@")) e.requirements = resolved(e.requirements, e);
+    // What an item gives to one species only is asked on the rule, not on the item (itemText.ts).
+    if (e.rules.some((r) => "requirements" in r && r.requirements?.includes("@race:")))
+      e.rules = e.rules.map((r) =>
+        "requirements" in r && r.requirements?.includes("@race:") ? { ...r, requirements: resolved(r.requirements, e) } : r,
+      );
   }
 }
 
@@ -5294,6 +5355,11 @@ function itemPlans(all: [string, J][], classes: J[], ctx: Ctx, out: AElement[]):
           }),
       ]);
       for (const i of items) if (!byRef.has(key(i.raw.name, i.raw.source))) byRef.set(key(i.raw.name, i.raw.source), i);
+      // "+1 Shield (*)": the mark is the data's own, and a table names the plan without it.
+      for (const i of items) {
+        const plain = String(i.raw.name).replace(/ \(\*\)$/, "");
+        if (!byRef.has(key(plain, i.raw.source))) byRef.set(key(plain, i.raw.source), { ...i, raw: { ...i.raw, name: plain } });
+      }
     }
     const ofFeature = new Map<string, { raw: J; el?: AElement; level: number }>();
     const add = (i: { raw: J; el?: AElement }, level: number) => {
@@ -5764,6 +5830,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
     armor: (k) => ARMOR_IDS[k],
     skill: (n) => `ID_5ET_SKILL_${slug(n)}`,
     language: (n) => `ID_5ET_LANGUAGE_${slug(n)}`,
+    species: (n) => `@race:${slug(n)}`,
     sense: (kind, range) => {
       const vid = `ID_5ET_SENSE_${slug(kind)}_${range}`;
       if (!out.some((o) => o.id === vid))
@@ -5805,6 +5872,7 @@ export function convertFiveTools(input: FiveToolsInput): AElement[] {
   noteCount("a later feature changes an attack's dice", applyTextDiceSteps(out));
   noteCount("a later step of a feature's weapon", applyWeaponSteps(out));
   noteCount("what an item's own text gives, and what it gives only for a time", applyItemText(out, textIds, ctx.itemDefenses ?? new Map()));
+  applyItemChoices(out);
   // After every reader of a feature's text: a plan holds its item's text, and only the item itself does what that says.
   itemPlans(all, classes, ctx, out);
   // An infusion's text is its wearer's too (Helm of Awareness: "While wearing this helmet, ..."): known, it gives nothing.

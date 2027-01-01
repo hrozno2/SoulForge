@@ -58,6 +58,7 @@ function full(): Character {
         equipped: true,
         notes: "Taken from the crypt.",
         twoHanded: true,
+        unlocked: true,
       }),
       item("bag", byName("Item", "Backpack")),
       item("torch", byName("Item", "Torch"), { qty: 4, container: "bag" }),
@@ -211,7 +212,7 @@ describe("what was changed in the other program stays changed", () => {
     cd.system.uses.spent = 0;
     const back = importForeignCharacter(file, reg).character;
     const inv = (n: string) => back.inventory.find((x) => x.uid === n)!;
-    expect(inv("sword")).toMatchObject({ label: "Oathkeeper", magic: 3, notes: "Taken from the crypt.", twoHanded: true });
+    expect(inv("sword")).toMatchObject({ label: "Oathkeeper", magic: 3, notes: "Taken from the crypt.", twoHanded: true, unlocked: true });
     expect(inv("torch").qty).toBe(0);
     expect(inv("torch").container).toBeUndefined();
     expect(inv("own").custom).toMatchObject({ name: "Silver locket", cost: "12 gp", weight: 0.5 });

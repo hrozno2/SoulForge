@@ -482,7 +482,7 @@ export function buildFillData(r: Resolved, sh: SheetData, opts: { allSpells?: bo
     deathSuccess: ch.play.deathSaves.success,
     deathFail: ch.play.deathSaves.fail,
     profBonus: signed(sh.proficiency),
-    initiative: signed(sh.initiative),
+    initiative: signed(sh.initiative) + (sh.initiativeDice ? `+${sh.initiativeDice}` : ""),
     passive: String(sh.passivePerception),
     abilities,
     skills,

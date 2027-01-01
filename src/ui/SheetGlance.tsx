@@ -78,7 +78,11 @@ export function SheetGlance({ id, ch, reg: loaded, onClose }: { id: string; ch: 
                 <small>Speed</small> <b>{s.speed}</b>
               </span>
               <span>
-                <small>Initiative</small> <b>{SIGNED(s.initiative)}</b>
+                <small>Initiative</small>{" "}
+                <b>
+                  {SIGNED(s.initiative)}
+                  {s.initiativeDice && `+${s.initiativeDice}`}
+                </b>
               </span>
               <span>
                 <small>Proficiency</small> <b>{SIGNED(s.proficiency)}</b>

@@ -36,7 +36,7 @@ import {
 } from "../aurora/character";
 import type { AElement } from "../aurora/types";
 import { Html } from "./Html";
-import { requestRoll, RollModeSwitch, type RollOptions } from "./Dice";
+import { requestRoll, rollInitiative, RollModeSwitch, type RollOptions } from "./Dice";
 import { ConditionsPanel } from "./ConditionsPanel";
 import { characterRules } from "../aurora/edition";
 import { afterDeathSave, applyDamage, applyHealing, hitDieHeal, savesAfterDamage } from "./hpModel";
@@ -50,6 +50,7 @@ import { ConditionIcon } from "./conditionIcons";
 import { toggleEquip } from "../aurora/hands";
 import { shortRange } from "../sheets/data";
 import { t } from "../i18n";
+import { ItemLacks, ItemSwitch } from "./ItemSwitch";
 import { conditionText, exhaustionText, speedAfterExhaustion, type RulesEdition } from "./conditions";
 import { Hint } from "./Help";
 import { RollChips, spellRolls } from "./RollChips";
@@ -297,11 +298,12 @@ function Vitals({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; se
   // A feature may count more of the die as a 20 (the 2024 Champion: "when you roll 18-20 on a Death Saving Throw").
   const twentyFrom =
     Number(sheet.features.map((f) => /roll (\d+)\D{1,3}20 on a death saving throw/i.exec(f.text)?.[1]).find(Boolean) ?? 20) || 20;
+  const deathBonus = sheet.deathSave?.bonus ?? 0;
   const rollDeathSave = () =>
     // A saving throw like any other (PHB 2014 p.197, PHB 2024): exhaustion's disadvantage or penalty counts on it.
     requestRoll(
       "Death save",
-      "1d20",
+      `1d20${deathBonus ? sign(deathBonus) : ""}`,
       (res) =>
         set((c) => {
           const { hp: back, ...deathSaves } = afterDeathSave(c.play.deathSaves, res.rolls[0] ?? 0, res.total, twentyFrom);
@@ -440,6 +442,9 @@ function Vitals({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; se
             <button title="Marks the result: 1 is two failures, 20 is one hit point back" onClick={rollDeathSave}>
               Roll
             </button>
+          )}
+          {!over && deathBonus !== 0 && (
+            <small className="muted">{sheet.deathSave!.parts.map((p) => `${sign(p.value)} ${p.from}`).join(", ")}</small>
           )}
         </div>
       )}
@@ -1106,6 +1111,7 @@ function Inventory({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: S
               <input type="checkbox" checked={i.attuned} onChange={() => update(i.uid, { attuned: !i.attuned })} /> attuned
             </label>
           )}
+          <ItemSwitch it={i} el={el} onChange={(unlocked) => update(i.uid, { unlocked })} />
           <span className="stepper">
             <button
               aria-label={`Use one ${itemLabel(i, el?.name)}`}
@@ -1120,6 +1126,7 @@ function Inventory({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: S
             </button>
           </span>
         </span>
+        <ItemLacks r={r} it={i} el={el} />
         {el?.description && (
           <RollChips name={el.name} html={el.description} ctx={dcContext(sheet)} attackBonus={sheet.casting[0]?.attack} />
         )}
@@ -1604,13 +1611,10 @@ export function PlayTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetCh
               ))}
             </div>
             <div className="ab-col">
-              <button
-                className="ab-box init"
-                onClick={() => roll("Initiative", sheet.initiative, { kind: "check", ability: "dexterity" })}
-                title="Roll initiative"
-              >
+              <button className="ab-box init" onClick={() => rollInitiative(sheet)} title="Roll initiative">
                 <small>Init</small>
                 <b>{sign(sheet.initiative)}</b>
+                {sheet.initiativeDice && <small>+{sheet.initiativeDice}</small>}
                 <span className="ab-score">PB {sign(sheet.proficiency)}</span>
               </button>
               <span className="ab-save static">Saves</span>

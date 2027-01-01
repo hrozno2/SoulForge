@@ -19,6 +19,7 @@ import {
   idleShield,
   preparePool,
   strayPrepared,
+  ownWeaponAbility,
   weaponAbilityFits,
   finesseGiven,
   weaponAbilityOptions,
@@ -1621,14 +1622,18 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   for (const line of sh.casting) {
     const m = line.ability ? mod(line.ability as AbilityId) : NaN;
     if (line.ability && !Number.isFinite(m)) add("Spellcasting ability unknown", `${line.name}: "${line.ability}"`);
-    if (Number.isFinite(m) && (line.dc !== 8 + sh.proficiency + m || line.attack !== sh.proficiency + m)) {
-      // Magic items and features (Robe of the Archmagi, a +1 focus) can add to these.
-      const items = ch.inventory.some((i) => i.attuned || /\+\d/.test(reg.get(i.id)?.name ?? ""));
-      if (!items)
-        add(
-          "Spell save DC or attack",
-          `${line.name}: DC ${line.dc}, attack ${line.attack}; the formula gives DC ${8 + sh.proficiency + m}, attack ${sh.proficiency + m}`,
-        );
+    // Magic items and the player's own bonuses add to these, each a named part of a statistic: to every spell (Robe of the
+    // Archmagi), to the spells of one ability (Jester's Mask) or to this class's own (Rod of the Pact Keeper).
+    const own = r.spellcasting.has(lc(line.name)) ? [`${lc(line.name)}:spellcasting:`] : [];
+    const added = (kind: "dc" | "attack") =>
+      [`spellcasting:${kind}`, `spellcasting:${kind}:${line.ability}`, ...own.map((x) => `${x}${kind}`)].flatMap((n) => r.stats.parts(n));
+    const sum = (kind: "dc" | "attack") => added(kind).reduce((t, p) => t + p.value, sh.proficiency + m);
+    if (Number.isFinite(m) && (line.dc !== 8 + sum("dc") || line.attack !== sum("attack"))) {
+      const from = [...new Set([...added("dc"), ...added("attack")].map((p) => p.from))];
+      add(
+        "Spell save DC or attack",
+        `${line.name}: DC ${line.dc}, attack ${line.attack}; the formula gives DC ${8 + sum("dc")}, attack ${sum("attack")}${from.length ? ` (with ${from.join(", ")})` : ""}`,
+      );
     }
   }
 
@@ -1773,6 +1778,9 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
         }),
       )
       .map((o) => mod(o.ability));
+    // Or the weapon's own text, for who is attuned to it (Snicker-Snack).
+    const own = it?.attuned || !needsAttunement(el) ? ownWeaponAbility(el) : undefined;
+    if (own) alts.push(mod(own));
     // The weapon it is: a Flame Tongue Shortsword is a shortsword.
     const plainName = (el.setters["weapon kind"]?.value || el.name)
       .replace(/^[+-]\d+\s*/, "")

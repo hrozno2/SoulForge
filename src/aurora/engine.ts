@@ -1,10 +1,11 @@
 import type { AElement, SelectRule, SetterValue, SpellcastingInfo } from "./types";
 import type { ARegistry } from "./registry";
-import { meets, type ReqCtx } from "./requirements";
+import { explainUnmet, meets, type ReqCtx } from "./requirements";
 import { StatBook, type StatInputs } from "./stats";
 import { ABILITY_IDS, totalLevel, type AbilityId, type Character } from "./character";
 import { isModern } from "./edition";
 import { wornArmor } from "./hands";
+import { alignmentOf, asksBearer, bearerHas, bearerNeedName, faithsOf, ITEM_UNLOCKED } from "./bearer";
 import { conceptOf, conceptOfMarker } from "../engine/concepts";
 import { choiceEdition, defaultIn } from "../engine/editionPolicy";
 import { hash } from "../engine/load";
@@ -214,6 +215,11 @@ export function makeCtx(prev: Pass | null, level: number, ch: Character, reg: AR
   // By concept as well: a requirement naming Aurora's Heavy Armor training is met by 5e.tools' (one concept, two ids).
   const hasAs = (id: string, me: string | undefined) => {
     if (ids.has(id) && id !== me) return fromElsewhere(id, me);
+    // What no choice of the build answers: the alignment and faith in the details, and the switch on the item itself.
+    if (id === ITEM_UNLOCKED)
+      return ch.inventory.some((i) => i.id === me && i.equipped && !!i.unlocked && (i.attuned || !needsAttunement(reg.get(i.id))));
+    const own = bearerHas(id, ch);
+    if (own !== undefined) return own;
     const k = conceptKey(reg, id);
     if (!k || !prev) return id === me ? ids.has(id) : false;
     // Never the element being judged itself: "!B" on A, where A and B are one concept, asks about B, not A.
@@ -913,6 +919,31 @@ export function attunementFrom(el?: AElement): "data" | "text" | undefined {
   return /requires attunement/i.test(el.description.slice(0, 400)) ? "text" : undefined;
 }
 export const needsAttunement = (el?: AElement): boolean => !!attunementFrom(el);
+
+/**
+ * Why something an item gives does not count for this character, where its alignment or faith is asked and does not
+ * answer: without this line nobody could tell why the talisman's +2 is missing. The item's own switch is on the screen
+ * beside it and is not named here.
+ */
+export function bearerLacks(r: Resolved, el?: AElement): string | undefined {
+  const asked = (el?.rules ?? []).map((x) => x.requirements).filter(asksBearer);
+  if (!asked.length) return undefined;
+  const plain = reqCtx(r);
+  const ctx: ReqCtx = { ...plain, hasId: (id) => id === ITEM_UNLOCKED || plain.hasId(id) };
+  const req = asked.find((x) => !meets(x, ctx));
+  const why = explainUnmet(req, ctx, (id) => bearerNeedName(id) ?? r.reg.get(id)?.name);
+  if (!req || !why) return undefined;
+  const { alignment, deity } = r.character.info;
+  const unread = (kind: string, text: string) =>
+    text.trim() ? `; your ${kind} "${text.trim()}" is not plain` : `; your ${kind} is not set`;
+  const note =
+    /ALIGNMENT_/.test(req) && !Object.keys(alignmentOf(alignment)).length
+      ? unread("alignment", alignment)
+      : /WORSHIPS_/.test(req) && !faithsOf(deity).length
+        ? unread("deity", deity)
+        : "";
+  return `Some of its benefits do not count: ${why.replace(/^Needs/, "needs")}${note}.`;
+}
 
 /**
  * The items a character is attuned to: marked so, and asking it. A file can mark a plain Longsword attuned, which is no

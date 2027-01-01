@@ -56,7 +56,15 @@ export function preparedCount(r: Resolved, sheet: SheetData): { have: number; ne
 export function openChoices(r: Resolved, sheet: SheetData): OpenChoice[] {
   const ch = r.character;
   const kindOfSlot = (sl: Resolved["slots"][number]): BoardKind =>
-    tabOfSlot(sl) === "magic" ? "magic" : sl.root === "race" ? "race" : sl.root === "background" ? "background" : "class";
+    tabOfSlot(sl) === "magic"
+      ? "magic"
+      : sl.root === "race"
+        ? "race"
+        : sl.root === "background"
+          ? "background"
+          : sl.root === "item"
+            ? "equipment"
+            : "class";
   const { have, need } = preparedCount(r, sheet);
   const plans = startingPlans(ch, r.reg);
   // Missing picks first, then each open choice.

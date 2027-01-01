@@ -1274,7 +1274,7 @@ function applyItemChoices(out: AElement[]): void {
     return id;
   };
   const grants = (...ids: string[]) => ids.map((id): ARule => ({ kind: "grant", type: "Proficiency", id }));
-  for (const el of [...out]) {
+  for (const el of out) {
     if (!/^(?:Magic Item|Item|Armor|Weapon)$/.test(el.type) || !/\bone of the following\b/i.test(el.description)) continue;
     const text = stripTags(el.description.replace(/<[^>]+>/g, " "))
       .replace(/\s+/g, " ")

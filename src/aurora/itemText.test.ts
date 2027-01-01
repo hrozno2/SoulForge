@@ -62,6 +62,14 @@ describe.skipIf(!process.env.SOULFORGE_RULES)("what the text gives beside the nu
     expect(sheet("CRCOTN_RING_OF_RED_FURY").defenses.conditions).toEqual(sheet(undefined).defenses.conditions);
     expect(sheet("EGW_MUROOSA_BALM").defenses.resistances).toEqual([]);
   });
+  it("languages: every one the text names, and the four dialects as Primordial", () => {
+    const languages = (item: string) => sheet(item).proficiencies.languages;
+    expect(languages("ROTOS_BLUE_DRAGON_MASK")).toContain("Draconic");
+    expect(languages("EGW_SILKEN_SPITE_DORMANT")).toEqual(expect.arrayContaining(["Abyssal", "Elvish", "Undercommon"]));
+    expect(languages("POTA_DROWN")).toContain("Primordial");
+    // "You can speak its command word", and a sword that understands every language its wielder knows.
+    for (const other of ["DMG_ANIMATED_SHIELD", "DMG_BLACKRAZOR"]) expect(languages(other), other).toEqual(languages("PHB_CLUB"));
+  });
   it("a Sun Blade is wielded with training in longswords or in shortswords", () => {
     for (const cls of ["PHB_ROGUE", "PHB_BARD"])
       expect(sheet("DMG_SUN_BLADE", "PHB_HUMAN", cls).attacks.find((a) => /sun blade/i.test(a.name))!.notes, cls).not.toMatch(

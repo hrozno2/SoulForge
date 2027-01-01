@@ -372,9 +372,16 @@ function given(
     if (never)
       for (const c of names(data.conditionImmune))
         if (new RegExp(`\\b${c}\\b`, "i").test(never[1])) grant("Condition", `ID_INTERNAL_CONDITION_CONDITION_IMMUNITY_${c.toUpperCase()}`);
-    // Languages.
-    const tongue = /\byou (?:also )?(?:know|can (?:also )?speak(?:,? (?:read|and understand)(?:,? and write)?)?) ([A-Z][a-z]+)\b/.exec(s);
-    if (tongue && known.languages.includes(tongue[1])) grant("Language", ids.language(tongue[1]));
+    // Languages: "You can speak, read, and write Abyssal and Infernal", "You know Dwarvish". A dialect of
+    // Primordial becomes that language with every other grant of one (resolveLooseRefs).
+    const tongue =
+      /\b[Yy]ou (?:also )?(?:know|can (?:also )?speak(?:,? (?:read|and understand)(?:,? and write)?)?) ((?:[A-Z][a-z]+)(?:(?: |, | and |, and )[A-Z][a-z]+)*)/.exec(
+        s,
+      );
+    if (tongue)
+      for (const said of tongue[1].split(/, and |, | and /)) {
+        if (known.languages.includes(said) || /^(?:Auran|Aquan|Ignan|Terran)$/.test(said)) grant("Language", ids.language(said));
+      }
     // "While cursed, you have vulnerability to ...": attuning to the armor is what curses (Armor of Vulnerability).
     if (/^while cursed\b/i.test(whole) && /\bvulnerability to\b/i.test(whole))
       for (const d of names(data.vulnerable))

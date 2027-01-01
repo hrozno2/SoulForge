@@ -78,4 +78,23 @@ describe.skipIf(!C)("on the whole content", () => {
     expect(textOf(ch, reg, "Favored Enemy")).toMatch(/^Chosen: Beasts, Dragons\.\n/);
     expect(textOf(ch, reg, "Natural Explorer")).toMatch(/^Chosen: Arctic\.\n/);
   });
+  it("Aurora: humanoid enemies are named with the others, though the content keeps that option off the sheet", () => {
+    const reg = loadContentSet(C!, "aurora");
+    const ch = choose(
+      { ...newCharacter(), classes: [{ classId: classOf(reg, "Ranger"), level: 6 }] },
+      reg,
+      /^Favored Enemy$/,
+      "Humanoids",
+      "Dragons",
+    );
+    expect(textOf(ch, reg, "Favored Enemy")).toMatch(/^Chosen: Humanoids, Dragons\.\n/);
+  });
+  it("Aurora: a choice of which one option is only a name is named whole (an Artificer's infusions)", () => {
+    const reg = loadContentSet(C!, "aurora");
+    const artificer = reg.ofType("Class").find((c) => c.name === "Artificer" && /Tasha/.test(c.source) && !isModern(c))!.id;
+    const start: Character = { ...newCharacter(), classes: [{ classId: artificer, level: 2 }] };
+    const ch = choose(start, reg, /Infusion/, "Enhanced Defense", "Replicate Magic Item");
+    const said = buildSheet(resolve(ch, reg)).features.flatMap((f) => /^Chosen: .*/.exec(f.text)?.[0] ?? []);
+    expect(said).toEqual(["Chosen: Enhanced Defense, Replicate Magic Item."]);
+  });
 });

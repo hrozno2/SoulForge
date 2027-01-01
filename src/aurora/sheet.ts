@@ -1134,17 +1134,28 @@ function nameChoices(r: Resolved, features: FeatureLine[], saidElsewhere: string
     const asked = plainName(s.rule.name.replace(/\s*(?:\(|:).*$/, ""));
     return r.active.flatMap((a) => (a.from === s.owner.id && plainName(a.el.name) === asked ? (byId.get(a.el.id) ?? []) : []))[0];
   };
-  const chosen = new Map<FeatureLine, Set<string>>();
+  // The picks of one choice (the same list, asked at several levels) are named together or not at all: with only the
+  // options that are a mere name, an Artificer's infusions or a Ranger's enemies read as fewer than were chosen.
+  const chosen = new Map<FeatureLine, Map<string, { names: Set<string>; say: boolean }>>();
   for (const s of r.slots)
     for (const id of s.chosen) {
       const o = r.reg.get(id);
       if (!o || !r.ids.has(id) || id === saidElsewhere) continue;
-      const nameOnly =
-        o.type === "Training Option" ? /_CHOICE_/.test(id) && !o.sheet?.usage : /Feature$/.test(o.type) && !o.sheet && !o.rules.length;
-      const f = nameOnly ? featureOf(s, id) : undefined;
-      if (f && f.id !== id) chosen.set(f, (chosen.get(f) ?? new Set()).add(plainName(o.name)));
+      const training = o.type === "Training Option" && /_CHOICE_/.test(id);
+      if (!training && !/Feature$/.test(o.type)) continue;
+      const f = featureOf(s, id);
+      if (!f || f.id === id) continue;
+      const lists = chosen.get(f) ?? new Map<string, { names: Set<string>; say: boolean }>();
+      const list = lists.get(s.rule.supports ?? "") ?? { names: new Set<string>(), say: false };
+      list.names.add(plainName(o.name));
+      // (Aurora marks some of these "not on the sheet", the Ranger's Humanoids.)
+      if (training ? !o.sheet?.usage : !o.sheet?.display && !o.rules.length) list.say = true;
+      chosen.set(f, lists.set(s.rule.supports ?? "", list));
     }
-  for (const [f, names] of chosen) f.text = `Chosen: ${[...names].join(", ")}.${f.text ? `\n${f.text}` : ""}`;
+  for (const [f, lists] of chosen) {
+    const names = new Set([...lists.values()].flatMap((l) => (l.say ? [...l.names] : [])));
+    if (names.size) f.text = `Chosen: ${[...names].join(", ")}.${f.text ? `\n${f.text}` : ""}`;
+  }
 }
 
 export function buildSheet(r: Resolved): SheetData {

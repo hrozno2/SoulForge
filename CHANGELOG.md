@@ -2,6 +2,106 @@
 
 What changed in each release. Newest first.
 
+## v0.32.0 (2027-01-01)
+
+- Notes: the full check is clean, the release waits for the word
+- No-Aurora full check: clean on 9c7baf4
+- Notes: the full check of 2026-12-30 was stopped part way, what is next
+- The weapons sweep expects the Armorer's growing dice, and the second-class run clears a pick its new class switched
+- A choice's default is of the choice's edition, a character rebuilt from its plain words keeps every increase, and the auto-fill spends none on a score at its maximum
+- Notes: the review's rulings and what is left
+- The auto-fill may raise one ability through several feats, so Resilient is not left with a saving throw the character has
+- Rebuild the bundled free rules after the merges
+- A Rogue may take two more skills for Expertise at 6th level, a Dragonborn moved from Aurora keeps its dragon's resistance, a named attuned item counts, and the auto-fill leaves no stray pick
+- A 2014 Dragonborn's breath weapon says the shape, save and damage of the dragon chosen
+- Two feats of an import may raise the same ability, a newer deleted copy stays in Recently deleted, and a Foundry file keeps feat uses and edits to items
+- A long story and the player's notes go on inside the page of Soul Forge's sheet, and the deity is on it
+- The printed sheets' tests watch the drawing without an unbound method
+- The rules decisions of the review's fixes are written down
+- A character comes back whole from its own Foundry and Roll20 exports, a file's state of play and gear are read as written, and what the other program does not show is named
+- An imported Resilient gives the saving throw the file has beyond the class's own, and a feat's recorded increase is the one taken
+- Every spell, long note and long line is on the printed sheets or on a page at the end, and what a sheet has no box for is named
+- Damaged backups, kept content and Recently deleted lose only what cannot be read, and every missing part of a character is named
+- Rebuild the bundled free rules
+- The picker and the rules check close and name the same choices: one feat per spell list, one damage type, the character's level for a feat, saves already had, weapons trained by name, picks with no place, a Dragonborn's dragon
+- The rules reference asks for the 2024 Artificer's own features, which were read as optional
+- Rebuild the bundled free rules
+- The same item counts once, the better of two set scores holds, and a weapon that needs attunement is plain until attuned
+- A free cast comes back on the rest its sentence names, and a list that names one printing holds the other edition's
+- Armor and shields that need attunement are plain armor and shields until attuned
+- The coverage sweep does not count a prepared spell whose list it took away itself
+- Rebuild the bundled free rules
+- Item bonuses go by the weapon's kind, one worn suit and one shield count, and quivers and quiet armor are read by their text
+- A magic item gives what its text says lasts, and a plan or infusion that is only known gives nothing
+- Two natural weapons of one name are two attack lines
+- A form keeps nothing of a held weapon or armor, and has the Moon druid's and the Beast Master's bonuses
+- Rebuild the bundled free rules
+- The move's report tells a wrongly picked Shield from a prepared Shield of Faith
+- Spells a species, background or feat adds to the class's list are offered and can be prepared by every casting class
+- A 2014 subclass gives a 2024 class the 2024 spells also through its choices, and a 2024 Monk casts them with Wisdom
+- Each limit on uses is counted once, on what the text limits: the spell, the option or the feature
+- A form's note names worn gear that adds to a skill alone as well
+- No-Aurora full check: FAILED on bdd62b7
+- Rebuild the bundled free rules
+- Armor, shields, unarmed strikes and the Armorer's weapons give the numbers their books state
+- Creatures have their own skills and saving throws, and a form keeps what the druid's features add
+- Exhaustion counts on death saving throws in both editions
+- Levels gained in an earlier class keep their improvement: numbered copies no longer require the copy before
+- The third clean full check in a row recorded
+- The second clean full check in a row recorded; the local self-check noted
+- The Mac app's self-check runs on this Mac too, with its own storage
+- The full check on a45ff3c recorded: clean, one in a row
+- Soul Forge's sheet and cards cut nothing off; a DLDM feature continues as itself
+- Printed sheets show every feature, in seconds, and continue what a box has no room for
+- An option is had once across the editions; the free rules' text has no split words; the evening's full check recorded
+- Full check of 2026-12-25 evening recorded: clean, the first in a row
+- Named 2014 spells stay a choice's options; hit point rolls follow their class; the Armorer's extra items; Agonizing Blast on Play's Action list
+- Spell Subterfuge's uses follow the ability it raised; Agonizing Blast and Potent Spellcasting on the damage chips
+- A test that needs the local data skips on GitHub; the unit gate runs with an empty home folder
+- Creature senses, speeds, language speakers and charges read without the data's tags; the sweep reads fields too
+- Full check of 2026-12-25 recorded
+- Auto-fill keeps options of no edition; a speed equal to the walking speed is the whole of it
+- Repeat options on import, special speeds, condition immunities, feat points and treats counted
+- Notes and rules decisions for the noticed faults
+- Noticed faults of the audit fixed: feats, invocations, weapon kinds, forms, exhaustion, cards, free-rules creatures
+- A replicated item's text has its bonus filled in; the sheet preview test counts the added attacks page
+- Weapon masteries ask only for training something gives; rulings and notes of the audit
+- Vampiric Exultation asks the Ixalan vampire only, and the sweep holds every feat legally
+- Sheets name what their rows have no room for
+- Imports and exports keep each pick, prepared spell and the state of play
+- A character of a removed book keeps its default picks and its class as the book had it
+- A restore puts back every readable character, and deleting for good spares what a live character stands on
+- A damaged character is read part by part, inside each part, and every repair is named
+- The content fuzz no longer changes the bundle its rounds share
+- Missing choices and table help: Spell Mastery, replicated items, rituals, death saves, Wild Shape limits
+- Subraces replace what their species gave, and their choices are asked for
+- Import: Resilient's increase follows the file's saving throw, and spellbook spells keep their place
+- Limit choices to what the rules allow, and report the illegal ones a character already holds
+- Combat numbers follow the books: AC stacking, fighting styles, auras, speeds, carrying, Stealth, exhaustion
+- Feature uses read from text and class tables match the books
+- Spells follow their owner's edition and class; prepared spells are checked
+- No-Aurora full check: clean on 3ccf8b7
+- No-Aurora full check on 7ce580b: clean, 1 in a row
+- A spell two givers grant names both DCs on its one row
+- The full check's three findings: the move's cases, the sweep's holder, gates that see them
+- No-Aurora full check: FAILED on fa34763
+- The damaging-cantrip prerequisite follows the data's tags; the test bar reads in Daylight
+- Play at 900 px: the action table's head, the empty favorites box, Sell on one line
+- Prerequisites by feat category, one dragonmark only, and a hex or curse
+- 2024 invocations ask a damaging Warlock cantrip; a long rest rolls the die for charges
+- No-Aurora full check: FAILED on b5c8bd6
+- The per-creature test reads the bundled free rules, not the local cache
+- Charges on an infused item; a limit per creature is no counter
+- Level up says when one more spell can be prepared; Wild Shape only for those who have it
+- Notes: formatting
+- Options keep their prerequisites on 5e.tools content; the move: 1 of 400 changed
+- A rest named for another reason is no counter; Elemental Weapon's steps; the SRD is official
+- A later feature changes an earlier one's rest; always-prepared chosen spells; Roll20 edition; play-test faults
+- Spell rolls checked against the data; one count for one cast; small play-test faults
+- Click-test fixes: a held thing survives its content being removed, and what else the walk found
+- Notes: v0.31.1 released, Dependabot 14 merged
+- Bump actions/checkout from 4 to 7 (#14)
+
 ## v0.31.1 (2026-12-04)
 
 - Play-test: a 2014 class's score increase on the free rules, the 2024 version by default, gear counts

@@ -1,5 +1,28 @@
 # Where we left off
 
+## 2027-01-01: v0.32.0 is released; the first small update is put together
+
+v0.32.0 (c6988ea) is out on every platform. The update after it is on main, not released: **it waits for Chris's word.**
+
+- **Chris's answers (2027-01-01):** an item's bonus for one alignment, species or faith counts when the character's own
+  matches; the Rings of Elemental Command have a switch, off by default; a feature with two limits has two counters; a
+  rest acts at once and offers Undo. All are built, with rows in docs/RULES-DECISIONS.md.
+- **Also in it:** items' own attack lines, languages, initiative, death saves and proficiencies; the Hammer of
+  Thunderbolts; one Channel Divinity counter for 2014, one per class for 2024; Rogue Expertise with thieves' tools;
+  "Chosen: ..." in features; Eldritch Adept beside Warlock; a button for a feat held in both editions.
+- **Some characters lose a number they should not have had:** a 2014 Talisman without the alignment and a Cleric or
+  Paladin level, a Hammer of Thunderbolts without its belt or gauntlets, one class's focus on another class's spells.
+- **Left, none urgent:**
+  - The order of single levels (an Epic Boon with a late Fighter level); needs a saved order, so do it alone.
+  - Choices stored as a "Spell Set" are not named as chosen; it matters most for the Genie's kind.
+  - Rebuilding from plain words does not place the choices of a feat added by hand.
+  - The worn suit by base Dexterity with two suits on. The 2014 hammer raises the Strength maximum for every bonus.
+  - The death save bonus is in Play only, not on printed sheets.
+  - Foreign files that mark thieves' tools as expertise do not pick that set.
+  - Aurora's content only: named magic weapons have no attack line, magic shields draw a false "no armor" finding, the
+    Living Gloves do not double, 2024 features lack "one on a Short Rest".
+  - The de, es, fr and pt sentences of Undo and shared uses need a speaker's check.
+
 ## 2026-12-30: the review of the audit's fixes is done and its findings are fixed; the full check is clean; the release waits for Chris's word
 
 The last planned review (agreed with Chris on 2026-12-26) read the audit's fixes against the books. What it found is fixed
@@ -723,7 +746,8 @@ Also done that night, after G:
     in the 5e.tools set; almost all are the 2014 and 2024 versions of one feature, which one character cannot hold
     together). Channel Divinity is shared between Cleric and Paladin on purpose (the multiclass rule gives one
     pool). Checked 2026-11-24 on 5e.tools: 2014 Cleric 6 / Paladin 3 shows 2, Cleric 2 / Paladin 3
-    shows 1, 2024 Cleric 6 / Paladin 3 and Cleric 2 / Paladin 11 show 3; all as the multiclass rule reads.
+    shows 1, 2024 Cleric 6 / Paladin 3 and Cleric 2 / Paladin 11 showed 3 (wrong: since 2027-01-01 each
+    2024 class has its own pool, 3 and 2, 2 and 3).
   - Committed as 78a6491 (gates passed, Soul Forge Test rebuilt). The Aurora-free run on it came up clean the same day (seed 223951090): 1 clean run in a row of the 5 that D5 asks for.
 
 - The saved-sheets gate (src/engine/timeline.diff.test.ts) picked its 400 characters by position in

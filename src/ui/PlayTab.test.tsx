@@ -108,6 +108,25 @@ it("assuming a Wild Shape spends a use and shows the druid's limit; a potion is 
   expect(Object.values(p.ch().play.featureUses)).toEqual([1]);
 });
 
+it("a feature with two limits has a counter for each, and an older save's count is the first", async () => {
+  const reg = loadContentSet("", "srd-5.2");
+  const start = one(reg, "Druid", 6);
+  const land = resolve(start, reg)
+    .slots.find((s) => s.rule.type === "Archetype")!
+    .options.find((o) => /Land/.test(o.name))!;
+  const slot = resolve(start, reg).slots.find((s) => s.rule.type === "Archetype")!;
+  const ch = { ...start, selections: { ...start.selections, [slot.key]: [land.id] } };
+  const id = reg.all().find((e) => e.name === "Natural Recovery")!.id;
+  const p = await play(reg, { ...ch, play: { ...ch.play, featureUses: { [id]: 1 } } });
+  await p.click(p.button(/^Features & Traits$/));
+  const row = [...p.el.querySelectorAll(".feature-row")].find((x) => /Natural Recovery/.test(x.textContent ?? ""))!;
+  expect(row.textContent).toMatch(/Cast without a slot0 of 1 left.*Recover spell slots1 of 1 left/);
+  await p.click(p.button(/^Recover spell slots: use 1$/, row));
+  expect(p.ch().play.featureUses).toEqual({ [id]: 1, [`${id}#2`]: 1 });
+  await p.click(p.button(/^Cast without a slot: use 1$/, row));
+  expect(p.ch().play.featureUses).toEqual({ [`${id}#2`]: 1 });
+});
+
 it("a 2014 Cleric and Paladin have one Channel Divinity counter, and using an effect spends it", async () => {
   const reg = loadContentSet("", "srd-5.1");
   const ch = one(reg, "Cleric", 6);

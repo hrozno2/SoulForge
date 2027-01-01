@@ -11,6 +11,7 @@ import { exportFoundry, exportNotes, exportRoll20 } from "../aurora/exportForeig
 import { DEFAULT_PDF_OPTIONS, buildPdf, cardCounts, type PdfOptions } from "../pdf/exportPdf";
 import type { SetCharacter } from "./Slots";
 import { CompanionCard, CONDITIONS } from "./ManageTab";
+import { RestNotice, useTakeRest } from "./RestUndo";
 import { requestRoll, type RollOptions } from "./Dice";
 import { isAvailable, usedAfterClick } from "./pips";
 import { getSettings, useSettings } from "./Settings";
@@ -131,6 +132,7 @@ function ExportPanel({ r, sheet }: { r: Resolved; sheet: SheetData }) {
 
 function PlayBar({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; set: SetCharacter; rules: "2014" | "2024" }) {
   const { hp, max: hpMax } = hpAtTable(ch.play, sheet.hp, rules);
+  const takeRest = useTakeRest(set);
   const setPlay = (patch: Partial<Character["play"]>) => set((c) => ({ ...c, play: { ...c.play, ...patch } }));
   return (
     <div className="playbar noprint">
@@ -147,7 +149,7 @@ function PlayBar({ ch, sheet, set, rules }: { ch: Character; sheet: SheetData; s
           />
           <button onClick={() => setPlay({ hp: Math.min(hpMax, hp + 1) })}>+</button>
         </span>
-        <button className="more" onClick={() => set((c) => longRest(c, sheet, rules))}>
+        <button className="more" onClick={() => takeRest("long", (c) => longRest(c, sheet, rules))}>
           Long rest
         </button>
       </div>
@@ -294,6 +296,7 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
         </div>
       )}
       <PlayBar rules={rules} ch={ch} sheet={sheet} set={set} />
+      <RestNotice />
       <div className="sheet">
         <header className="sheet-head">
           {ch.portrait && <img className="portrait" src={ch.portrait} alt="Portrait" />}

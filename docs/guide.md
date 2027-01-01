@@ -41,7 +41,7 @@ Press the **?** in the top bar for a short list of tips on the tab you are in. S
 - The dice panel has every die as a shape, a free-text roller (`2d6+3`) and a roll log you can open. Closing the panel clears the log.
 - **Heal, Damage, Temp** take the number in the box beside them. At 0 HP, death saves appear.
 - Features with limited uses show pips. A filled pip is a use left. The text beside it says how many are left and when they return, for example `1 of 2 left · back after long rest`.
-- **Short rest** spends hit dice and refreshes short-rest features. **Long rest** restores hit points, slots, features and half your hit dice.
+- **Short rest** spends hit dice and refreshes short-rest features. **Long rest** restores hit points, slots, features and half your hit dice. A rest acts at once; the message it leaves has **Undo**, which puts back what the rest changed. Undo goes away when something the rest gave back is used or changed.
 
 - **Conditions** (Play → Extras) change d20 rolls and say why in the roll. Exhaustion follows your first class's rules: 2 off each d20 test and 5 feet off speed per level (2024), or the 2014 table (disadvantage on ability checks, then halved speed, disadvantage on attacks and saves, halved hit point maximum, speed 0). Stealth in armor that hinders it rolls at disadvantage. Taking damage while concentrating asks for the Constitution save.
 - **Wild Shape** (Play → Extras): enter the form and its hit points. Damage hits the form first and the rest carries over to you. Companions track their own hit points there too.

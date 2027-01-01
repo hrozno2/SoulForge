@@ -25,6 +25,12 @@ describe("interface language", () => {
       "Short rest",
       "Long rest",
       "Hit Points",
+      "Undo",
+      "Short rest taken.",
+      "Long rest taken.",
+      "Short rest undone.",
+      "Long rest undone.",
+      "The rest before it can be undone too.",
     ];
     for (const { code } of LANGUAGES) {
       setLanguage(code);

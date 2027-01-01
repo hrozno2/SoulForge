@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { makeBackup, restoreBackup, restoreMessage, type BackupFile } from "./backup";
 import { shownCardFacts } from "./cardFacts";
 import { looksLikeCharacter, newCharacter, openCharacter } from "./character";
-import { keptAsSource, readKept, type KeptContent } from "./keptContent";
+import { keptAsSource, keptDamageNote, readKept, withDamageNote, type KeptContent } from "./keptContent";
 import { buildRegistry } from "./content";
 import {
   closeDb,
@@ -101,6 +101,56 @@ describe("kept content with a damaged element (F59)", () => {
     const { reg, errors } = await buildRegistry([back.source as never]);
     expect(reg.get("A")?.name).toBe("A");
     expect(errors.join(" ")).toMatch(/Kept with Bo: 1 of its 2 parts/);
+  });
+});
+
+describe("damage the player was told of and dismissed", () => {
+  const broken = { version: "t", elements: [kept("A").elements[0], null, kept("B").elements[0]] };
+  /** What opening the character does: the note joins its repair report when it has something new to say. */
+  const open = async (report?: string) => {
+    const { damage, told } = await keptStore.read("Bo");
+    return withDamageNote(report, damage, told);
+  };
+  const note = keptDamageNote("1 of its 3 parts could not be read; the others are kept");
+
+  it("is named once, beside what the report says already", async () => {
+    await metaStore.put("kept:Bo", broken);
+    expect(await open()).toBe(note);
+    expect(await open("Strength was missing")).toBe(`${note}\n\nStrength was missing`);
+    expect(await open(note)).toBe(note);
+    await metaStore.put("kept:Bo", kept("A"));
+    expect(await open()).toBeUndefined();
+  });
+
+  it("is not named again after the report was dismissed, and the record stays as it was", async () => {
+    await saveCharacterRecord(rec("Bo"));
+    await metaStore.put("kept:Bo", broken);
+    await keptStore.dismissed("Bo", (await open())!);
+    expect(await open()).toBeUndefined();
+    expect(await open("Strength was missing")).toBe("Strength was missing");
+    expect(await keptIds("Bo")).toEqual(["A", "B"]);
+    expect(await metaStore.get("kept:Bo")).toEqual(broken);
+    expect([...(await keptStore.ids())]).toEqual(["Bo"]);
+    // A backup names it every time: the loss is in that file too.
+    const named: string[] = [];
+    const backup = await makeBackup((n) => named.push(n));
+    expect([named, backup.kept!.of.Bo.at.length]).toEqual([["Bo"], 2]);
+  });
+
+  it("is named when it is other damage, or new damage after a good copy was kept", async () => {
+    await metaStore.put("kept:Bo", broken);
+    await keptStore.dismissed("Bo", note);
+    await metaStore.put("kept:Bo", { ...broken, elements: [...broken.elements, {}] });
+    expect(await open()).toMatch(/2 of its 4/);
+    await keptStore.put("Bo", kept("A", "B"));
+    await metaStore.put("kept:Bo", broken);
+    expect(await open()).toBe(note);
+  });
+
+  it("a dismissed report that does not speak of it leaves it to be named", async () => {
+    await metaStore.put("kept:Bo", broken);
+    await keptStore.dismissed("Bo", "Strength was missing");
+    expect(await open()).toBe(note);
   });
 });
 

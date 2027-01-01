@@ -210,6 +210,16 @@ export const keptDamageNote = (damage: string): string =>
   `The rules content kept with this character is damaged: ${damage}. A thing whose book is not loaded and that shows no name or numbers is one of them; load its book again, or take the character from a backup.`;
 
 /**
+ * The character's repair report with the damage of its kept content named in it: once, and not again when the player
+ * dismissed a report that named this same damage (`told`). The damaged content itself is left as it is.
+ */
+export function withDamageNote(report: string | undefined, damage: string | undefined, told: string | undefined): string | undefined {
+  if (!damage || damage === told) return report;
+  const note = keptDamageNote(damage);
+  return report?.includes(note) ? report : [note, report].filter(Boolean).join("\n\n");
+}
+
+/**
  * The loaded content with kept content under it: what is loaded now has the last word on an id both hold, and the
  * kept elements fill in what is gone. But for a book's entry of which only the free rules' cut is loaded: there the
  * kept copy has the last word (`stands`). `loaded` may be empty (no content at all).

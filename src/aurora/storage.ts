@@ -1,5 +1,5 @@
 import { logEvent } from "../logbook";
-import { readKept, type KeptContent } from "./keptContent";
+import { keptDamageNote, readKept, type KeptContent } from "./keptContent";
 import type { CardFacts } from "./cardFacts";
 import type { Character } from "./character";
 import type { FileCache, SourceConfig } from "./sources";
@@ -572,17 +572,30 @@ export const backupStore = {
  * store and not in the record: the list of characters is read often, and this is a few hundred kilobytes each.
  */
 const KEPT = "kept:";
+/** What damage of it the player was told of and dismissed, in the words of readKept. */
+const KEPT_TOLD = "told-kept:";
 export const keptStore = {
   async get(id: string): Promise<KeptContent | undefined> {
     return (await keptStore.read(id)).kept;
   },
   /** The same, and in words what of it could not be read: what can be read is never lost with it (F59). */
-  async read(id: string): Promise<{ kept?: KeptContent; damage?: string }> {
+  async read(id: string): Promise<{ kept?: KeptContent; damage?: string; told?: string }> {
     const out = readKept(await metaStore.get<unknown>(KEPT + id));
-    if (out.damage) logEvent("save", `the rules content kept for a character (${id}): ${out.damage}`);
-    return out;
+    if (!out.damage) return out;
+    const told = await metaStore.get<string>(KEPT_TOLD + id);
+    if (told !== out.damage) logEvent("save", `the rules content kept for a character (${id}): ${out.damage}`);
+    return { ...out, ...(typeof told === "string" ? { told } : {}) };
   },
-  put: (id: string, kept: KeptContent): Promise<void> => metaStore.put(KEPT + id, kept),
+  /** The player dismissed this repair report: damage it named is not named again. What is kept is not touched. */
+  async dismissed(id: string, report: string): Promise<void> {
+    const { damage } = await keptStore.read(id);
+    if (damage && report.includes(keptDamageNote(damage))) await metaStore.put(KEPT_TOLD + id, damage);
+  },
+  async put(id: string, kept: KeptContent): Promise<void> {
+    await metaStore.put(KEPT + id, kept);
+    // A whole copy again: damage that comes to it later is news, in the same words too.
+    if (await metaStore.get(KEPT_TOLD + id)) await metaStore.put(KEPT_TOLD + id, "");
+  },
   /** The ids of the characters that have theirs. */
   async ids(): Promise<Set<string>> {
     try {

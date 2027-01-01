@@ -2437,6 +2437,8 @@ export function BuildBoard({ r, ch, set }: { r: Resolved; ch: Character; set: Se
               <small>Shop</small>
             </button>
           </div>
+          {/* What an item in use asks (the Living Gloves' proficiency): the line in the status panel opens this card. */}
+          <SlotList slots={ownSlots((root) => root === "item")} r={r} set={set} onDetail={() => undefined} />
           {backView === "shop" && <Shop r={r} ch={ch} set={set} />}
           {backView !== "inventory" && backView !== "shop" && (
             <>

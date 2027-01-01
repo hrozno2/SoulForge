@@ -104,6 +104,8 @@ export interface Finding {
   detail: string;
   /** The one safe answer, when there is one (E3.1): applied with applyFix (findingFix.ts). */
   fix?: FindingFix;
+  /** Other ways to put it right, where which of them is the player's to say (one feat held in both editions). */
+  otherFixes?: FindingFix[];
 }
 
 /**
@@ -175,6 +177,8 @@ export interface FindingFix {
   clear?: string[];
   remove?: string[];
   keep?: number;
+  /** An element added by hand to take off again (no choice holds it). */
+  extra?: string;
 }
 
 const lc = (s: string) => s.toLowerCase();
@@ -1403,7 +1407,21 @@ export function checkCharacter(r: Resolved, sh: SheetData, ref: RefClass[]): Fin
   }
   // Repeatable: the content says so ("allow duplicate"), the text does ("you can take this feat more than once", the
   // 2024 Magic Initiate with another spell list), or the content gives repeat copies (Aurora's Magic Initiate_2).
-  for (const [name, count] of seenFeats) if (count > 1 && !featRepeatable(r.reg, name)) add("Same feat twice", name);
+  // The picker closes a feat's other edition, so this comes from a file or from adding by hand. Both are kept and both
+  // count until the player says which goes; the one held last is offered first, one added by hand before any choice's.
+  for (const [name, count] of seenFeats) {
+    if (count < 2 || featRepeatable(r.reg, name)) continue;
+    const isIt = (id: string) => r.ids.has(id) && reg.get(id)?.type === "Feat" && reg.get(id)!.name === name;
+    const label = (id: string) => `Take ${name} (${reg.get(id)!.source}) out`;
+    const ways: FindingFix[] = [
+      ...r.slots.flatMap((s) =>
+        s.chosen.filter(isIt).map((id): FindingFix => ({ label: label(id), slot: s.key, picks: [...s.chosen], remove: [id] })),
+      ),
+      ...ch.extras.filter(isIt).map((id): FindingFix => ({ label: label(id), slot: "", picks: [], extra: id })),
+    ].reverse();
+    add("Same feat twice", name, ways[0]);
+    if (ways.length > 1) out[out.length - 1].otherFixes = ways.slice(1);
+  }
   // One feat held by two choices (a file can hold it; the picker closes a feat once taken): an element is had once, so
   // the later choice gave nothing (Tough at levels 4 and 8: hit points for one). PHB 2014 p.165: "You can take each
   // feat only once, unless the feat's description says otherwise"; one that may be taken again is a numbered copy

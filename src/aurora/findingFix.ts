@@ -12,6 +12,7 @@ export function applyFix(ch: Character, fix: FindingFix): Character {
     for (const k of fix.clear) delete selections[k];
     return { ...ch, selections };
   }
+  if (fix.extra) return { ...ch, extras: ch.extras.filter((id) => id !== fix.extra) };
   let next = [...new Set(fix.picks)];
   if (fix.remove) next = next.filter((id) => !fix.remove!.includes(id));
   if (fix.keep !== undefined) next = next.slice(0, fix.keep);

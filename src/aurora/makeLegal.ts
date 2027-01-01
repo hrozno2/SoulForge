@@ -82,12 +82,12 @@ export function planLegal(r: Resolved, findings: Finding[]): LegalPlan {
         });
       }
     } else if (f.fix) {
-      const fix = f.fix;
-      options.push({
-        label: fix.label,
-        says: `${fix.label} (${findingKey(f)}): the choice is open again on Build`,
-        apply: (c) => applyFix(c, fix),
-      });
+      for (const fix of [f.fix, ...(f.otherFixes ?? [])])
+        options.push({
+          label: fix.label,
+          says: `${fix.label} (${findingKey(f)})${fix.extra ? "" : ": the choice is open again on Build"}`,
+          apply: (c) => applyFix(c, fix),
+        });
     }
     options.push(accept(f));
     plan.calls.push({ key: findingKey(f), finding: f, options });

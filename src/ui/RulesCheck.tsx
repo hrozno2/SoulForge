@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { logEvent } from "../logbook";
 
 /** The last findings logged, so only a change is logged. */
@@ -145,14 +145,19 @@ export function RulesCheckView({
   const older = res.full && checkDue(r.character, APP_VERSION) && panel.toFix.length + panel.yourCall.length > 0;
   const fixButton = (f: Finding) =>
     set &&
-    f.fix && (
-      <>
+    f.fix &&
+    [f.fix, ...(f.otherFixes ?? [])].map((fix) => (
+      <Fragment key={`${fix.extra ?? fix.slot} ${fix.label}`}>
         {" "}
-        <button className="fix-it" onClick={() => set((c) => applyFix(c, f.fix!))} title="Applies this; the choice opens again for you">
-          {f.fix.label}
+        <button
+          className="fix-it"
+          onClick={() => set((c) => applyFix(c, fix))}
+          title={fix.extra ? "Takes off what was added by hand" : "Applies this; the choice opens again for you"}
+        >
+          {fix.label}
         </button>
-      </>
-    );
+      </Fragment>
+    ));
   return (
     <section className={`rules-check ${panelTone(panel)}`} aria-label="Rules check">
       <button className="rules-check-head" aria-expanded={n ? open : undefined} onClick={() => n && setOpen(!open)}>

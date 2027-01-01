@@ -8,9 +8,14 @@ import { describe, expect, it } from "vitest";
 import { loadContentSet } from "../engine/testContent";
 import { newCharacter, type Character, type InvItem } from "./character";
 import { resolve } from "./engine";
+import { exportFoundry, exportRoll20 } from "./exportForeign";
+import { importForeignCharacter } from "./foreign";
+import { readableCharacter } from "./readable";
+import { rebuildFromReadable } from "./rebuildFromReadable";
 import type { ARegistry } from "./registry";
 import { checkCharacter } from "./rulesCheck";
 import { buildSheet } from "./sheet";
+import { openChoices } from "../ui/openChoices";
 
 type Item = string | (Partial<InvItem> & { id: string });
 const ABILITIES = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 };
@@ -264,6 +269,73 @@ describe.skipIf(!C).each(["5etools", "aurora"] as const)("%s", (set) => {
           ? ["Arcane Propulsion Armor: str 1d8 force", "Quaal’s Feather Token (Whip): 9 1d6+5 force"]
           : ["Quaal's Feather Token, Whip: 9 1d6+5 force"];
       expect([...new Set(items)].sort()).toEqual([...both, ...more].sort());
+    });
+  });
+
+  describe("a proficiency its bearer picks", () => {
+    const gloves = set === "aurora" ? "ID_WOTC_ERLW_MAGIC_ITEM_LIVING_GLOVES" : "ID_5ET_ITEM_ERLW_LIVING_GLOVES";
+    const bestiary = "ID_5ET_ITEM_AU_ARCANIST_S_BESTIARY";
+    const open = (ch: Character) => resolve(ch, reg).slots.filter((s) => s.root === "item" && s.rule.type === "Proficiency");
+    const optionsOf = (ch: Character) => open(ch)[0].options.map((e) => e.name);
+    /** The character with this option of the item's choice picked. */
+    const picked = (item: string, option: string, more: Record<string, unknown> = {}) => {
+      const ch = { ...person([item], { dexterity: 14, intelligence: 14 }), ...more } as Character;
+      const [slot] = open(ch);
+      const el = slot.options.find((e) => e.name.toLowerCase().includes(option.toLowerCase()))!;
+      return { ...ch, selections: { ...ch.selections, [slot.key]: [el.id] } };
+    };
+    const skill = (ch: Character, name: string) => buildSheet(resolve(ch, reg)).skills.find((x) => x.name.toLowerCase() === name)!.bonus;
+    const silent = (ch: Character) =>
+      checkCharacter(resolve(ch, reg), buildSheet(resolve(ch, reg)), [])
+        .map((f) => `${f.rule}: ${f.detail}`)
+        .filter((f) => /gloves|bestiary|skill bonus|no place|sleight/i.test(f));
+
+    it("the Living Gloves offer Sleight of Hand, thieves' tools, each artisan's tool and each instrument", () => {
+      const ch = person([gloves]);
+      expect(open(ch)).toHaveLength(1);
+      expect(open(ch)[0].rule.number).toBe(1);
+      const names = optionsOf(ch).join("; ").replace(/’/g, "'").toLowerCase();
+      for (const x of ["sleight of hand", "thieves' tools", "smith's tools", "weaver's tools", "lute", "viol"]) expect(names).toContain(x);
+      for (const x of ["stealth", "dice set", "disguise kit"]) expect(names).not.toContain(x);
+      expect(open(person([{ id: gloves, attuned: false }]))).toEqual([]);
+      expect(openChoices(resolve(ch, reg), buildSheet(resolve(ch, reg))).filter((x) => /Living Gloves/.test(x.text))).toMatchObject([
+        { kind: "equipment" },
+      ]);
+    });
+    it("the pick waits while the gloves are off", () => {
+      const ch = picked(gloves, "Sleight of Hand");
+      const off = { ...ch, inventory: ch.inventory.map((i) => ({ ...i, equipped: false, attuned: false })) };
+      expect([skill(ch, "sleight of hand") > 2, skill(off, "sleight of hand")]).toEqual([true, 2]);
+      expect([silent(ch), silent(off)]).toEqual([[], []]);
+    });
+    // Aurora's choice is of the plain proficiencies, which cannot double the bonus for the gloves alone.
+    it.skipIf(set === "aurora")("with the gloves' pick the proficiency bonus is doubled, for a tool as for the skill", () => {
+      expect(skill(picked(gloves, "Sleight of Hand"), "sleight of hand")).toBe(6);
+      const tools = (ch: Character) => buildSheet(resolve(ch, reg)).proficiencies.tools.join("; ");
+      expect(tools(picked(gloves, "Thieves' Tools"))).toMatch(/^Tool Proficiency \(Thieves' Tools\) \(expertise\)$/i);
+      expect(tools(picked(gloves, "(Lute)"))).toMatch(/Lute\) \(expertise\)/);
+    });
+    it.skipIf(set === "aurora")("a skill trained already is doubled too", () => {
+      const ch = picked(gloves, "Sleight of Hand", { extras: ["ID_5ET_SKILL_SLEIGHT_OF_HAND"] });
+      expect(skill(ch, "sleight of hand")).toBe(6);
+      expect(silent(ch)).toEqual([]);
+    });
+    it.skipIf(set === "aurora")("the Arcanist's Bestiary gives one of its four skills, not doubled", () => {
+      expect(optionsOf(person([bestiary])).sort()).toEqual(["Arcana", "History", "Nature", "Religion"]);
+      const ch = picked(bestiary, "History");
+      expect([skill(ch, "history"), skill(ch, "arcana"), silent(ch)]).toEqual([4, 2, []]);
+    });
+    it("the pick comes back from Foundry's file, Roll20's and the plain words", () => {
+      const ch = { ...picked(gloves, "Sleight of Hand"), name: "Gloved" };
+      const pick = Object.values(ch.selections).flat();
+      const r = resolve(ch, reg);
+      const file = (x: unknown) => JSON.parse(JSON.stringify(x)) as never;
+      const back = {
+        foundry: importForeignCharacter(file(exportFoundry(r)), reg),
+        roll20: importForeignCharacter(file(exportRoll20(r)), reg),
+        words: rebuildFromReadable(file(readableCharacter(r)), reg),
+      };
+      for (const [from, { character }] of Object.entries(back)) expect(Object.values(character.selections).flat(), from).toEqual(pick);
     });
   });
 

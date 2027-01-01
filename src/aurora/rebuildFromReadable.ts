@@ -61,6 +61,27 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
     ch.abilityMethod = "manual";
   }
 
+  // Gear, as written, before the choices: an item may ask one (the Living Gloves' proficiency).
+  const gear: InvItem[] = [];
+  for (const g of Array.isArray(plain.gear) ? plain.gear : []) {
+    if (!g || typeof g.name !== "string") continue;
+    // The item of that name: from the named book where it is loaded (both editions of the free rules have a Dagger),
+    // else the newest.
+    const named = reg.all().filter((e) => /^(item|armor|weapon|magic item|ammunition|tool)/i.test(e.type) && key(e.name) === key(g.name));
+    const el =
+      named.find((e) => typeof g.book === "string" && e.source === g.book) ?? [...named].sort((a, b) => release(b) - release(a))[0];
+    gear.push({
+      uid: uid(),
+      id: el?.id ?? "",
+      qty: Math.max(1, Math.round(Number(g.quantity)) || 1),
+      equipped: !!g.equipped,
+      attuned: !!g.attuned,
+      ...(g.unlocked ? { unlocked: true } : {}),
+      ...(el ? {} : { custom: { name: g.name, description: typeof g.text === "string" ? g.text : "" } }),
+    });
+  }
+  ch = { ...ch, inventory: gear };
+
   // The choices, by name. A pick opens further choices (a subclass, a feat), so this goes round until nothing lands.
   const wanted = (Array.isArray(plain.choices) ? plain.choices : [])
     .filter((c) => c && Array.isArray(c.picked))
@@ -139,27 +160,6 @@ export function rebuildFromReadable(plain: ReadableCharacter, reg: ARegistry): R
     loose = !landed;
   }
   for (const w of wanted) for (const name of w.left) notPlaced.push(`${w.choice || w.kind}: ${name}`);
-
-  // Gear, as written.
-  const gear: InvItem[] = [];
-  for (const g of Array.isArray(plain.gear) ? plain.gear : []) {
-    if (!g || typeof g.name !== "string") continue;
-    // The item of that name: from the named book where it is loaded (both editions of the free rules have a Dagger),
-    // else the newest.
-    const named = reg.all().filter((e) => /^(item|armor|weapon|magic item|ammunition|tool)/i.test(e.type) && key(e.name) === key(g.name));
-    const el =
-      named.find((e) => typeof g.book === "string" && e.source === g.book) ?? [...named].sort((a, b) => release(b) - release(a))[0];
-    gear.push({
-      uid: uid(),
-      id: el?.id ?? "",
-      qty: Math.max(1, Math.round(Number(g.quantity)) || 1),
-      equipped: !!g.equipped,
-      attuned: !!g.attuned,
-      ...(g.unlocked ? { unlocked: true } : {}),
-      ...(el ? {} : { custom: { name: g.name, description: typeof g.text === "string" ? g.text : "" } }),
-    });
-  }
-  ch = { ...ch, inventory: gear };
 
   // Prepared spells, by the spellcasting they are prepared with; a spell that is always prepared comes by itself.
   const prepared: Record<string, string[]> = {};

@@ -267,14 +267,14 @@ function proficiencyGroups(r: Resolved) {
   const toolExpertise = new Set<string>();
   for (const a of r.active) {
     const { el } = a;
-    // Individual weapon/armor proficiencies granted by a category (for example "Martial weapons") are implied by it.
-    if (el.type === "Proficiency" && byId.get(a.from)?.type === "Proficiency") continue;
     if (el.type !== "Language" && el.type !== "Proficiency") continue;
     const k = conceptOf(el);
     if (k?.startsWith("tool-expertise:")) {
       toolExpertise.add(k.slice(15));
       continue;
     }
+    // Individual weapon/armor proficiencies granted by a category (for example "Martial weapons") are implied by it.
+    if (el.type === "Proficiency" && byId.get(a.from)?.type === "Proficiency") continue;
     if (k && /^(skill|expertise|save|size|sense):/.test(k)) continue;
     if (!k && (/_SKILL_|_SAVINGTHROW_|_SAVE_/.test(el.id) || /^ID_INTERNAL_PROFICIENCY/.test(el.id))) continue;
     // By concept; content outside the vocabulary by its id, as before.

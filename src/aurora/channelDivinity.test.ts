@@ -77,6 +77,44 @@ describe.each((CACHE ? ["srd", "5etools", "aurora"] : ["srd"]) as ContentSet[])(
   );
 
   it(
+    "a Foundry file that counts each class's feature: one pool has what both spent, two pools their own",
+    () => {
+      /** The character's file with these counts on its Channel Divinity items, in order; `plain`: not Soul Forge's own. */
+      const file = (ch: Character, spent: number[], plain = false) => {
+        const ids = lines(sheetOf(ch))
+          .filter((f) => f.usage || f.sharesUses)
+          .map((f) => f.id);
+        const out = JSON.parse(JSON.stringify(exportFoundry(resolve(ch, reg()))));
+        const pools = out.items.filter((it: { flags?: { soulforge?: { id?: string } } }) => ids.includes(it.flags?.soulforge?.id ?? ""));
+        expect(pools).toHaveLength(2);
+        for (const [i, n] of spent.entries())
+          pools[i].system.uses = { max: "2", spent: n, recovery: [{ period: "sr", type: "recoverAll" }] };
+        if (plain) for (const x of [out, ...out.items]) if (x.flags) delete x.flags.soulforge;
+        return importForeignCharacter(out, reg());
+      };
+      const old = make(["Cleric", "2014", 6], ["Paladin", "2014", 3]);
+      const [pool] = counts(sheetOf(old));
+      const now = make(["Cleric", "2024", 6], ["Paladin", "2024", 3]);
+      const [cleric, paladin] = counts(sheetOf(now));
+      for (const plain of [false, true]) {
+        // As version 0.32 wrote it, and as Foundry itself keeps it: a count on each class's item.
+        for (const [spent, sum] of [
+          [[1, 0], 1],
+          [[0, 1], 1],
+          [[1, 1], 2],
+        ] as [number[], number][]) {
+          // prettier-ignore
+          const { character, notes } = file(old, spent, plain);
+          expect(character.play.featureUses).toEqual({ [pool.key]: sum });
+          expect(notes.join("\n")).not.toMatch(/keeps no count for/);
+        }
+        expect(file(now, [2, 1], plain).character.play.featureUses).toEqual({ [cleric.key]: 2, [paladin.key]: 1 });
+      }
+    },
+    T,
+  );
+
+  it(
     "2024: a pool for each class, named, and each class's options spend its own",
     () => {
       const sh = sheetOf(make(["Cleric", "2024", 6], ["Paladin", "2024", 9]));

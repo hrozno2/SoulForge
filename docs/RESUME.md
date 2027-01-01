@@ -22,6 +22,15 @@ v0.32.0 (c6988ea) is out on every platform. The update after it is on main, not 
   - Aurora's content only: named magic weapons have no attack line, magic shields draw a false "no armor" finding, the
     Living Gloves do not double, 2024 features lack "one on a Short Rest".
   - The de, es, fr and pt sentences of Undo and shared uses need a speaker's check.
+- **Checked on 2027-01-01:** gates clean on 1f35727, and the tiers they skip (conserve, sources, srd-api, srd-bundle,
+  mutations, ua, stateffect, move-props, text-rules, the rules suite on three content sets, seed 20270101).
+- **Next to fix: the move from Aurora** (`RULES_TIER=migrate`, which neither the gates nor the full check runs). It gives
+  the same counts on v0.32.0 and on this update, and is over the counts accepted on 2026-12-07:
+  - 13 of 400 sheets change, each read and right: natural armor under weaker armor (8), spells the 2024 rules give (3),
+    a playtest feat 5e.tools lacks (1), a 2014 Resilient whose increase and saving throw disagreed (1).
+  - 8 of 400 get a rules finding from the move itself, not fixed: a prepared spell missing from the spellbook (4), one not
+    on the class's list, a 2014 spell on a 2024 Warlock, a saving throw the Bard has already, an open dragonmark spell.
+    Fix these, accept the counts, and put the tier in the full check.
 
 ## 2026-12-30: the review of the audit's fixes is done and its findings are fixed; the full check is clean; the release waits for Chris's word
 

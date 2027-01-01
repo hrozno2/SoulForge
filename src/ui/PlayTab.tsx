@@ -50,6 +50,7 @@ import { ConditionIcon } from "./conditionIcons";
 import { toggleEquip } from "../aurora/hands";
 import { shortRange } from "../sheets/data";
 import { t } from "../i18n";
+import { ItemLacks, ItemSwitch } from "./ItemSwitch";
 import { conditionText, exhaustionText, speedAfterExhaustion, type RulesEdition } from "./conditions";
 import { Hint } from "./Help";
 import { RollChips, spellRolls } from "./RollChips";
@@ -1106,6 +1107,7 @@ function Inventory({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: S
               <input type="checkbox" checked={i.attuned} onChange={() => update(i.uid, { attuned: !i.attuned })} /> attuned
             </label>
           )}
+          <ItemSwitch it={i} el={el} onChange={(unlocked) => update(i.uid, { unlocked })} />
           <span className="stepper">
             <button
               aria-label={`Use one ${itemLabel(i, el?.name)}`}
@@ -1120,6 +1122,7 @@ function Inventory({ r, ch, sheet, set }: { r: Resolved; ch: Character; sheet: S
             </button>
           </span>
         </span>
+        <ItemLacks r={r} it={i} el={el} />
         {el?.description && (
           <RollChips name={el.name} html={el.description} ctx={dcContext(sheet)} attackBonus={sheet.casting[0]?.attack} />
         )}

@@ -9,6 +9,7 @@ import { buildSheet } from "../aurora/sheet";
 import { itemLabel, uid, type Character, type InvItem } from "../aurora/character";
 import type { SetCharacter } from "./Slots";
 import { StartingEquipment } from "./StartingEquipment";
+import { ItemLacks, ItemSwitch } from "./ItemSwitch";
 import { SellButton, Shop, ShopSettings } from "./Shop";
 
 const ITEM_TYPES = ["Item", "Weapon", "Armor", "Magic Item"];
@@ -124,6 +125,7 @@ export function EquipmentTab({
                       {focusNote(name) && <small className="muted"> ({focusNote(name)})</small>}
                       {!el && it.id && <small className="warn"> (content not loaded)</small>}
                       {it.custom?.description && <small className="muted"> {it.custom.description}</small>}
+                      <ItemLacks r={r} it={it} el={el} />
                       {it.pending && (
                         <select
                           className="pending-pick"
@@ -176,6 +178,7 @@ export function EquipmentTab({
                       ) : (
                         ""
                       )}
+                      <ItemSwitch it={it} el={el} onChange={(unlocked) => update(it.uid, (i) => ({ ...i, unlocked }))} />
                     </td>
                     <td>
                       {containers.some((c) => isContainer(r.reg.get(c.id), el)) && it.id !== "" && !isContainer(el) && (

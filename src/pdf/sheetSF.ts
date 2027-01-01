@@ -538,23 +538,30 @@ function page1(sh: Sheet, d: FillData): Flow[] {
   return cont;
 }
 
-/** Paragraphs broken for a wider box (the story under the spells), broken again for this one: they ran off the paper. */
+/**
+ * Paragraphs broken for another box, broken again for this one: the story under the spells is set wider and ran off the
+ * paper, and page one's features are set narrower and ran down a strip of the column. Headings, lines that are a
+ * paragraph of their own and fit, and the breaks between paragraphs and list entries stay.
+ */
 function refit(sh: Sheet, lines: Flow[], w: number, size: number): Flow[] {
   const out: Flow[] = [];
   for (let i = 0; i < lines.length;) {
     let end = i + 1;
-    while (end < lines.length && lines[end].more) end++;
+    // A paragraph cut in its middle goes on right under the heading of its new page: the heading is no part of it.
+    while (!lines[i].head && end < lines.length && lines[end].more) end++;
     const para = lines.slice(i, end);
     i = end;
-    const room = (l: Flow) => w - (l.lead ? sh.f.b.widthOfTextAtSize(`${l.lead} `, size) : 0);
-    if (para[0].head || para.every((l) => sh.f.r.widthOfTextAtSize(l.text, size) <= room(l))) {
+    const room = w - (para[0].lead ? sh.f.b.widthOfTextAtSize(`${para[0].lead} `, size) : 0);
+    if (para[0].head || (para.length === 1 && sh.f.r.widthOfTextAtSize(para[0].text, size) <= room)) {
       out.push(...para);
       continue;
     }
     const words = para.flatMap((l) => l.text.split(/\s+/).filter(Boolean));
     const first: string[] = [];
-    while (words.length && sh.f.r.widthOfTextAtSize([...first, words[0]].join(" "), size) <= room(para[0])) first.push(words.shift()!);
-    if (first.length || para[0].lead) out.push({ ...para[0], text: first.join(" ") });
+    while (words.length && sh.f.r.widthOfTextAtSize([...first, words[0]].join(" "), size) <= room) first.push(words.shift()!);
+    // A word wider than the column has a line to itself.
+    if (!first.length && !para[0].lead && words.length) first.push(words.shift()!);
+    out.push({ ...para[0], text: first.join(" ") });
     if (words.length) out.push(...sh.breakLines(words.join(" "), sh.f.r, size, w).map((text) => ({ text, more: true })));
   }
   return out;

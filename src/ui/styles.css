@@ -6181,6 +6181,11 @@ body::after {
   gap: 8px;
   justify-content: stretch;
 }
+/* Why an item's bonus does not count: a line of its own, and the rolls after it under the name, not in the star's column. */
+.inv-row > small,
+.inv-row > small + .roll-chips-row {
+  grid-column: 2 / -1;
+}
 .inv-row .check {
   justify-self: start;
   text-align: left;

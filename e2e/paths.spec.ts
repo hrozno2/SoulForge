@@ -87,11 +87,18 @@ test("a caster who prepares picks today's spells on the spellbook", async ({ pag
     .first()
     .click();
   await tab(page, "Export");
-  await page.getByRole("button", { name: "Export PDF..." }).click();
-  const whole = page.getByLabel("Print the entire spellbook");
+  const whole = page.getByLabel("Include the entire spellbook");
   await expect(whole).not.toBeChecked();
+  const spellsInFile = async () => {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export for Foundry" }).click()]);
+    const actor = JSON.parse(readFileSync((await download.path())!, "utf8")) as { items: { type: string }[] };
+    return actor.items.filter((i) => i.type === "spell").length;
+  };
+  const prepared = await spellsInFile();
   await whole.check();
   await expect(whole).toBeChecked();
+  // The same box serves the files for Foundry and Roll20 (Chris, 2027-01-02).
+  expect(await spellsInFile()).toBeGreaterThan(prepared);
 });
 
 test("a character exported for Foundry comes back through the importer", async ({ page }) => {

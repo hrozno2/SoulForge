@@ -12,16 +12,16 @@ Content links work like Aurora's: add as many as you like, switch parts of them 
 
 ## 2. Tabs
 
-| Tab | What it does |
-|---|---|
-| Home | Your characters. New, random, duplicate, export, delete, import from file, import from Foundry, Roll20 or Plutonium. Portraits show here. |
-| Build | Species, class, background, ability scores, languages, proficiencies, feats. The number on a tab counts choices left; hover it to see which. |
-| Magic | Spell lists, prepared and known spells, slots. Filters follow 5e.tools: level, school, class, components, concentration, ritual, casting time, range. |
-| Equipment | Inventory, equip, attune, coins. Buttons add starting equipment from your class and background, and gear packs. |
-| Manage | Level and hit points, details (alignment, deity, portrait), custom bonuses, manual additions, attacks, companions, conditions, sources. |
-| Play | The table view: ability boxes, vitals, rests, rolls, actions, spells, inventory, features. |
-| Sheet | Printable character sheet and PDF export. |
-| Content | Content links, 5etools import, files, your own homebrew XML, compendium. |
+| Tab       | What it does                                                                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home      | Your characters. New, random, duplicate, export, delete, import from file, import from Foundry, Roll20 or Plutonium. Portraits show here.             |
+| Build     | Species, class, background, ability scores, languages, proficiencies, feats. The number on a tab counts choices left; hover it to see which.          |
+| Magic     | Spell lists, prepared and known spells, slots. Filters follow 5e.tools: level, school, class, components, concentration, ritual, casting time, range. |
+| Equipment | Inventory, equip, attune, coins. Buttons add starting equipment from your class and background, and gear packs.                                       |
+| Manage    | Level and hit points, details (alignment, deity, portrait), custom bonuses, manual additions, attacks, companions, conditions, sources.               |
+| Play      | The table view: ability boxes, vitals, rests, rolls, actions, spells, inventory, features.                                                            |
+| Sheet     | Printable character sheet and PDF export.                                                                                                             |
+| Content   | Content links, 5etools import, files, your own homebrew XML, compendium.                                                                              |
 
 Press the **?** in the top bar for a short list of tips on the tab you are in. Small grey hints can be dismissed with ×.
 
@@ -82,15 +82,14 @@ Next to **Add sheet PDF** there are links to the free official 2024 sheet and th
 
 Pick **DeepL** under Translation service for the best quality in most European languages: paste a key from deepl.com/pro-api (a key ending in `:fx` is the free plan). It works in the desktop app only. **Terms with fixed translations** holds names that machines get wrong, one `English = translation` per line; those are used as written, and with DeepL they are also sent as its glossary. German, French and Spanish have a short starter list built in.
 
-
 Choose **Translate to** in the export panel. Soul Forge sends only the text that will be printed (feature and spell text, card text, play tips, labels) to the service you pick. Your character file is never sent, and your character's own names are kept as typed. Answers are cached on your computer.
 
 Pick a service under **Translation service**:
 
-| Service | Cost | Notes |
-|---|---|---|
-| LibreTranslate | free if you host it, or a paid key for the public server | open source; quality is fair |
-| Google Cloud Translation | you create an API key; the first 500,000 characters a month are free | best coverage |
+| Service                  | Cost                                                                 | Notes                        |
+| ------------------------ | -------------------------------------------------------------------- | ---------------------------- |
+| LibreTranslate           | free if you host it, or a paid key for the public server             | open source; quality is fair |
+| Google Cloud Translation | you create an API key; the first 500,000 characters a month are free | best coverage                |
 
 DeepL gives the best quality for European languages, but its API refuses requests from apps like this one. Support for it needs a desktop-only helper and is not in yet.
 
@@ -106,7 +105,7 @@ Under **Content → 5etools data**:
 2. **Paste links**: copy a link from 5e.tools such as `https://5e.tools/spells.html#hunter%20sense_grimhollowpg24,flstlevel:0=1` and press **Import links**. Filters in the link are ignored; the name and book are used. One link per line.
 3. **Search**: pick spells, items, feats, species, backgrounds or creatures, load the list, search by name, tick entries, **Import selected**.
 
-Picked entries land in a source called *Picked from 5etools*. Everything you pick stays; later picks add to it.
+Picked entries land in a source called _Picked from 5etools_. Everything you pick stays; later picks add to it.
 
 Whole data folders, ZIPs and loose `.json` files can also be imported from disk. Classes come in through that route (they need many linked files).
 
@@ -132,7 +131,7 @@ The app checks for updates and offers to install them. Content sources can be re
 
 Interface size (also Ctrl or Cmd with + and −), compact mode, reduced motion, paper size for PDFs, automatic backups, and the interface language.
 
-Foundry and Roll20: **Export for Foundry** and **Export for Roll20** on the Sheet tab write files in those tools' character formats. They come across by name without compendium links, and were checked by reading them back into Soul Forge, not inside Foundry or Roll20 themselves.
+Foundry and Roll20: **Export for Foundry** and **Export for Roll20** on the Sheet tab write files in those tools' character formats. Tick **Include the entire spellbook** beside them and the file has every spell the character can prepare, with today's prepared ones marked, so you can prepare others there. They come across by name without compendium links, and were checked by reading them back into Soul Forge, not inside Foundry or Roll20 themselves.
 
 ## 11. Help and contributing
 

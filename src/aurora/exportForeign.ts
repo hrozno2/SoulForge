@@ -8,7 +8,7 @@ import { ABILITY_IDS, itemLabel, type AbilityId } from "./character";
 import type { Resolved, SpellPick } from "./engine";
 import type { AElement } from "./types";
 import { countersOf, spentOf, useKeyId } from "./counters";
-import { buildSheet, type CastingLine, type FeatureLine } from "./sheet";
+import { buildSheet, preparePool, type CastingLine, type FeatureLine } from "./sheet";
 import { foundryLanguageKey, foundryToolKey } from "./foundryKeys";
 import { buildRecord } from "./exportRecord";
 import { hitDicePools, hitDiceSpent } from "./rest";
@@ -103,6 +103,29 @@ function spellReady(r: Resolved): (line: CastingLine, p: SpellPick) => boolean {
   return (line, p) => held.has(p.id) || p.granted || !line.prepare || !!p.prepared;
 }
 
+export interface ForeignOptions {
+  /** Every spell the character can prepare, those not prepared today unticked, to prepare them in the other program. */
+  allSpells?: boolean;
+}
+
+/**
+ * The spells the character can prepare that are not on the sheet: the rest of a cleric's, druid's or paladin's class
+ * list, one of each name. A wizard's are all in the spellbook, which every file holds whole.
+ */
+export function listSpells(r: Resolved, sheet = buildSheet(r)): AElement[] {
+  const name = (id: string) => r.reg.get(id)?.name.toLowerCase() ?? id;
+  const had = new Set(sheet.casting.flatMap((l) => [...l.cantripsKnown, ...l.spells, ...l.granted]).map((p) => name(p.id)));
+  const out: AElement[] = [];
+  for (const line of sheet.casting)
+    if (line.prepare)
+      for (const e of preparePool(r, line))
+        if (!had.has(e.name.toLowerCase())) {
+          had.add(e.name.toLowerCase());
+          out.push(e);
+        }
+  return out;
+}
+
 /** The spell slots a character has and has spent: the shared row of its classes, and Pact Magic's own. */
 function slotRows(sheet: ReturnType<typeof buildSheet>) {
   const ordinary = new Map<number, { total: number; used: number }>();
@@ -190,14 +213,14 @@ export function foundryItemType(el: AElement | undefined, name: string): { type:
   return { type: "loot", system: { type: { value: "gear" } } };
 }
 
-export function exportFoundry(r: Resolved): Record<string, unknown> {
+export function exportFoundry(r: Resolved, opts: ForeignOptions = {}): Record<string, unknown> {
   reseed(r);
-  const actor = exportFoundryActor(r);
+  const actor = exportFoundryActor(r, opts);
   logEvent("export", `Foundry actor for ${r.character.name || "a character"}: ${(actor.items as unknown[]).length} items`);
   return actor;
 }
 
-function exportFoundryActor(r: Resolved): Record<string, unknown> {
+function exportFoundryActor(r: Resolved, opts: ForeignOptions): Record<string, unknown> {
   const sheet = buildSheet(r);
   const { c, race, lineages, speciesPicks, background, classes } = details(r);
   const items: Record<string, unknown>[] = [];
@@ -331,6 +354,8 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
       else if (had.mode === "prepared" && ready(line, p)) had.prepared = true;
     }
   }
+  const onList = opts.allSpells ? listSpells(r, sheet) : [];
+  for (const e of onList) prep.set(e.id, { mode: "prepared", prepared: false });
   // Where each spell was chosen, as Foundry 5's sourceItem ("feat:magic-initiate", "class:spellcasting"): the feature
   // whose choice holds it, so an import puts it back in that choice and not in another that also offers it.
   for (const p of r.spellPicks) {
@@ -460,7 +485,14 @@ function exportFoundryActor(r: Resolved): Record<string, unknown> {
     items,
     effects: [],
     // Where every pick was made and what each list has prepared, for Soul Forge to read back (exportRecord.ts).
-    flags: { soulforge: buildRecord(r) },
+    flags: {
+      soulforge: buildRecord(
+        r,
+        [],
+        {},
+        onList.map((e) => e.id),
+      ),
+    },
     prototypeToken: { name: c.name || "Character" },
     _stats: { systemId: "dnd5e", systemVersion: "3.2.0", coreVersion: "11.315" },
   };
@@ -618,7 +650,7 @@ const R20SOURCE = (type: string) =>
  * row until someone edits it. The file reads in both ways of bringing a character in: VTTES (character.name, bio) and
  * betterR20 (character.attributes.name, blobBio).
  */
-export function exportRoll20(r: Resolved): Record<string, unknown> {
+export function exportRoll20(r: Resolved, opts: ForeignOptions = {}): Record<string, unknown> {
   reseed(r);
   const sheet = buildSheet(r);
   const { c, race, background, classes } = details(r);
@@ -776,10 +808,18 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
   const ready = spellReady(r);
   // A spell two lines have is prepared when either has it ready.
   const readyIds = new Set(sheet.casting.flatMap((line) => line.spells.filter((p) => line.prepare && ready(line, p)).map((p) => p.id)));
-  for (const line of sheet.casting) {
-    const always = new Set(line.granted.map((p) => p.id));
-    for (const p of [...line.cantripsKnown, ...line.spells, ...line.granted]) {
-      const el = r.reg.get(p.id);
+  const listed = opts.allSpells ? listSpells(r, sheet) : [];
+  const lists = [
+    ...sheet.casting.map((line) => ({
+      always: new Set(line.granted.map((p) => p.id)),
+      prepare: line.prepare,
+      picks: [...line.cantripsKnown, ...line.spells, ...line.granted].map((p) => p.id),
+    })),
+    { always: new Set<string>(), prepare: true, picks: listed.map((e) => e.id) },
+  ];
+  for (const { always, prepare, picks } of lists) {
+    for (const id of picks) {
+      const el = r.reg.get(id);
       if (!el || seen.has(el.id)) continue;
       seen.add(el.id);
       const st = el.setters;
@@ -787,7 +827,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
       const flag = (k: string) => st[k]?.value === "true";
       const conc = flag("isConcentration") || /concentration/i.test(st.duration?.value ?? "");
       row(lvl === 0 ? "spell-cantrip" : `spell-${lvl}`, {
-        spellname: `${el.name}${lvl && always.has(p.id) ? " (A)" : ""}`,
+        spellname: `${el.name}${lvl && always.has(id) ? " (A)" : ""}`,
         spelllevel: lvl === 0 ? "cantrip" : lvl,
         spellschool: (st.school?.value ?? "").toLowerCase(),
         spellcastingtime: st.time?.value ?? "",
@@ -802,7 +842,7 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
         spelldescription: stripTags(el.description ?? ""),
         spell_ability: "spell",
         spelloutput: "SPELLCARD",
-        spellprepared: lvl && !always.has(p.id) && line.prepare && readyIds.has(p.id) ? 1 : 0,
+        spellprepared: lvl && !always.has(id) && prepare && readyIds.has(id) ? 1 : 0,
         "details-flag": 0,
         "options-flag": 0,
       });
@@ -838,7 +878,17 @@ export function exportRoll20(r: Resolved): Record<string, unknown> {
     });
   // Where every pick was made, what each list has prepared and which rows are attuned, for Soul Forge to read back
   // (exportRecord.ts); the sheet ignores an attribute it does not know.
-  set("soulforge", JSON.stringify(buildRecord(r, attunedRows, itemRows)));
+  set(
+    "soulforge",
+    JSON.stringify(
+      buildRecord(
+        r,
+        attunedRows,
+        itemRows,
+        listed.map((e) => e.id),
+      ),
+    ),
+  );
   const bio = html(c.info.backstory ?? "");
   return {
     schema_version: 3,

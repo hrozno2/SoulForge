@@ -1945,6 +1945,16 @@ class Importer {
       this.matched.push(`${all[0].name} (already granted)`);
       return ch;
     }
+    // A spell a Soul Forge export lists only because a class can prepare it (the entire spellbook): it takes no choice
+    // and is not added by hand. Ticked in the other program since, it is prepared at the end.
+    if (all[0].type === "Spell" && this.record?.listed.length && !this.always.has(normalize(clean))) {
+      const id = this.record.listed.find((x) => normalize(this.reg.get(x)?.name ?? "") === normalize(clean));
+      if (id) {
+        if (this.prepared.has(normalize(clean))) this.leftToPrepare.set(normalize(clean), id);
+        this.matched.push(`${clean} (on the class spell list)`);
+        return ch;
+      }
+    }
     // A spell a Soul Forge export has prepared from a class's whole list (in the record's prepared lists, in no
     // choice): it is prepared again at the end and takes no choice now.
     if (exact?.type === "Spell" && Object.values(this.record?.prepared ?? {}).some((ids) => ids.includes(exact.id))) {

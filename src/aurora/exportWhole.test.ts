@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { loadContentSet } from "../engine/testContent";
 import { newCharacter, type Character, type InvItem } from "./character";
 import { resolve } from "./engine";
-import { exportFoundry, exportNotes, exportRoll20 } from "./exportForeign";
+import { exportFoundry, exportNotes, exportRoll20, listSpells } from "./exportForeign";
 import { importForeignCharacter } from "./foreign";
 import { randomCharacter } from "./randomCharacter";
 import type { ARegistry } from "./registry";
@@ -294,10 +294,13 @@ const whole = (content: ARegistry, count: number, start: number) => {
   for (let i = 0; i < count; i++) {
     const filters = { legacy: true, playtest: false, unusual: false, scifi: false };
     const ch = randomCharacter(content, 1 + Math.floor(rng() * 20), filters, rng, { randomGear: true });
-    for (const [name, write] of FORMATS) {
-      const back = importForeignCharacter(clean(write(resolve(ch, content))), content).character;
-      expect(sorted(back), `${name} ${i} ${ch.classes.map((c) => c.classId).join()}`).toEqual(sorted(ch));
-    }
+    const r = resolve(ch, content);
+    // Also with every spell it can prepare in the file (exportSpellbook.test.ts).
+    for (const allSpells of listSpells(r).length ? [false, true] : [false])
+      for (const [name, write] of FORMATS) {
+        const back = importForeignCharacter(clean(write(r, { allSpells })), content).character;
+        expect(sorted(back), `${name} ${i} ${allSpells} ${ch.classes.map((c) => c.classId).join()}`).toEqual(sorted(ch));
+      }
   }
 };
 describe("random characters come back whole", () => {

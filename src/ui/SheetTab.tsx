@@ -75,7 +75,6 @@ function ExportPanel({ r, sheet }: { r: Resolved; sheet: SheetData }) {
       {open && (
         <div className="subcard">
           <TranslateOptions tr={tr} />
-          {prepares && <SpellScope />}
           <TemplateExport r={r} sheet={sheet} tr={tr} allSpells={prepares && allSpells} />
           <h3>Soul Forge style PDF</h3>
           <p className="muted">
@@ -256,6 +255,9 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
   const hd = sheet.hitDice.map((h) => `${h.count}d${h.die}`).join(" + ") || "-";
   const groups: [string, string[]][] = FEATURE_GROUPS.map((g) => [g.name, g.types]);
   const attuned = attunedItems(ch, r.reg).length;
+  // Every spell the character can prepare, in any export: only a class that prepares from a list has more to give.
+  const prepares = sheet.casting.some((c) => c.prepare);
+  const foreign = { allSpells: useSettings().allSpells };
   // What the last export's program will not show (exportNotes), said when the file is made.
   const [notShown, setNotShown] = useState<{ format: string; list: string[] } | null>(null);
 
@@ -277,7 +279,7 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
         <button
           title="A Foundry VTT dnd5e actor. Import it with Import Data on the actor sheet."
           onClick={() => {
-            downloadText(`${ch.name || "character"}-foundry.json`, JSON.stringify(exportFoundry(r), null, 2));
+            downloadText(`${ch.name || "character"}-foundry.json`, JSON.stringify(exportFoundry(r, foreign), null, 2));
             setNotShown({ format: "Foundry", list: exportNotes(r, "Foundry") });
           }}
         >
@@ -286,13 +288,18 @@ export function SheetTab({ r, ch, set }: { r: Resolved; ch: Character; set: SetC
         <button
           title="A Roll20 D&D 5e sheet character file."
           onClick={() => {
-            downloadText(`${ch.name || "character"}-roll20.json`, JSON.stringify(exportRoll20(r), null, 2));
+            downloadText(`${ch.name || "character"}-roll20.json`, JSON.stringify(exportRoll20(r, foreign), null, 2));
             setNotShown({ format: "Roll20", list: exportNotes(r, "Roll20") });
           }}
         >
           Export for Roll20
         </button>
       </div>
+      {prepares && (
+        <div className="noprint">
+          <SpellScope />
+        </div>
+      )}
       {notShown && notShown.list.length > 0 && (
         <div className="noprint" role="status">
           <p className="muted small-text">

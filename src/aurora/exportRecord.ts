@@ -27,6 +27,8 @@ export interface ExportRecord {
   open: string[];
   /** What each casting list has prepared, by the list's name. */
   prepared: Record<string, string[]>;
+  /** Spells the file lists only because a class can prepare them (the entire spellbook): not the character's own. */
+  listed: string[];
   /** Feats and spells added by hand. */
   extras: string[];
   /** Optional choices turned down, and those opted into. */
@@ -53,7 +55,7 @@ export interface ExportRecord {
   damaged?: string[];
 }
 
-export function buildRecord(r: Resolved, attuned: string[] = [], rows: Record<string, string> = {}): ExportRecord {
+export function buildRecord(r: Resolved, attuned: string[] = [], rows: Record<string, string> = {}, listed: string[] = []): ExportRecord {
   const c = r.character;
   const own = { ...c };
   delete own.importReport;
@@ -75,6 +77,7 @@ export function buildRecord(r: Resolved, attuned: string[] = [], rows: Record<st
     picks,
     open: r.slots.filter((s) => s.chosen.length < s.rule.number).map((s) => s.key),
     prepared,
+    listed,
     extras: [...c.extras],
     declined: [...(c.declined ?? [])],
     taken: [...(c.taken ?? [])],
@@ -130,6 +133,7 @@ export function readRecord(v: unknown): ExportRecord | undefined {
     picks: lists(o.picks),
     open: strings(o.open),
     prepared: lists(o.prepared),
+    listed: strings(o.listed),
     extras: strings(o.extras),
     declined: strings(o.declined),
     taken: strings(o.taken),

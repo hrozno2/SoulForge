@@ -424,8 +424,8 @@ export function Tutorial(p: TutorialProps) {
             </li>
             <li>
               <b>Export</b>: print the Soul Forge sheet or fill an official one, in your language if you like, with a preview. Tick{" "}
-              <b>Print the entire spellbook</b> to list every spell you can prepare with blank boxes to mark each day; otherwise only
-              today's prepared spells are printed.
+              <b>Include the entire spellbook</b> to list every spell you can prepare with blank boxes to mark each day; otherwise only
+              today's prepared spells are listed. Files for Foundry and Roll20 follow it too.
             </li>
             <li>
               <b>Menu, Settings</b>: theme, interface size, which books show in lists, and backups.
